@@ -247,8 +247,8 @@ FocusModule
   pause() / resume() / finish() / cancel()
 
 FocusTodaySummary
-  totalSeconds: Int                # 归属日为今天的已结算会话合计
-  sessionCount: Int
+  totalSeconds: Int                # 归属日为今天、status = completed 的会话合计
+  sessionCount: Int                # 同上口径的会话数
   running: RunningSession?         # 运行中或暂停中
 RunningSession
   id, startedAt: Instant, elapsedSeconds: Int, state: Running | Paused
@@ -281,6 +281,7 @@ ReminderNotification               # 通知负载，#6 提供给深链
 
 - 点击通知 → `pillbox/date/{localDate}`。
 - 换板、修改时间、关闭提醒、清除数据后，#6 重新计算 `ReminderPlan` 并重排，避免重复通知（#5 #6 验收）。
+- `dates` 只覆盖未来一个窗口，不能一次排完整块药板：平台对待处理本地通知有数量上限，超出的会被丢弃。窗口大小由 #6 定，并在每次改设置、换板、打开 App 时补排。
 - 已完成日期不再提醒；仍保留在 `dates` 中的日期必须能在药盒里定位。
 
 ### 4.4 月历 → 症状面板
