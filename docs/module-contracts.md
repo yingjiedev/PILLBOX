@@ -1,0 +1,306 @@
+# 跨模块约定：日期、标识、边界与接口
+
+本文件是 Issue #14 的交付物，供 #2–#9 并行开发时对齐。技术栈由 #2 确定，这里的类型写成语言无关的伪代码；映射到具体语言只改写法，不改语义。若要调整语义，先改本文件，并在 PR 说明原因。
+
+合成数据与期望值见 [合成数据与期望值](test-scenarios.md)。
+
+## 1. 日期与时间
+
+### 1.1 五类值
+
+| 概念 | 名称 | 表示 | 出现位置 |
+| --- | --- | --- | --- |
+| 本地日历日期 | `LocalDate` | ISO 8601 日期 `YYYY-MM-DD`，无时区 | 服药归属日、出血区间首尾、症状日、月历格、提醒目标日 |
+| 实际事件时点 | `Instant` | ISO 8601 UTC，毫秒精度 | 服药实际时间、专注会话起止、记录写入时刻 |
+| 写入时的本地偏移 | `offsetMinutes` | 整数分钟，相对 UTC | 与 `Instant` 成对保存，仅用于按当时钟点展示历史 |
+| 时长 | `Duration` / 秒整数 | 秒 | 专注累计、会话详情、统计 |
+| 每日提醒时间 | `LocalTime` | `HH:mm`，本地时区 | 用户提醒设置 |
+
+- `LocalDate` 表示「哪一天」；任何归属判断都用它，不从 `Instant` 反推历史归属。
+- `Instant` 表示「那一刻」；只用于展示、排序与审计，不参与归属计算。
+- 需要「现在」「今天」「本地时区」的代码一律从时钟端口取（见 3.3），不直接读系统。
+
+### 1.2 归属规则
+
+| 记录 | 归属日如何确定 | 保存哪些字段 |
+| --- | --- | --- |
+| 服药 | 标记时取「标记那一刻」的本地日期；补记与更正由调用方显式传入 `date` | `date`、`takenAt`、`offsetMinutes` |
+| 出血 | 用户选定的日历日期，不涉及时点 | `startDate`、`endDate`（含首尾，`null` 表示仍在进行） |
+| 症状 | 被编辑的那一天 | `date` + 四项各自可空 |
+| 专注 | 会话**开始**时刻所在的本地日期，整段归属，不拆分 | `date`、`startedAt`、`endedAt`、`activeSeconds` |
+
+专注按开始日归属的理由：一次会话只结算一次；按天拆分会把一段 23:50–00:20 的会话写进两天合计，并让今日卡在午夜后自行改变数值。v0.2 的每周统计沿用同一口径（#12）。
+
+### 1.3 跨午夜
+
+- 专注：23:50 开始、00:20 结束的会话整体计入开始日；次日的今日合计不含它。
+- 服药：23:59 标记算当天，00:01 标记算次日。用户午夜后补记昨晚的药时，补记入口显式传前一天的 `date`，`takenAt` 仍写真实时点。
+- 经期：出血区间只按日期存在，跨午夜不做拆分，`endDate = null` 表示「今天仍在出血」，不写死成某个日期。
+- 今日页订阅日期变化：跨过午夜时重新读取摘要，而不是只在启动时计算一次。
+
+### 1.4 时区切换
+
+- 已保存的 `LocalDate` 不因设备时区变化重算。
+- 「今天」按新时区的本地日期计算。切换后今日页可能落到另一个日期，这是预期行为，不弹提示，按正常跨日刷新处理。
+- 历史 `Instant` 按保存的 `offsetMinutes` 格式化：出国后「昨晚 22:30 服用」仍显示 22:30，而不是换算后的 10:30。
+- 提醒按当前时区的 `LocalTime` 触发；时区变化后由 #6 重排后续提醒，历史记录不动。
+
+### 1.5 系统时间调整与计时
+
+- 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
+- 暂停时把已累计秒数落盘；结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
+- 若期间系统时间被往回调整，`endedAt` 可能早于 `startedAt`；会话不因此丢弃，按 `activeSeconds` 结算，展示时以 `startedAt + activeSeconds` 兜底。
+
+## 2. 标识、幂等与缺省值
+
+### 2.1 记录标识
+
+- 每条记录在创建时由客户端生成 `id`，字符串，建议 UUID（版本由 #2 定）。不用数据库自增：设备离线，且今日卡、药盒、补记等多个入口会并发创建。
+- 记录之间用 `id` 引用（如 `MedicationLog.boardId`）。父对象变化不改变历史含义：换板只移动「当前板」指针，旧板与旧记录保留。
+
+### 2.2 幂等与自然键
+
+| 记录 | 幂等策略 | 重复写入的结果 |
+| --- | --- | --- |
+| 服药 | `(boardId, date)` 唯一 | 同一天再次标记覆盖同一行的 `takenAt`，不新增行 |
+| 症状 | `date` 唯一一行 | 按字段合并，未提交的字段保持原值 |
+| 出血 | 按 `id` upsert，同一天允许多段 | 同一 `id` 重复提交 = 覆盖 |
+| 专注 | 按 `id` upsert；结算依赖 `endedAt: null → 非 null` 的一次状态转换 | 重复提交结束返回已结算会话，不二次累加 |
+| 提醒设置 | 单例 | 覆盖 |
+
+- 所有写接口必须可安全重试。接口不假设调用方先读后写原子完成；自然键校验在存储层事务内完成。
+- 撤销 = 删除该条记录（硬删除），该日随后回到「未记录」。
+
+### 2.3 缺省值语义
+
+| 值 | 含义 | 不要这样用 |
+| --- | --- | --- |
+| `null` / 字段缺失 | 没有记录，或用户没填这一项 | 用 `0` 表示没记录 |
+| 症状字段 `null` | 该项未填写 | 用 `"none"` 表示未填写 |
+| 症状字段显式「无」 | 用户主动选了「无痛经」「无情绪波动」等 | 与 `null` 显示成同一种状态 |
+| `sessionCount = 0` | 今天没有已结算会话 | 用 `totalSeconds = 0` 推断没有记录 |
+| 出血 `endDate = null` | 区间仍在进行 | 用「今天」补齐结束日 |
+| 提醒 `time = null` | 用户没设提醒或已关闭 | 用默认时间假装已设置 |
+| 药板 `null` | 尚未建立药板 | 造一个假药板让界面有内容 |
+
+- 未记录是记录状态，不等于未服用。状态由模块派生，不落库为字段，避免与记录不一致。
+
+## 3. 模块边界
+
+### 3.1 状态归属
+
+| 模块 | 拥有的状态 | 对应 Issue |
+| --- | --- | --- |
+| 药盒 | 药板、服药记录、提醒时间设置 | #4 #5 #6 |
+| 经期 | 出血区间、每日症状 | #6 #7 |
+| 专注 | 专注会话、运行中的计时 | #8 |
+| 今日 | 不拥有状态；聚合读 + 转发动作 | #9 |
+| 存储 | schema、迁移、清除数据 | #3 |
+| 外壳 | 路由、Tab、平台通知能力 | #2 |
+
+- 今日页不缓存可变状态：每次渲染从模块读摘要，动作转给提供方模块。
+- 模块之间不互相写。需要他模块数据时调它的只读接口，不读它的存储表。
+- 界面层只依赖本模块的模型与命令，不依赖存储实现。
+
+### 3.2 存储边界（#3 提供）
+
+业务模块声明自己需要的 Store 接口，#3 负责实现、schema、迁移与清除；两边共同确认字段。
+
+```text
+PillBoardStore
+  currentBoard(): Board?                 # 当前板指针；未建立时为 null
+  boards(): List<Board>                  # 含当前板，按开始日期倒序
+  upsertBoard(board)
+
+MedicationLogStore
+  logOn(boardId, date: LocalDate): MedicationLog?
+  logsIn(from: LocalDate, to: LocalDate): List<MedicationLog>
+  upsertLog(log)                         # 事务内做自然键 upsert
+  deleteLog(id)
+
+BleedingPeriodStore
+  periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
+  upsertPeriod(period)
+  deletePeriod(id)
+
+SymptomDayStore
+  symptomOn(date: LocalDate): SymptomDay?
+  symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
+  upsertSymptom(day)
+  deleteSymptom(date)
+
+FocusSessionStore
+  sessionsOn(date: LocalDate): List<FocusSession>
+  upsertSession(session)
+  deleteSession(id)
+
+ReminderSettingsStore
+  settings(): ReminderSettings
+  upsertSettings(settings)
+```
+
+约定：
+
+- 所有范围查询都用显式 `LocalDate` 闭区间，Store 不提供「今天」这种隐式参数。
+- 排序、聚合、状态派生在业务模块完成，Store 只负责存取。
+- 共享字段（`id`、`date`、`takenAt`、`offsetMinutes`、`createdAt`）由业务模块与 #3 共同确认；新增字段必须定义历史记录的缺省值。
+- 结构变更走版本化迁移；迁移中断后可重试（#3）。
+
+### 3.3 时钟与通知边界
+
+```text
+Clock
+  now(): Instant
+  zone(): ZoneId
+  today(): LocalDate            # 等价于 now() 在当前时区下的日期，便于替换与测试
+
+MonotonicTimer
+  elapsed(since: Handle): Duration   # 运行中的专注计时用
+
+ReminderScheduler               # 由药盒声明，平台层（#2）实现
+  schedule(plan: ReminderPlan)
+  cancelAll()
+  requestPermission(): PermissionState
+```
+
+- 业务代码不直接调用系统时间、系统时区或系统通知 API。
+- 测试替身：`FixedClock(instant, zone)`、`FakeMonotonicTimer`、`FakeReminderScheduler`、各 Store 的内存实现（见 test-scenarios.md）。
+
+### 3.4 清除数据
+
+```text
+DataOwner（#3）
+  clearAll():
+    1. 取消全部已排期通知            # 幂等，先取消避免清除后仍有提醒
+    2. 单事务清空所有业务记录
+    3. 调用各模块的 onDataCleared()  # 复位内存缓存与摘要
+
+Module.onDataCleared()
+  清空本模块缓存，把摘要复位为「无记录」；不重复取消通知
+```
+
+- 清除前由界面层确认（#3 的验收条件）。
+- 三步都可整段重试：任一步失败时按 1→2→3 重跑，不会出现重复通知，也不会留下半清状态。
+- #3 不直接调用各模块的界面代码，只回调该钩子。
+- 清除完成后各模块的 `todaySummary()` 必须回到 T0 的状态（见 [合成数据与期望值](test-scenarios.md)）。
+
+## 4. 跨模块接口
+
+### 4.1 路由
+
+| 路由 | 打开 | 携带 |
+| --- | --- | --- |
+| `today` | 今日页 | — |
+| `pillbox` | 药盒当前板 | — |
+| `pillbox/date/{LocalDate}` | 药盒并定位到该日期所在药板 | 日期 |
+| `period` | 经期月历 | — |
+| `period/date/{LocalDate}` | 月历选中该日期，症状面板同步 | 日期 |
+| `focus` | 专注页 | — |
+
+`pillbox/date/*` 的落地规则：日期属于当前板 → 定位当前板对应粒序；属于历史板 → 打开该历史板并只读展示；不属于任何板 → 打开当前板，提示该日期没有计划。
+
+### 4.2 今日页三类摘要
+
+今日页只调用下列只读摘要与命令，不直接访问存储。
+
+```text
+PillboxModule
+  todaySummary(): PillTodaySummary
+  markTaken(date: LocalDate): Result<MedicationLog>
+  undo(date: LocalDate): Result                 # 无记录时幂等成功
+  refreshReminders()                            # 换板 / 改时间后由药盒调用
+
+PillTodaySummary
+  setup:        NotConfigured | Configured
+  boardId:      BoardId            # setup = Configured 时非空
+  pillIndex:    Int                # 1…28
+  pillKind:     Active | Placebo
+  planDate:     LocalDate          # 该粒对应的日期，等于今天
+  record:       NotRecorded | Taken(takenAt: Instant, offsetMinutes: Int)
+  reminderTime: LocalTime?         # 未设置提醒时为 null
+```
+
+```text
+PeriodModule
+  todaySummary(): PeriodTodaySummary
+  openDate(date: LocalDate)        # 仅导航，跳 period/date/{date}
+
+PeriodTodaySummary
+  state: NoRecord
+       | Bleeding(startedOn: LocalDate, dayIndex: Int)          # dayIndex 从 1 起，按今天计
+       | LastEnded(startDate, endDate, daysSinceEnd: Int)
+```
+
+```text
+FocusModule
+  todaySummary(): FocusTodaySummary
+  start(presetSeconds: Int): Result<FocusSession>
+  pause() / resume() / finish() / cancel()
+
+FocusTodaySummary
+  totalSeconds: Int                # 归属日为今天的已结算会话合计
+  sessionCount: Int
+  running: RunningSession?         # 运行中或暂停中
+RunningSession
+  id, startedAt: Instant, elapsedSeconds: Int, state: Running | Paused
+```
+
+提供方与调用方：
+
+| 接口 | 提供方 | 调用方 | 语义 |
+| --- | --- | --- | --- |
+| `PillboxModule.todaySummary` | 药盒 | 今日页 | 只读 |
+| `PillboxModule.markTaken` / `undo` | 药盒 | 今日页、药盒 | 写；幂等；调用后刷新提醒 |
+| `PeriodModule.todaySummary` | 经期 | 今日页 | 只读 |
+| `FocusModule.todaySummary` | 专注 | 今日页 | 只读 |
+| `FocusModule.start/pause/resume/finish/cancel` | 专注 | 今日页、专注页 | 写 |
+
+### 4.3 药盒提醒的计划与跳转
+
+```text
+ReminderPlan                       # 药盒提供，#6 计算并交平台层调度
+  enabled: Boolean                 # 关闭时 schedule 用于取消
+  time:    LocalTime               # 用户设置时间
+  boardId: BoardId
+  dates:   List<LocalDate>         # 需要提醒的服药日期，已跳过已完成日期
+
+ReminderNotification               # 通知负载，#6 提供给深链
+  localDate: LocalDate
+  boardId:   BoardId
+  # 不含药名、剂量、症状；锁屏文案为通用措辞，详情由用户开启后才带日期与粒序
+```
+
+- 点击通知 → `pillbox/date/{localDate}`。
+- 换板、修改时间、关闭提醒、清除数据后，#6 重新计算 `ReminderPlan` 并重排，避免重复通知（#5 #6 验收）。
+- 已完成日期不再提醒；仍保留在 `dates` 中的日期必须能在药盒里定位。
+
+### 4.4 月历 → 症状面板
+
+```text
+SymptomPanelInput
+  date: LocalDate                  # 由月历的选中日期传入，是唯一输入
+
+PeriodModule.symptoms(date: LocalDate): SymptomDay?
+PeriodModule.setSymptom(date: LocalDate, field: SymptomField, value: Level | null)
+  # value = null 表示清除该项；其他字段不受影响
+```
+
+- 月历只负责选中与路由，不拥有症状状态；症状面板只读写被传入的那一天。
+- 切换日期必须重新读取，不能沿用上一天的本地编辑态。
+- 四个字段各自可空，且区分「未填写」与用户主动选的「无」（见 2.3）。
+- 今日页的经期卡与月历选中互不影响：经期卡只读 `todaySummary`。
+
+### 4.5 与其他模块的确认项
+
+| 事项 | 确认方 |
+| --- | --- |
+| 共享字段与 Store 签名 | 业务模块 + #3 |
+| 深链路由常量与通知负载格式 | 药盒 + #6 + #2 |
+| 今日页摘要字段与命令 | 今日 + 药盒 / 经期 / 专注 |
+| 时钟与单调计时替身 | 全部模块 + #2 |
+
+## 5. 验证要求
+
+- 业务逻辑层测试使用固定时钟、内存 Store 与假通知调度器，不依赖真实系统时间、时区、通知或数据库。
+- 每个模块至少跑通 [合成数据与期望值](test-scenarios.md) 中与自身相关的场景，包括跨午夜、时区切换、重复写入。
+- 药盒与经期额外覆盖跨月、闰日、跨年；专注额外覆盖暂停恢复、进程重启、时长只结算一次。
