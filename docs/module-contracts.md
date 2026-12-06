@@ -48,7 +48,8 @@
 ### 1.5 系统时间调整与计时
 
 - 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
-- 暂停时把已累计秒数落盘；结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
+- 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次，恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
+- 结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
 - 若期间系统时间被往回调整，`endedAt` 可能早于 `startedAt`；会话不因此丢弃，按 `activeSeconds` 结算，展示时以 `startedAt + activeSeconds` 兜底。
 
 ## 2. 标识、幂等与缺省值
@@ -199,6 +200,8 @@ Module.onDataCleared()
 
 `pillbox/date/*` 的落地规则：日期属于当前板 → 定位当前板对应粒序；属于历史板 → 打开该历史板并只读展示；不属于任何板 → 打开当前板，提示该日期没有计划。
 
+首版约定药板区间不重叠：建立药板时若与已有板重叠，由药盒拒绝并提示调整起始日，保证「一个日期最多对应一个粒序」。
+
 ### 4.2 今日页三类摘要
 
 今日页只调用下列只读摘要与命令，不直接访问存储。
@@ -211,14 +214,20 @@ PillboxModule
   refreshReminders()                            # 换板 / 改时间后由药盒调用
 
 PillTodaySummary
-  setup:        NotConfigured | Configured
-  boardId:      BoardId            # setup = Configured 时非空
+  NotConfigured                                 # 未建立药板，界面显示设置入口
+  | Configured(PillState)
+
+PillState
+  boardId:      BoardId
   pillIndex:    Int                # 1…28
   pillKind:     Active | Placebo
   planDate:     LocalDate          # 该粒对应的日期，等于今天
   record:       NotRecorded | Taken(takenAt: Instant, offsetMinutes: Int)
   reminderTime: LocalTime?         # 未设置提醒时为 null
 ```
+
+- `markTaken(date)`：`date` 不属于任何药板时返回 `Error(NoBoardForDate)`，不写记录；属于当前板的过去日期允许补记；所属板已结束时返回 `Error(ClosedBoard)`，只读回看。
+- `undo(date)` 删除该日记录；无记录时也返回成功，便于重复点击。
 
 ```text
 PeriodModule

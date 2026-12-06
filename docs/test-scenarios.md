@@ -11,8 +11,10 @@
 | 基准日 | `2026-12-07`（周一），固定时钟 `2026-12-07T09:30:00+08:00` |
 | 时区 | `Asia/Shanghai`（UTC+8） |
 | 提醒设置 | `enabled = true`，`time = "21:00"` |
-| 时区场景 | 时钟 `2026-12-07T14:30:00Z`，设备时区 `America/New_York`（UTC−5） |
+| 时区场景 | 设备时区 `America/New_York`（UTC−5），时钟见 T5 |
 | 记录 ID | 测试用可读固定串（`brd_a`、`log_01`）；生产用客户端生成的 UUID |
+
+默认时钟为上表的 `09:30`；T3、T4、T7、T8 在各节写明所需时钟，避免出现「数据里的会话或打卡发生在当前时刻之后」。
 
 ## 2. 数据结构
 
@@ -21,7 +23,7 @@ Board          { id, startDate, pillCount: 28, activeCount: 24, createdAt }
 MedicationLog  { id, boardId, date, takenAt, offsetMinutes }
 BleedingPeriod { id, startDate, endDate }          // endDate = null 表示仍在进行
 SymptomDay     { date, pain, mood, energy, sleep } // 每项可 null
-FocusSession   { id, date, startedAt, endedAt, activeSeconds, status }
+FocusSession   { id, date, startedAt, offsetMinutes, endedAt, activeSeconds, status }
 ReminderSettings { enabled, time }
 ```
 
@@ -47,7 +49,7 @@ ReminderSettings { enabled, time }
 
 | 摘要 | 期望 |
 | --- | --- |
-| `PillTodaySummary` | `setup = NotConfigured`，其余字段 `null` |
+| `PillTodaySummary` | `NotConfigured`（没有板与粒序字段） |
 | `PeriodTodaySummary` | `state = NoRecord` |
 | `FocusTodaySummary` | `totalSeconds = 0`，`sessionCount = 0`，`running = null` |
 
@@ -67,7 +69,7 @@ medicationLogs: [
 
 | 摘要 | 期望 |
 | --- | --- |
-| `PillTodaySummary` | `setup = Configured`，`pillIndex = 13`，`pillKind = Active`，`planDate = 2026-12-07`，`record = Taken`，展示时间 `09:12`，`reminderTime = 21:00` |
+| `PillTodaySummary` | `Configured`：`pillIndex = 13`，`pillKind = Active`，`planDate = 2026-12-07`，`record = Taken`，展示时间 `09:12`，`reminderTime = 21:00` |
 | 撤销后 | `record = NotRecorded`，该日记录被删除，`11-30` 不受影响 |
 | 补记 12-05 | 写入 `date = 2026-12-05`，保留补记时的真实 `takenAt`，不写计划时间 |
 
@@ -75,7 +77,10 @@ medicationLogs: [
 
 ```json5
 bleedingPeriods: [{ id: "bl_02", startDate: "2026-12-06", endDate: null }]
-symptomDays: [{ date: "2026-12-07", pain: "none", mood: null, energy: null, sleep: null }]
+symptomDays: [
+  { date: "2026-12-07", pain: "none", mood: null, energy: null, sleep: null },
+  { date: "2026-11-30", pain: "moderate", mood: null, energy: null, sleep: null }
+]
 ```
 
 | 摘要 | 期望 |
@@ -86,16 +91,19 @@ symptomDays: [{ date: "2026-12-07", pain: "none", mood: null, energy: null, slee
 
 ### T3 基准日有专注会话（= 验收 S7）
 
+时钟 `2026-12-07T17:00:00+08:00`（S7 的前三段已结束，F-4 尚未开始）。
+
 ```json5
 focusSessions: [
   { id: "f_01", date: "2026-12-07", startedAt: "2026-12-07T01:30:00Z",
-    endedAt: "2026-12-07T01:55:00Z", activeSeconds: 1500, status: "completed" },
+    offsetMinutes: 480, endedAt: "2026-12-07T01:55:00Z", activeSeconds: 1500,
+    status: "completed" },
   { id: "f_02", date: "2026-12-07", startedAt: "2026-12-07T06:00:00Z",
-    endedAt: "2026-12-07T06:54:00Z", activeSeconds: 3000, status: "completed" },
+    offsetMinutes: 480, endedAt: "2026-12-07T06:54:00Z", activeSeconds: 3000,
+    status: "completed" },
   { id: "f_03", date: "2026-12-07", startedAt: "2026-12-07T08:00:00Z",
-    endedAt: "2026-12-07T08:10:00Z", activeSeconds: 600, status: "cancelled" },
-  { id: "f_04", date: "2026-12-07", startedAt: "2026-12-07T15:40:00Z",
-    endedAt: "2026-12-07T16:20:00Z", activeSeconds: 2400, status: "completed" }
+    offsetMinutes: 480, endedAt: "2026-12-07T08:10:00Z", activeSeconds: 600,
+    status: "cancelled" }
 ]
 ```
 
@@ -103,41 +111,43 @@ focusSessions: [
 
 | 摘要 | 期望 |
 | --- | --- |
-| `FocusTodaySummary` | `totalSeconds = 6900`（115 分钟），`sessionCount = 3`，`running = null` |
+| `FocusTodaySummary` | `totalSeconds = 4500`（75 分钟），`sessionCount = 2`，`running = null` |
 | 不计入 | `f_03` 已取消，不参与合计 |
 
-注意：验收 S7 记的「12-07 合计 75 分钟」不含 `f_04`。按本约定，`f_04` 属于跨午夜会话、按**开始日**归属，因此归属 12-07，合计为 115 分钟；12-08 合计为 0。验收清单需按此口径更新，或改为把 `f_04` 用在跨日用例中单独断言。
+### T4 跨午夜会话（= 验收 S7 的 F-4）
 
-### T4 跨午夜会话（单列）
+时钟 `2026-12-08T00:30:00+08:00`，`f_04` 刚结束。
 
 ```json5
 focusSessions: [
   { id: "f_04", date: "2026-12-07", startedAt: "2026-12-07T15:40:00Z",
-    endedAt: "2026-12-07T16:20:00Z", activeSeconds: 2400, status: "completed" }
+    offsetMinutes: 480, endedAt: "2026-12-07T16:20:00Z", activeSeconds: 2400,
+    status: "completed" }
 ]
 ```
 
-| 日期 | 期望 |
+| 断言 | 期望 |
 | --- | --- |
-| 2026-12-07 | `totalSeconds = 2400`，`sessionCount = 1` |
-| 2026-12-08 | `totalSeconds = 0`，`sessionCount = 0` |
+| 会话归属 | `date = 2026-12-07`（本地 23:40 开始，整段不拆分） |
+| 12-08 的今日合计 | `totalSeconds = 0`，`sessionCount = 0` |
+| 12-07 的当日合计（回看） | `2400`；v0.2 由 #12 的历史接口读取，首版只用于断言 `date` 字段 |
 
-本地时间 23:40–00:20，整段计入开始日，不拆分。
+因此验收 S7 记的「12-07 合计 75 分钟」只在 `f_04` 尚未结束（如 T3 的时钟）时成立；四条同时存在时 12-07 应为 115 分钟。清单可在 #10 侧按此更新，或把 F-4 单列为跨日用例。
 
 ### T5 时区切换
 
-记录在 `+08:00` 写入，之后设备改为 `America/New_York`。
+记录在 `+08:00` 的 `2026-12-08 00:30` 写入（`16:30Z`），半小时后设备改为 `America/New_York`，时钟为 `2026-12-07T17:00:00Z`（当地 12-07 12:00）。
 
 ```json5
 boards: [{ id: "brd_a", startDate: "2026-11-25", pillCount: 28, activeCount: 24 }]
 medicationLogs: [{ id: "log_14", boardId: "brd_a", date: "2026-12-08",
-                   takenAt: "2026-12-07T23:00:00Z", offsetMinutes: 480 }]
+                   takenAt: "2026-12-07T16:30:00Z", offsetMinutes: 480 }]
 ```
 
 | 读数 | 期望 |
 | --- | --- |
-| 今天（`2026-12-07T14:30Z` @ New York） | `2026-12-07`，`record = NotRecorded`，`pillIndex = 13` |
-| 12-08 那一条 | `date` 仍为 `2026-12-08`，展示时间仍为 `07:00` |
+| 今天（@ New York） | `2026-12-07`，`record = NotRecorded`，`pillIndex = 13` |
+| 12-08 那一条 | `date` 仍为 `2026-12-08`，展示时间仍为 `00:30` |
 
 界面：今日卡显示未记录；药盒里 12-08 仍为已服用，不因时区变化被改写。
 
@@ -161,6 +171,8 @@ medicationLogs: [{ id: "log_14", boardId: "brd_a", date: "2026-12-08",
 
 ### T7 换板（= 验收 S1 → S2）
 
+每条断言都在「该日期当天 09:30」的时钟下重放。
+
 ```json5
 boards: [
   { id: "brd_a", startDate: "2026-11-25", pillCount: 28, activeCount: 24 },
@@ -175,6 +187,8 @@ boards: [
 | 2026-12-07 | 不受影响，仍是 `brd_a` 第 13 粒 |
 
 ### T8 闰日与跨年（= 验收 S2 / S3）
+
+每条断言都在「该日期当天 09:30」的时钟下重放。
 
 | 日期 | 期望 |
 | --- | --- |
