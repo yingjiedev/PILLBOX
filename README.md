@@ -16,7 +16,7 @@ PILLBOX 是一款规划中的中文移动 App，把优思悦服药提醒、经�
 - 服药计划由用户设置。漏记时可补记，涉及漏服、补服和用药调整时提示查阅当地药品说明书或咨询药师。经期页面记录出血与症状，激素趋势、排卵推断和结合周期的专注建议留待后续评估。
 - 目标平台和技术栈将在项目初始化时确定。
 
-开发顺序、依赖关系与验收条件见 [Issue 规划](docs/issue-plan.md)。
+开发顺序、依赖关系与验收条件见 [Issue 规划](docs/issue-plan.md)。进度在 GitHub 跟踪，见 [产品路线图](https://github.com/yingjiedev/PILLBOX/issues/1) 和 [里程碑](https://github.com/yingjiedev/PILLBOX/milestones)。
 
 ## 协议
 
