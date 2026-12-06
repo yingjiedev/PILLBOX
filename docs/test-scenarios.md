@@ -51,7 +51,7 @@ ReminderSettings { enabled, time }
 | --- | --- |
 | `PillTodaySummary` | `NotConfigured`（没有板与粒序字段） |
 | `PeriodTodaySummary` | `state = NoRecord` |
-| `FocusTodaySummary` | `totalSeconds = 0`，`sessionCount = 0`，`running = null` |
+| `FocusTodaySummary` | `totalSeconds = 0`，`sessionCount = 0`，`running = null`，`carryOver = null` |
 
 ### T1 基准日已服用
 
@@ -111,7 +111,7 @@ focusSessions: [
 
 | 摘要 | 期望 |
 | --- | --- |
-| `FocusTodaySummary` | `totalSeconds = 4500`（75 分钟），`sessionCount = 2`，`running = null` |
+| `FocusTodaySummary` | `totalSeconds = 4500`（75 分钟），`sessionCount = 2`，`running = null`，`carryOver = null` |
 | 不计入 | `f_03` 已取消，不参与合计 |
 
 ### T4 跨午夜会话（= 验收 S7 的 F-4）
@@ -130,7 +130,8 @@ focusSessions: [
 | --- | --- |
 | 会话归属 | `date = 2026-12-07`（本地 23:40 开始，整段不拆分） |
 | 12-08 的今日合计 | `totalSeconds = 0`，`sessionCount = 0` |
-| 12-07 的当日合计（回看） | `2400`；v0.2 由 #12 的历史接口读取，首版只用于断言 `date` 字段 |
+| 12-08 的 `carryOver` | `f_04`，只读并标注「已计入昨日」，不进入合计 |
+| 12-09 的 `carryOver` | `null`（只带最近一天，不变成历史列表） |
 
 因此验收 S7 已按此口径：只含 F-1 至 F-3 时 75 分钟，加入 F-4 后 12-07 为 115 分钟。T3 的时钟停在 17:00，所以场景里只有前三段。
 

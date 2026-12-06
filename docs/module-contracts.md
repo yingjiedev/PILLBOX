@@ -250,9 +250,12 @@ FocusTodaySummary
   totalSeconds: Int                # 归属日为今天、status = completed 的会话合计
   sessionCount: Int                # 同上口径的会话数
   running: RunningSession?         # 运行中或暂停中
+  carryOver: FocusSession?         # 归属日为昨天、结束于今天的会话，只读
 RunningSession
   id, startedAt: Instant, elapsedSeconds: Int, state: Running | Paused
 ```
+
+跨午夜会话结束后归属的是昨天，次日的今日合计为 0。为让用户看到刚完成的会话，`carryOver` 只带最近一条这类会话，展示为一行只读记录并标注「已计入昨日」；它不进入今天的合计，也不构成历史列表（历史会话在 #12）。超过一天后不再返回，避免 `todaySummary` 变成查询接口。
 
 提供方与调用方：
 
