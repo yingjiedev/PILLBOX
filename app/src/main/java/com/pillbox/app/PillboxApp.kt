@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -18,17 +21,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
+import com.pillbox.app.settings.SettingsScreen
+import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
+import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.testing.InMemoryFocusModule
 import com.pillbox.core.testing.InMemoryPeriodModule
 import com.pillbox.core.testing.SampleData
@@ -42,18 +48,23 @@ import java.time.LocalDate
  * App 骨架。
  *
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
- * 路由名与跨模块约定 §4.1 一致。
+ * 路由名与跨模块约定 §4.1 一致；药盒的 `pillbox/date/...` 由 #4 接入。
+ *
+ * 药盒使用真实 [PillboxService]；经期与专注仍由骨架的合成数据驱动，
+ * 待各自接入真实 Store 后替换。设置页的清数据会复位这些内存模块。
  */
 @Composable
-fun PillboxApp(pillbox: PillboxService, medicationClock: Clock) {
+fun PillboxApp(
+    storage: PillboxStorage,
+    pillbox: PillboxService,
+    medicationClock: Clock,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
     val selectedTab = PillboxTab.entries.firstOrNull { tab ->
-        currentDestination?.hierarchy?.any {
-            it.route == tab.route || (tab == PillboxTab.MEDBOX && it.route == PillboxRoute.PILLBOX_DATE)
-        } == true
+        currentDestination?.hierarchy?.any { tab.matches(it.route) } == true
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
@@ -62,20 +73,38 @@ fun PillboxApp(pillbox: PillboxService, medicationClock: Clock) {
     val period = remember { InMemoryPeriodModule(clock = sampleClock) }
     val focus = remember { InMemoryFocusModule(clock = sampleClock) }
 
+    // 清除数据后让页面重新读取已复位的模块摘要。
+    val dataGeneration = remember { mutableIntStateOf(0) }
+    DisposableEffect(storage, pillbox, period, focus) {
+        val targets = listOf(
+            DataClearTarget { pillbox.onDataCleared() },
+            DataClearTarget { period.onDataCleared() },
+            DataClearTarget { focus.onDataCleared() },
+            // 所有模块复位完成后统一触发一次重组。
+            DataClearTarget { dataGeneration.intValue++ },
+        )
+        targets.forEach(storage.dataOwner::register)
+        onDispose { targets.forEach(storage.dataOwner::unregister) }
+    }
+
+    val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
+
     Scaffold(
         bottomBar = {
-            PillboxBottomBar(
-                selectedTab = selectedTab,
-                onTabSelected = { tab ->
-                    navController.navigate(tab.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+            if (showBottomBar) {
+                PillboxBottomBar(
+                    selectedTab = selectedTab,
+                    onTabSelected = { tab ->
+                        navController.navigate(tab.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         NavHost(
@@ -86,48 +115,86 @@ fun PillboxApp(pillbox: PillboxService, medicationClock: Clock) {
                 .padding(innerPadding),
         ) {
             composable(PillboxRoute.TODAY) {
-                val summary by remember(pillbox, today) { pillbox.observeSummary(today) }
-                    .collectAsState(initial = pillbox.summaryOn(today))
-                TodayScreen(
-                    pillSummary = summary,
-                    period = period,
-                    focus = focus,
-                )
+                key(dataGeneration.intValue) {
+                    val summary by remember(pillbox, today) { pillbox.observeSummary(today) }
+                        .collectAsState(initial = pillbox.summaryOn(today))
+                    TodayScreen(
+                        pillSummary = summary,
+                        period = period,
+                        focus = focus,
+                        onOpenSettings = {
+                            navController.navigate(PillboxRoute.SETTINGS) {
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
             }
             composable(PillboxRoute.PILLBOX) {
-                MedboxDestination(
-                    pillbox, medicationClock, today, date = null,
-                    onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
-                    onOpenCurrentBoard = {},
-                )
+                key(dataGeneration.intValue) {
+                    MedboxDestination(
+                        pillbox, medicationClock, today, date = null,
+                        onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
+                        onOpenCurrentBoard = {},
+                    )
+                }
             }
-            composable(PillboxRoute.PILLBOX_DATE, arguments = listOf(navArgument("date") { type = NavType.StringType })) { entry ->
+            composable(
+                route = PillboxRoute.PILLBOX_DATE,
+                arguments = listOf(navArgument("date") { type = NavType.StringType }),
+            ) { entry ->
                 val date = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                MedboxDestination(
-                    pillbox, medicationClock, today, date,
-                    onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
-                    onOpenCurrentBoard = {
-                        if (!navController.popBackStack(PillboxRoute.PILLBOX, inclusive = false)) {
-                            navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
-                        }
-                    },
-                )
+                key(dataGeneration.intValue) {
+                    MedboxDestination(
+                        pillbox, medicationClock, today, date,
+                        onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
+                        onOpenCurrentBoard = {
+                            if (!navController.popBackStack(PillboxRoute.PILLBOX, inclusive = false)) {
+                                navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
+                            }
+                        },
+                    )
+                }
             }
             composable(PillboxRoute.PERIOD) {
-                PeriodScreen(
-                    periods = period.periodsOverlapping(
-                        SampleData.BASE_DATE.minusDays(30),
-                        SampleData.BASE_DATE.plusDays(30),
-                    ),
-                    month = SampleData.BASE_DATE,
-                    today = sampleClock.today(),
-                )
+                key(dataGeneration.intValue) {
+                    PeriodScreen(
+                        period = period,
+                        today = sampleClock.today(),
+                    )
+                }
+            }
+            composable(
+                route = PillboxRoute.PERIOD_DATE,
+                arguments = listOf(navArgument("date") { type = NavType.StringType }),
+            ) { entry ->
+                // 深链（通知或卡片）带来日期；格式不对时回到今天，不阻断页面。
+                val initialDate = entry.arguments
+                    ?.getString("date")
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?: sampleClock.today()
+                key(dataGeneration.intValue) {
+                    PeriodScreen(
+                        period = period,
+                        today = sampleClock.today(),
+                        initialDate = initialDate,
+                    )
+                }
             }
             composable(PillboxRoute.FOCUS) {
-                val summary = focus.todaySummary()
-                FocusScreen(
-                    sessions = focus.sessionsOn(SampleData.BASE_DATE),
-                    totalSeconds = summary.totalSeconds,
+                key(dataGeneration.intValue) {
+                    val summary = focus.todaySummary()
+                    FocusScreen(
+                        sessions = focus.sessionsOn(SampleData.BASE_DATE),
+                        totalSeconds = summary.totalSeconds,
+                    )
+                }
+            }
+            composable(PillboxRoute.SETTINGS) {
+                SettingsScreen(
+                    privacySettings = storage.privacySettings,
+                    dataOwner = storage.dataOwner,
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

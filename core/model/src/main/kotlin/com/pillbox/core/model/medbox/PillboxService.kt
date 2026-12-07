@@ -6,6 +6,7 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderPlan
+import com.pillbox.core.model.store.DataClearTarget
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -41,7 +42,7 @@ class PillboxService(
     private val clock: Clock,
     private val store: PillboxStore,
     private val onRemindersChanged: () -> Unit = {},
-) : PillboxModule {
+) : PillboxModule, DataClearTarget {
     private val records get() = store.records.value
 
     fun boardView(date: LocalDate?, today: LocalDate = clock.today()): PillboxView =
@@ -133,6 +134,11 @@ class PillboxService(
     }
 
     override fun refreshReminders() = onRemindersChanged()
+
+    /** 清除本机数据后复位为「未建药板」；通知由清除流程统一取消，这里不重复处理。 */
+    override fun onDataCleared() {
+        store.save(PillboxRecords())
+    }
 
     private fun addBoard(data: PillboxRecords, start: LocalDate): WriteResult<PillBoard> {
         if (start > LocalDate.MAX.minusDays((PillBoard.DEFAULT_PILL_COUNT - 1).toLong())) {

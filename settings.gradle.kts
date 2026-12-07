@@ -26,6 +26,7 @@ include(":app")
 
 // 公共层：共享契约（模型 / 接口）、设计系统、测试替身
 include(":core:model")
+include(":core:data")
 include(":core:designsystem")
 include(":core:testing")
 

@@ -26,7 +26,11 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    PillboxApp(pillboxApplication.pillbox, pillboxApplication.medicationClock)
+                    PillboxApp(
+                        storage = pillboxApplication.storage,
+                        pillbox = pillboxApplication.pillbox,
+                        medicationClock = pillboxApplication.medicationClock,
+                    )
                 }
             }
         }

@@ -8,8 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
+import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
@@ -28,6 +30,8 @@ class MedboxFlowTest {
     val compose = createComposeRule()
 
     private val store = InMemoryPillboxStore()
+
+    private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
 
     @Test
     fun createsAnOpenedPackAndShowsMarkAndUndoOnToday() {
@@ -109,7 +113,7 @@ class MedboxFlowTest {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
-        compose.setContent { PillboxTheme { PillboxApp(pillbox, clock) } }
+        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, clock) } }
     }
 
     private fun openTab(tab: PillboxTab) {

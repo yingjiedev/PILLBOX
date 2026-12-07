@@ -61,14 +61,16 @@
 - **未引入 Compose Navigation 的嵌套导航**：首版四个 Tab 均为平级，
   深层导航在对应功能 Issue 中按需引入。
 - **骨架阶段直接用 `:core:testing` 提供数据**：`app` 主源码依赖
-  内存态模块与合成数据，便于先跑通四栏。接入 #3 的真实存储后，
-  应把该依赖改为仅调试构建或移除，避免测试替身进入发布包。
+  内存态模块与合成数据，便于先跑通四栏。`:core:data` 已提供真实存储与清除数据，
+  但页面数据源要到 #4 / #7 / #8 / #9 接入 Store 后替换；届时把 `:core:testing`
+  依赖改为仅调试构建或移除，避免测试替身进入发布包。
 
 ## 3. 关键能力的落地方式
 
 | 能力 | 方案 | 归属 Issue |
 | --- | --- | --- |
 | 离线数据库 | Room 2.8.x + 版本化迁移，数据库位于 `:core:data` | #3 |
+| 设置存储 | 当前板指针、提醒与隐私默认存于同一 Room 设置行，随清除数据原子复位 | #3 |
 | 本地通知 | AlarmManager + WorkManager 兜底重排，锁定屏幕默认通用文案 | #6 |
 | 后台计时 | 计时状态以绝对时点持久化，运行时从存储恢复而非依赖内存计时器 | #9 |
 | 真机调试 | `adb install` + `adb shell am start`，USB 调试与无线调试均可 | 本 Issue |
@@ -96,6 +98,7 @@ PILLBOX/
 ├── app/                     应用壳层：Activity、四栏导航、模块装配
 ├── core/
 │   ├── model/               纯 Kotlin 业务模型与跨模块契约（无 Android 依赖）
+│   ├── data/                本地存储：Room schema、Store 实现、迁移与清除数据
 │   ├── designsystem/        主题、配色、形状、通用组件
 │   └── testing/             测试替身：固定时钟、合成数据、内存态模块
 └── feature/
@@ -162,9 +165,11 @@ PILLBOX/
 | androidx.compose.material:material-icons-extended | (BOM) | 底部栏图标 |
 | androidx.navigation:navigation-compose | 2.9.8 | 四栏导航 |
 | org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.10.2 | 协程 |
-| androidx.room:* | 2.8.5 | 离线数据库（#3 接入） |
-| androidx.datastore:datastore-preferences | 1.2.1 | 设置存储（#3 接入） |
+| androidx.room:* | 2.8.5 | 离线数据库（#3 已接入） |
 | androidx.work:work-runtime-ktx | 2.11.1 | 通知重排兜底（#6 接入） |
+
+> 设置（当前板指针、提醒、隐私默认）与健康记录同库同事务，
+> 清除数据可原子复位，因此未启用 DataStore。
 
 ## 7. 本地启动方式
 
@@ -215,8 +220,11 @@ emulator -avd pillbox_api35
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
-| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 43 项，覆盖 T0–T6 与专注暂停/结算/跨午夜 |
-| 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器 |
+| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 75 项（含 #6 的月历与经期场景）、`:core:data` 4 项，覆盖存储、清除与锁屏文案 |
+| 本地存储 | 通过 | Room 2.8.5，schema v1 导出；仪器测试验证关闭重开后记录可读、自然键保留 id、暂停态恢复与 schema 一致 |
+| 清除数据 | 通过 | 设置页二次确认；仪器测试与模拟器流程验证取消通知、单事务清空、摘要回到 S0 |
+| 备份与隐私 | 通过（模拟器） | `BackupPolicyTest` 验证 `allowBackup = false` 且提取规则排除普通与设备保护存储全部目录；真机 E12 仍待 #10 验收 |
+| 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器；`:core:data` 8 项、`:app` 7 项仪器测试通过 |
 | 四个 Tab 切换 | 通过 | 今日 / 药盒 / 经期 / 专注 均可进入 |
 | 底部栏图标 + 文字 | 通过 | 截图中四个标签文字可见 |
 | 选中态形状与文字提示 | 通过 | 指示条 + 加粗标签 |
@@ -229,3 +237,8 @@ emulator -avd pillbox_api35
 `./gradlew :app:assembleDebugAndroidTest` 构建后，
 用 `adb shell am instrument -w com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner`
 执行（本机 `connectedDebugAndroidTest` 依赖的 UTP 组件下载受网络限制时可用此方式）。
+
+`:core:data` 的仪器测试用同一方式执行：
+先构建 `:core:data:assembleDebugAndroidTest`，安装
+`core/data/build/outputs/apk/androidTest/debug/data-debug-androidTest.apk`，
+再运行 `adb shell am instrument -w com.pillbox.core.data.test/androidx.test.runner.AndroidJUnitRunner`。

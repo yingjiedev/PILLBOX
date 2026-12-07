@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +37,7 @@ fun TodayScreen(
     pillSummary: PillTodaySummary,
     period: PeriodModule,
     focus: FocusModule,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val periodSummary = period.todaySummary()
@@ -48,6 +53,14 @@ fun TodayScreen(
         PillboxHeader(
             title = "今日",
             subtitle = "服药、经期与专注的当天摘要",
+            trailing = {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "设置",
+                    )
+                }
+            },
         )
 
         MedicationCard(pillSummary)

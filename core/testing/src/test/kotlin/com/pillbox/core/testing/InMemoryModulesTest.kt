@@ -223,6 +223,30 @@ class InMemoryModulesTest {
     }
 
     @Test
+    fun `暂停态随会话恢复且不自动继续计时`() {
+        val timer = com.pillbox.core.model.clock.FakeMonotonicTimer()
+        val pausedSession = com.pillbox.core.model.focus.FocusSession(
+            id = "f_paused",
+            date = baseDate,
+            startedAt = SampleData.at(2026, 12, 7, 9, 0),
+            offsetMinutes = 480,
+            activeSeconds = 120,
+            status = FocusStatus.RUNNING,
+            paused = true,
+        )
+        val module = InMemoryFocusModule(
+            clock = clockAt("2026-12-07T09:00:00Z"),
+            sessions = listOf(pausedSession),
+            timer = timer,
+        )
+        timer.advanceSeconds(60)
+
+        val running = module.todaySummary().running
+        assertEquals(com.pillbox.core.model.focus.RunningState.PAUSED, running?.state)
+        assertEquals(120, running?.elapsedSeconds)
+    }
+
+    @Test
     fun `T4 跨午夜会话次日只读展示且不计入当日合计`() {
         val module = InMemoryFocusModule(
             clock = clockAt("2026-12-07T00:30:00Z"),

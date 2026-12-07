@@ -25,24 +25,32 @@ import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 
 
-/** 以合成数据初始化药盒业务，供跨模块联调。 */
-class InMemoryPillboxModule(
-    clock: Clock,
-    boards: List<PillBoard> = listOf(SampleData.boardA()),
-    reminderTime: java.time.LocalTime? = java.time.LocalTime.of(21, 0),
-) : PillboxModule by PillboxService(
-    clock = clock,
-    store = InMemoryPillboxStore(
-        PillboxRecords(
-            boards = boards,
-            currentBoardId = boards.firstOrNull()?.id,
-            reminderSettings = ReminderSettings(enabled = reminderTime != null, time = reminderTime),
+/** 以合成数据初始化药盒业务；委托给真实 [PillboxService]，供跨模块联调。 */
+class InMemoryPillboxModule private constructor(
+    private val service: PillboxService,
+) : PillboxModule by service, DataClearTarget by service {
+
+    constructor(
+        clock: Clock,
+        boards: List<PillBoard> = listOf(SampleData.boardA()),
+        reminderTime: java.time.LocalTime? = java.time.LocalTime.of(21, 0),
+    ) : this(
+        PillboxService(
+            clock = clock,
+            store = InMemoryPillboxStore(
+                PillboxRecords(
+                    boards = boards,
+                    currentBoardId = boards.firstOrNull()?.id,
+                    reminderSettings = ReminderSettings(enabled = reminderTime != null, time = reminderTime),
+                ),
+            ),
         ),
-    ),
-)
+    )
+}
 /**
  * 内存态的经期模块。
  */
@@ -50,20 +58,25 @@ class InMemoryPeriodModule(
     private val clock: Clock,
     periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
     symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
-) : PeriodModule {
+) : PeriodModule, DataClearTarget {
 
     private val periodList = periods.toMutableList()
     private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
 
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()
-        val ongoing = periodList.firstOrNull { it.isOngoing && it.startDate <= today }
-        if (ongoing != null) {
-            val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(ongoing.startDate, today).toInt() + 1
-            return PeriodTodaySummary.Bleeding(ongoing.startDate, dayIndex)
+        // 今天落在区间内（进行中，或结束日在今天之后）就是正在出血。
+        // 多个区间覆盖今天时取开始日最晚的一段。
+        val covering = periodList
+            .filter { it.startDate <= today && (it.endDate?.isAfter(today) ?: true) }
+            .maxByOrNull { it.startDate }
+        if (covering != null) {
+            val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(covering.startDate, today).toInt() + 1
+            return PeriodTodaySummary.Bleeding(covering.startDate, dayIndex)
         }
 
-        val last = periodList.filter { it.endDate != null }
+        val last = periodList
+            .filter { it.endDate != null && !it.endDate!!.isAfter(today) }
             .maxByOrNull { it.endDate!! }
             ?: return PeriodTodaySummary.NoRecord
 
@@ -89,12 +102,81 @@ class InMemoryPeriodModule(
         return WriteResult.Ok(Unit)
     }
 
-    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
-        periodList.filter { period ->
-            val start = period.startDate
-            val end = period.endDate ?: LocalDate.MAX
-            start <= to && end >= from
+    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> {
+        // 进行中的区间只展开到今天：未来月份不应该出现尚未发生的出血。
+        val today = clock.today()
+        return periodList
+            .filter { period ->
+                val start = period.startDate
+                val end = period.endDate ?: today
+                start <= to && end >= from
+            }
+            .sortedBy { it.startDate }
+    }
+
+    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
         }
+
+        // 重复点击开始：该日期已在进行中的区间里时返回同一段。
+        val covering = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+        if (covering != null) return WriteResult.Ok(covering)
+
+        val period = BleedingPeriod(
+            id = com.pillbox.core.model.RecordId.newId(),
+            startDate = date,
+            endDate = null,
+        )
+        periodList += period
+        return WriteResult.Ok(period)
+    }
+
+    override fun endBleeding(date: LocalDate): WriteResult<Unit> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+
+        val ongoing = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+            ?: return WriteResult.Ok(Unit)
+
+        replacePeriod(ongoing.copy(endDate = date))
+        return WriteResult.Ok(Unit)
+    }
+
+    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        val today = clock.today()
+        val end = period.endDate
+        if (end != null && end.isBefore(period.startDate)) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+        if (period.startDate.isAfter(today) || (end != null && end.isAfter(today))) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+
+        replacePeriod(period)
+        return WriteResult.Ok(period)
+    }
+
+    override fun deletePeriod(id: String): WriteResult<Unit> {
+        periodList.removeAll { it.id == id }
+        return WriteResult.Ok(Unit)
+    }
+
+    private fun replacePeriod(period: BleedingPeriod) {
+        val index = periodList.indexOfFirst { it.id == period.id }
+        if (index >= 0) periodList[index] = period else periodList += period
+    }
+
+    /** 回到「无记录」状态。 */
+    override fun onDataCleared() {
+        periodList.clear()
+        symptomMap.clear()
+    }
 }
 
 /**
@@ -107,7 +189,7 @@ class InMemoryFocusModule(
     private val clock: Clock,
     sessions: List<FocusSession> = listOf(SampleData.baseFocusSession()),
     private val timer: MonotonicTimer = SystemMonotonicTimer(),
-) : FocusModule {
+) : FocusModule, DataClearTarget {
 
     private val sessionList = sessions.toMutableList()
 
@@ -120,7 +202,8 @@ class InMemoryFocusModule(
     init {
         sessionList.firstOrNull { it.status == FocusStatus.RUNNING }?.let {
             runningId = it.id
-            runningSinceNanos = timer.nowNanos()
+            // 暂停中的会话恢复后仍停在暂停态，不自动继续计时。
+            runningSinceNanos = if (it.paused) null else timer.nowNanos()
         }
     }
 
@@ -149,7 +232,7 @@ class InMemoryFocusModule(
                     id = it.id,
                     startedAt = it.startedAt,
                     elapsedSeconds = it.activeSeconds + liveSeconds,
-                    state = if (runningSinceNanos == null) RunningState.PAUSED else RunningState.RUNNING,
+                    state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
                 )
             },
             carryOver = carryOver,
@@ -182,17 +265,21 @@ class InMemoryFocusModule(
     override fun pause(): WriteResult<Unit> {
         val session = currentSession()
             ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (runningSinceNanos == null) return WriteResult.Ok(Unit)
+        if (runningSinceNanos == null && session.paused) return WriteResult.Ok(Unit)
 
-        settle(session)
+        // 把本次运行段结算进 activeSeconds，并落盘暂停标记。
+        val paused = settle(session).copy(paused = true)
+        replace(paused)
         runningSinceNanos = null
         return WriteResult.Ok(Unit)
     }
 
     override fun resume(): WriteResult<Unit> {
-        currentSession() ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (runningSinceNanos != null) return WriteResult.Ok(Unit)
+        val session = currentSession()
+            ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
+        if (!session.paused && runningSinceNanos != null) return WriteResult.Ok(Unit)
 
+        if (session.paused) replace(session.copy(paused = false))
         runningSinceNanos = timer.nowNanos()
         return WriteResult.Ok(Unit)
     }
@@ -209,6 +296,7 @@ class InMemoryFocusModule(
         val settled = settle(running).copy(
             endedAt = clock.now(),
             status = FocusStatus.COMPLETED,
+            paused = false,
         )
         replace(settled)
         runningId = null
@@ -226,6 +314,7 @@ class InMemoryFocusModule(
         val cancelled = settle(running).copy(
             endedAt = clock.now(),
             status = FocusStatus.CANCELLED,
+            paused = false,
         )
         replace(cancelled)
         runningId = null
@@ -250,6 +339,13 @@ class InMemoryFocusModule(
     private fun replace(session: FocusSession) {
         val index = sessionList.indexOfFirst { it.id == session.id }
         if (index >= 0) sessionList[index] = session
+    }
+
+    /** 回到「无记录、无运行中会话」状态。 */
+    override fun onDataCleared() {
+        sessionList.clear()
+        runningId = null
+        runningSinceNanos = null
     }
 }
 
