@@ -9,10 +9,24 @@ import java.time.LocalDate
 
 class BleedingPeriodTest {
 
+    /** 展示用的参考日；已结束区间忽略它。 */
+    private val asOf: LocalDate = LocalDate.of(2026, 12, 7)
+
     @Test
     fun `持续中的区间 endDate 为空`() {
         val period = BleedingPeriod(id = "bl_02", startDate = LocalDate.of(2026, 12, 6))
         assertTrue(period.isOngoing)
+        assertNull(period.endDate)
+    }
+
+    @Test
+    fun `持续中的区间展开到参考日且不写回结束日`() {
+        val period = BleedingPeriod(id = "bl_02", startDate = LocalDate.of(2026, 12, 4))
+
+        val dates = period.dates(asOf = asOf)
+
+        assertEquals(4, dates.size)
+        assertEquals(LocalDate.of(2026, 12, 7), dates.last())
         assertNull(period.endDate)
     }
 
@@ -24,9 +38,9 @@ class BleedingPeriodTest {
             endDate = LocalDate.of(2026, 12, 2),
         )
         assertFalse(period.isOngoing)
-        assertEquals(4, period.dates().size)
-        assertEquals(LocalDate.of(2026, 11, 29), period.dates().first())
-        assertEquals(LocalDate.of(2026, 12, 2), period.dates().last())
+        assertEquals(4, period.dates(asOf = asOf).size)
+        assertEquals(LocalDate.of(2026, 11, 29), period.dates(asOf = asOf).first())
+        assertEquals(LocalDate.of(2026, 12, 2), period.dates(asOf = asOf).last())
     }
 
     @Test
@@ -36,7 +50,7 @@ class BleedingPeriodTest {
             startDate = LocalDate.of(2026, 11, 30),
             endDate = LocalDate.of(2026, 12, 2),
         )
-        assertEquals(3, period.dates().size)
+        assertEquals(3, period.dates(asOf = asOf).size)
     }
 
     @Test
@@ -46,8 +60,8 @@ class BleedingPeriodTest {
             startDate = LocalDate.of(2026, 12, 29),
             endDate = LocalDate.of(2027, 1, 3),
         )
-        assertEquals(6, period.dates().size)
-        assertEquals(LocalDate.of(2027, 1, 3), period.dates().last())
+        assertEquals(6, period.dates(asOf = asOf).size)
+        assertEquals(LocalDate.of(2027, 1, 3), period.dates(asOf = asOf).last())
     }
 }
 

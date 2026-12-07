@@ -156,17 +156,113 @@ class InMemoryModulesTest {
     // 专注结算
 
     @Test
-    fun `重复提交结束不二次累加`() {
+    fun `结束写明 activeSeconds 且重复提交返回同一段会话`() {
+        val timer = com.pillbox.core.model.clock.FakeMonotonicTimer()
         val module = InMemoryFocusModule(
             clock = clockAt("2026-12-07T09:00:00Z"),
             sessions = emptyList(),
+            timer = timer,
         )
         module.start(25 * 60)
-        module.finish()
-        val afterFirst = module.todaySummary().totalSeconds
+        timer.advanceSeconds(60)
 
-        module.finish()
-        assertEquals(afterFirst, module.todaySummary().totalSeconds)
+        val first = module.finish()
+        assertTrue(first is WriteResult.Ok)
+        val settled = (first as WriteResult.Ok).value
+        assertEquals(60, settled.activeSeconds)
+        assertEquals(FocusStatus.COMPLETED, settled.status)
+
+        // 重复提交：返回同一段已结算会话，不二次累加。
+        timer.advanceSeconds(60)
+        val second = module.finish()
+        assertTrue(second is WriteResult.Ok)
+        assertEquals(settled.id, (second as WriteResult.Ok).value.id)
+        assertEquals(60, second.value.activeSeconds)
+        assertEquals(60, module.todaySummary().totalSeconds)
+        assertEquals(1, module.todaySummary().sessionCount)
+    }
+
+    @Test
+    fun `暂停期间不计入活跃时长`() {
+        val timer = com.pillbox.core.model.clock.FakeMonotonicTimer()
+        val module = InMemoryFocusModule(
+            clock = clockAt("2026-12-07T09:00:00Z"),
+            sessions = emptyList(),
+            timer = timer,
+        )
+        module.start(25 * 60)
+        timer.advanceSeconds(60)
+        module.pause()
+        timer.advanceSeconds(60)
+        module.resume()
+        timer.advanceSeconds(30)
+
+        val settled = (module.finish() as WriteResult.Ok).value
+        assertEquals(90, settled.activeSeconds)
+    }
+
+    @Test
+    fun `进行中的会话暴露运行与暂停状态`() {
+        val timer = com.pillbox.core.model.clock.FakeMonotonicTimer()
+        val module = InMemoryFocusModule(
+            clock = clockAt("2026-12-07T09:00:00Z"),
+            sessions = emptyList(),
+            timer = timer,
+        )
+        module.start(25 * 60)
+        timer.advanceSeconds(120)
+
+        val running = module.todaySummary().running
+        assertEquals(com.pillbox.core.model.focus.RunningState.RUNNING, running?.state)
+        assertEquals(120, running?.elapsedSeconds)
+
+        module.pause()
+        val paused = module.todaySummary().running
+        assertEquals(com.pillbox.core.model.focus.RunningState.PAUSED, paused?.state)
+        assertEquals(120, paused?.elapsedSeconds)
+    }
+
+    @Test
+    fun `T4 跨午夜会话次日只读展示且不计入当日合计`() {
+        val module = InMemoryFocusModule(
+            clock = clockAt("2026-12-07T00:30:00Z"),
+            sessions = listOf(
+                com.pillbox.core.model.focus.FocusSession(
+                    id = "f_midnight",
+                    date = LocalDate.of(2026, 12, 6),
+                    startedAt = SampleData.at(2026, 12, 6, 23, 40),
+                    offsetMinutes = 480,
+                    endedAt = SampleData.at(2026, 12, 7, 0, 20),
+                    activeSeconds = 40 * 60,
+                    status = FocusStatus.COMPLETED,
+                ),
+            ),
+        )
+
+        val summary = module.todaySummary()
+        assertEquals(0, summary.totalSeconds)
+        assertEquals(0, summary.sessionCount)
+        assertEquals("f_midnight", summary.carryOver?.id)
+    }
+
+    @Test
+    fun `T4 超过一天不再返回 carryOver`() {
+        val module = InMemoryFocusModule(
+            clock = clockAt("2026-12-08T09:00:00Z"),
+            sessions = listOf(
+                com.pillbox.core.model.focus.FocusSession(
+                    id = "f_midnight",
+                    date = LocalDate.of(2026, 12, 6),
+                    startedAt = SampleData.at(2026, 12, 6, 23, 40),
+                    offsetMinutes = 480,
+                    endedAt = SampleData.at(2026, 12, 7, 0, 20),
+                    activeSeconds = 40 * 60,
+                    status = FocusStatus.COMPLETED,
+                ),
+            ),
+        )
+
+        assertEquals(null, module.todaySummary().carryOver)
     }
 
     @Test
@@ -181,5 +277,47 @@ class InMemoryModulesTest {
         val summary = module.todaySummary()
         assertEquals(0, summary.totalSeconds)
         assertEquals(0, summary.sessionCount)
+    }
+
+    // 药板只读
+
+    @Test
+    fun `已结束的药板只读回看`() {
+        val module = InMemoryPillboxModule(
+            clock = clockAt("2026-12-07T01:30:00Z"),
+            boards = listOf(
+                com.pillbox.core.model.medbox.PillBoard(
+                    id = "brd_past",
+                    startDate = LocalDate.of(2026, 11, 1),
+                    pillCount = 28,
+                    activeCount = 24,
+                    createdAt = SampleData.at(2026, 11, 1, 9, 0),
+                ),
+            ),
+        )
+
+        val result = module.markTaken(LocalDate.of(2026, 11, 10))
+        assertTrue(result is WriteResult.Error)
+        assertEquals(WriteResult.Reason.CLOSED_BOARD, (result as WriteResult.Error).reason)
+    }
+
+    @Test
+    fun `已结束的药板不可撤销历史记录`() {
+        val module = InMemoryPillboxModule(
+            clock = clockAt("2026-12-07T01:30:00Z"),
+            boards = listOf(
+                com.pillbox.core.model.medbox.PillBoard(
+                    id = "brd_past",
+                    startDate = LocalDate.of(2026, 11, 1),
+                    pillCount = 28,
+                    activeCount = 24,
+                    createdAt = SampleData.at(2026, 11, 1, 9, 0),
+                ),
+            ),
+        )
+
+        val result = module.undo(LocalDate.of(2026, 11, 10))
+        assertTrue(result is WriteResult.Error)
+        assertEquals(WriteResult.Reason.CLOSED_BOARD, (result as WriteResult.Error).reason)
     }
 }

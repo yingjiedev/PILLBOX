@@ -60,6 +60,9 @@
   引入 Hilt 会增加构建时间与学习成本，模块增多后再评估。
 - **未引入 Compose Navigation 的嵌套导航**：首版四个 Tab 均为平级，
   深层导航在对应功能 Issue 中按需引入。
+- **骨架阶段直接用 `:core:testing` 提供数据**：`app` 主源码依赖
+  内存态模块与合成数据，便于先跑通四栏。接入 #3 的真实存储后，
+  应把该依赖改为仅调试构建或移除，避免测试替身进入发布包。
 
 ## 3. 关键能力的落地方式
 
@@ -73,10 +76,12 @@
 ### 后台计时的关键约束
 
 专注计时不依赖 `Handler` 或 `Timer` 保持存活。运行态由
-`FocusRunState` 描述，包含 `startedAt`、`pausedAt` 和已累计时长，
-全部以绝对时点存储。应用被杀死、系统回收或设备重启后，
-从存储读回状态并按当前时点重新计算 elapsed 即可恢复，
-且暂停期间不会计入累计。
+`RunningSession` 描述，包含 `startedAt`、已累计的 `activeSeconds` 与运行/暂停状态。
+计时用单调时钟推进；暂停时把已用秒数结算进 `activeSeconds`，
+恢复后从该值继续累加，进程重启后从存储读回同一份累计值。
+不按墙钟差重算 elapsed，因此用户改系统时间不会产生负值或跳变。
+系统时间被回拨导致 `endedAt` 早于 `startedAt` 时，
+按 `startedAt + activeSeconds` 兜底展示（见 `FocusSession.displayEndedAt`）。
 
 ### 通知与时区
 
@@ -107,7 +112,7 @@ PILLBOX/
 - 今日页从各模块读取摘要，不拥有业务数据；
   打卡、补记和计时操作交给对应模块。
 - 跨模块通过 `core:model` 中的明确接口读写
-  （`MedboxModule` / `PeriodModule` / `FocusModule`），
+  （`PillboxModule` / `PeriodModule` / `FocusModule`），
   不直接依赖彼此的实现。
 - `:core:model` 不依赖 Android SDK，因此业务规则可以用普通 JVM 测试覆盖。
 
@@ -130,7 +135,7 @@ PILLBOX/
 
 - **图标与文字**：选中与未选中都保留文字标签，不使用仅图标的紧凑形态。
 - **形状提示**：选中时图标上方显示圆角指示条。
-- **文字提示**：选中时标签加粗，语义树中 `stateDescription` 为「已选中」。
+- **文字提示**：选中时标签加粗；读屏状态由 `Role.Tab` + `selected` 表达。
 
 其他要点：
 
@@ -210,7 +215,7 @@ emulator -avd pillbox_api35
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
-| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 38 项，按跨模块约定的 T0–T8 场景编写 |
+| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 42 项，覆盖 T0–T6 与专注暂停/结算/跨午夜 |
 | 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器 |
 | 四个 Tab 切换 | 通过 | 今日 / 药盒 / 经期 / 专注 均可进入 |
 | 底部栏图标 + 文字 | 通过 | 截图中四个标签文字可见 |

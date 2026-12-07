@@ -203,6 +203,14 @@ private fun FocusCard(summary: com.pillbox.core.model.focus.FocusTodaySummary) {
                     color = PillboxColor.OnSurfaceVariant,
                 )
             }
+            // 跨午夜会话归属昨天，今日合计不含它；单独一行只读展示。
+            summary.carryOver?.let { carryOver ->
+                Text(
+                    text = "上一段 ${formatDuration(carryOver.activeSeconds)} 已计入昨日",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceMuted,
+                )
+            }
         }
     }
 }

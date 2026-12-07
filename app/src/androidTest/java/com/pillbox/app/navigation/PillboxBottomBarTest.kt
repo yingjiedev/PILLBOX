@@ -41,12 +41,6 @@ class PillboxBottomBarTest {
             .onNodeWithContentDescription(contentDescription(PillboxTab.TODAY))
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "已选中",
-                ),
-            )
             .assertIsSelected()
     }
 

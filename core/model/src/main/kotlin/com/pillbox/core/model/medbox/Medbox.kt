@@ -68,8 +68,8 @@ data class PillBoard(
         /** 首版药板容量。 */
         const val DEFAULT_PILL_COUNT: Int = 28
 
-        /** 首版活性片数量。 */
-        const val DEFAULT_ACTIVE_COUNT: Int = 21
+        /** 首版活性片数量：优思悦 28 粒板为 24 活性 + 4 安慰剂。 */
+        const val DEFAULT_ACTIVE_COUNT: Int = 24
     }
 }
 

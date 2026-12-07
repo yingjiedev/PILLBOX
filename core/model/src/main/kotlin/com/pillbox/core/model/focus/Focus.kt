@@ -39,7 +39,22 @@ data class FocusSession(
     val endedAt: Instant? = null,
     val activeSeconds: Int = 0,
     val status: FocusStatus = FocusStatus.RUNNING,
-)
+) {
+    /**
+     * 展示用的结束点。
+     *
+     * 系统时间被往回调整时 [endedAt] 可能早于 [startedAt]，
+     * 此时按 [startedAt] + [activeSeconds] 兜底；运行中为 null。
+     */
+    val displayEndedAt: Instant?
+        get() = endedAt?.let {
+            if (it.isBefore(startedAt)) {
+                startedAt.plusSeconds(activeSeconds.toLong())
+            } else {
+                it
+            }
+        }
+}
 
 /**
  * 运行中的会话。
@@ -71,9 +86,12 @@ enum class RunningState {
  * @param totalSeconds 归属日为今天且已完成的会话合计秒数。
  * @param sessionCount 同上口径的会话数。
  * @param running 运行中或暂停中的会话；没有时为 null。
+ * @param carryOver 归属日为昨天、结束于今天的会话，只读展示；没有时为 null。
+ *   它不进入今天的合计，也不构成历史列表。
  */
 data class FocusTodaySummary(
     val totalSeconds: Int,
     val sessionCount: Int,
     val running: RunningSession?,
+    val carryOver: FocusSession? = null,
 )

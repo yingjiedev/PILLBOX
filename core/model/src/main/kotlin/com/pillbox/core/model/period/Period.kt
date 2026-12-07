@@ -19,9 +19,15 @@ data class BleedingPeriod(
     /** 区间是否仍在进行。 */
     val isOngoing: Boolean get() = endDate == null
 
-    /** 区间覆盖的日期（含首尾）。 */
-    fun dates(): List<LocalDate> {
-        val end = endDate ?: startDate
+    /**
+     * 区间覆盖的日期（含首尾）。
+     *
+     * [asOf] 用于展开仍在进行的区间：`endDate = null` 时算到该日期，
+     * 但**不写回** [endDate]——进行中的记录不落成具体结束日。
+     * 已结束的区间忽略 [asOf]。
+     */
+    fun dates(asOf: LocalDate): List<LocalDate> {
+        val end = endDate ?: asOf
         if (end.isBefore(startDate)) return emptyList()
         return generateSequence(startDate) { it.plusDays(1) }
             .takeWhile { !it.isAfter(end) }

@@ -38,6 +38,13 @@ interface MonotonicTimer {
 }
 
 /**
+ * 系统单调计时，用于运行中的专注计时。
+ */
+class SystemMonotonicTimer : MonotonicTimer {
+    override fun nowNanos(): Long = System.nanoTime()
+}
+
+/**
  * 固定时钟，用于测试与合成数据。
  */
 class FixedClock(

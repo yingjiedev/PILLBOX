@@ -29,8 +29,8 @@ import com.pillbox.feature.today.TodayScreen
  * App 骨架。
  *
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
- * 路由与 [跨模块约定 §4.1](https://github.com/yingjiedev/PILLBOX/blob/main/docs/module-contracts.md) 对齐，
- * 带日期的 `pillbox/date/...` 与 `period/date/...` 可被通知与卡片触发。
+ * 路由名与跨模块约定 §4.1 一致；带日期的 `pillbox/date/...` 与
+ * `period/date/...` 目的地由 #4 / #7 接入，本骨架尚未注册。
  *
  * 当前使用内存态模块提供合成数据，接入真实存储后只需替换模块实现。
  */
@@ -94,6 +94,7 @@ fun PillboxApp() {
                         SampleData.BASE_DATE.plusDays(30),
                     ),
                     month = SampleData.BASE_DATE,
+                    today = clock.today(),
                 )
             }
             composable(PillboxRoute.FOCUS) {

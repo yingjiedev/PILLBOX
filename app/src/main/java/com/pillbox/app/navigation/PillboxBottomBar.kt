@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
 
@@ -96,11 +95,12 @@ private fun PillboxBottomBarItem(
 
     Column(
         modifier = modifier
-            // 合并边界放在最外层：它自身携带的选中状态、状态描述与整项描述
+            // 合并边界放在最外层：它自身携带的整项描述与选中状态
             // 会和 selectable 提供的点击动作、Tab 角色合并成同一个朗读项。
+            // 选中状态由 `selected` + `Role.Tab` 表达，不再另设 stateDescription，
+            // 避免读屏重复播报「已选中」。
             .semantics(mergeDescendants = true) {
                 contentDescription = "${tab.title}，${tab.description}"
-                stateDescription = if (selected) "已选中" else "未选中"
                 this.selected = selected
             }
             .selectable(

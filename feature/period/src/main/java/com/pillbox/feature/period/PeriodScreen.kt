@@ -43,9 +43,10 @@ import java.util.Locale
 fun PeriodScreen(
     periods: List<BleedingPeriod>,
     month: LocalDate,
+    today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
-    val bleedingDates = periods.flatMap { it.dates() }.toSet()
+    val bleedingDates = periods.flatMap { it.dates(asOf = today) }.toSet()
 
     Column(
         modifier = modifier
@@ -71,7 +72,7 @@ fun PeriodScreen(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MonthCalendar(month = month, bleedingDates = bleedingDates)
+                MonthCalendar(month = month, today = today, bleedingDates = bleedingDates)
                 Text(
                     text = "按真实星期与月长生成的月历。已记录出血用圆点表示，并提供读屏说明。",
                     style = MaterialTheme.typography.bodyMedium,
@@ -86,11 +87,12 @@ fun PeriodScreen(
  * 月历。
  *
  * 按真实星期与月长生成：首行补齐上月留白，月末补齐下月留白。
+ * 表头以周一开头，因此留白数为 `dayOfWeek.value - 1`（周一为 0）。
  */
 @Composable
-private fun MonthCalendar(month: LocalDate, bleedingDates: Set<LocalDate>) {
+private fun MonthCalendar(month: LocalDate, today: LocalDate, bleedingDates: Set<LocalDate>) {
     val firstDay = month.withDayOfMonth(1)
-    val leadingBlanks = firstDay.dayOfWeek.value % 7
+    val leadingBlanks = firstDay.dayOfWeek.value - 1
     val daysInMonth = month.lengthOfMonth()
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -122,7 +124,7 @@ private fun MonthCalendar(month: LocalDate, bleedingDates: Set<LocalDate>) {
                         val date = month.withDayOfMonth(dayNumber)
                         CalendarCell(
                             date = date,
-                            isToday = date == month,
+                            isToday = date == today,
                             isBleeding = date in bleedingDates,
                             modifier = Modifier.weight(1f),
                         )
