@@ -1,0 +1,97 @@
+package com.pillbox.core.model.focus
+
+import com.pillbox.core.model.OffsetMinutes
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * 专注会话状态。
+ */
+enum class FocusStatus {
+    /** 运行中或暂停中。 */
+    RUNNING,
+
+    /** 正常结束。 */
+    COMPLETED,
+
+    /** 用户取消，不计入合计。 */
+    CANCELLED,
+}
+
+/**
+ * 专注会话。
+ *
+ * 归属日 [date] 是会话**开始**时刻所在的本地日期，整段归属，不拆分。
+ *
+ * @param id 客户端生成的标识。
+ * @param date 归属的本地日历日期。
+ * @param startedAt 开始时点。
+ * @param offsetMinutes 写入时的本地偏移，用于按当时钟点展示历史。
+ * @param endedAt 结束时点；运行中为 null。
+ * @param activeSeconds 累计活跃秒数，以单调累计为准，暂停时间不计入。
+ * @param status 会话状态。
+ */
+data class FocusSession(
+    val id: String,
+    val date: LocalDate,
+    val startedAt: Instant,
+    val offsetMinutes: OffsetMinutes,
+    val endedAt: Instant? = null,
+    val activeSeconds: Int = 0,
+    val status: FocusStatus = FocusStatus.RUNNING,
+) {
+    /**
+     * 展示用的结束点。
+     *
+     * 系统时间被往回调整时 [endedAt] 可能早于 [startedAt]，
+     * 此时按 [startedAt] + [activeSeconds] 兜底；运行中为 null。
+     */
+    val displayEndedAt: Instant?
+        get() = endedAt?.let {
+            if (it.isBefore(startedAt)) {
+                startedAt.plusSeconds(activeSeconds.toLong())
+            } else {
+                it
+            }
+        }
+}
+
+/**
+ * 运行中的会话。
+ *
+ * @param id 会话标识。
+ * @param startedAt 开始时点。
+ * @param elapsedSeconds 已累计的活跃秒数。
+ * @param state 运行或暂停。
+ */
+data class RunningSession(
+    val id: String,
+    val startedAt: Instant,
+    val elapsedSeconds: Int,
+    val state: RunningState,
+)
+
+/** 运行态。 */
+enum class RunningState {
+    /** 运行中。 */
+    RUNNING,
+
+    /** 已暂停。 */
+    PAUSED,
+}
+
+/**
+ * 专注模块给今日页的摘要。
+ *
+ * @param totalSeconds 归属日为今天且已完成的会话合计秒数。
+ * @param sessionCount 同上口径的会话数。
+ * @param running 运行中或暂停中的会话；没有时为 null。
+ * @param carryOver 归属日为昨天、结束于今天的会话，只读展示；没有时为 null。
+ *   它不进入今天的合计，也不构成历史列表。
+ */
+data class FocusTodaySummary(
+    val totalSeconds: Int,
+    val sessionCount: Int,
+    val running: RunningSession?,
+    val carryOver: FocusSession? = null,
+)

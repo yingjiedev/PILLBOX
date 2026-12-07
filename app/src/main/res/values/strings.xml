@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PILLBOX</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_today">今日</string>
+    <string name="tab_medbox">药盒</string>
+    <string name="tab_period">经期</string>
+    <string name="tab_focus">专注</string>
+</resources>

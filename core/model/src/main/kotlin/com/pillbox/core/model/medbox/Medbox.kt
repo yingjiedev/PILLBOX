@@ -1,0 +1,143 @@
+package com.pillbox.core.model.medbox
+
+import com.pillbox.core.model.OffsetMinutes
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * 药片类型。
+ *
+ * 以文字和形状区分，颜色只作辅助识别。
+ */
+enum class PillKind {
+    /** 活性片。 */
+    ACTIVE,
+
+    /** 安慰剂。 */
+    PLACEBO,
+    ;
+
+    /** 中文文案。 */
+    val label: String
+        get() = when (this) {
+            ACTIVE -> "活性片"
+            PLACEBO -> "安慰剂"
+        }
+}
+
+/**
+ * 药板。
+ *
+ * @param id 客户端生成的标识。
+ * @param startDate 起始日期。
+ * @param pillCount 药板容量，首版为 28。
+ * @param activeCount 前 [activeCount] 粒为活性片，其余为安慰剂。
+ * @param createdAt 创建时点。
+ */
+data class PillBoard(
+    val id: String,
+    val startDate: LocalDate,
+    val pillCount: Int = DEFAULT_PILL_COUNT,
+    val activeCount: Int = DEFAULT_ACTIVE_COUNT,
+    val createdAt: Instant,
+) {
+    /** 药板覆盖的最后一天。 */
+    val endDate: LocalDate get() = startDate.plusDays((pillCount - 1).toLong())
+
+    /** 该日期对应的粒序；不在本板内时为 null。 */
+    fun indexOf(date: LocalDate): Int? {
+        val offset = java.time.temporal.ChronoUnit.DAYS.between(startDate, date)
+        if (offset < 0 || offset >= pillCount) return null
+        return (offset + 1).toInt()
+    }
+
+    /** 该粒序对应的日期。 */
+    fun dateOf(index: Int): LocalDate? {
+        if (index < 1 || index > pillCount) return null
+        return startDate.plusDays((index - 1).toLong())
+    }
+
+    /** 该粒序的药片类型。 */
+    fun kindOf(index: Int): PillKind =
+        if (index <= activeCount) PillKind.ACTIVE else PillKind.PLACEBO
+
+    /** 该日期的药片类型；不在本板内时为 null。 */
+    fun kindOn(date: LocalDate): PillKind? = indexOf(date)?.let { kindOf(it) }
+
+    companion object {
+        /** 首版药板容量。 */
+        const val DEFAULT_PILL_COUNT: Int = 28
+
+        /** 首版活性片数量：优思悦 28 粒板为 24 活性 + 4 安慰剂。 */
+        const val DEFAULT_ACTIVE_COUNT: Int = 24
+    }
+}
+
+/**
+ * 服药记录。
+ *
+ * 自然键为 `(boardId, date)`：同一天再次标记覆盖同一行的 [takenAt]，不新增行。
+ *
+ * @param id 客户端生成的标识。
+ * @param boardId 所属药板。
+ * @param date 归属的本地日历日期。补记由调用方显式传入。
+ * @param takenAt 实际服用时点。
+ * @param offsetMinutes 写入时的本地偏移，用于按当时钟点展示历史。
+ */
+data class MedicationLog(
+    val id: String,
+    val boardId: String,
+    val date: LocalDate,
+    val takenAt: Instant,
+    val offsetMinutes: OffsetMinutes,
+)
+
+/**
+ * 药盒模块给今日页的摘要。
+ *
+ * 未建立药板时为 [NotConfigured]，界面显示设置入口。
+ */
+sealed interface PillTodaySummary {
+
+    /** 尚未建立药板。 */
+    data object NotConfigured : PillTodaySummary
+
+    /** 已建立药板时的今日状态。 */
+    data class Configured(val state: PillState) : PillTodaySummary
+}
+
+/**
+ * 药盒今日状态。
+ *
+ * @param boardId 所属药板。
+ * @param pillIndex 粒序，1…28。
+ * @param pillKind 药片类型。
+ * @param planDate 该粒对应的日期，等于今天。
+ * @param record 今日记录状态。
+ * @param reminderTime 每日提醒时间；未设置时为 null。
+ */
+data class PillState(
+    val boardId: String,
+    val pillIndex: Int,
+    val pillKind: PillKind,
+    val planDate: LocalDate,
+    val record: PillRecordState,
+    val reminderTime: java.time.LocalTime?,
+)
+
+/**
+ * 某一天的服药记录状态。
+ *
+ * 「未记录」是独立的记录状态，不等于未服用；状态由模块派生，不落库为字段。
+ */
+sealed interface PillRecordState {
+
+    /** 尚未记录。 */
+    data object NotRecorded : PillRecordState
+
+    /** 已服用。 */
+    data class Taken(
+        val takenAt: Instant,
+        val offsetMinutes: OffsetMinutes,
+    ) : PillRecordState
+}
