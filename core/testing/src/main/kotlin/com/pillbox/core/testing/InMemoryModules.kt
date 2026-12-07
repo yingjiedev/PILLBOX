@@ -154,13 +154,18 @@ class InMemoryPeriodModule(
 
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()
-        val ongoing = periodList.firstOrNull { it.isOngoing && it.startDate <= today }
-        if (ongoing != null) {
-            val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(ongoing.startDate, today).toInt() + 1
-            return PeriodTodaySummary.Bleeding(ongoing.startDate, dayIndex)
+        // 今天落在区间内（进行中，或结束日在今天之后）就是正在出血。
+        // 多个区间覆盖今天时取开始日最晚的一段。
+        val covering = periodList
+            .filter { it.startDate <= today && (it.endDate?.isAfter(today) ?: true) }
+            .maxByOrNull { it.startDate }
+        if (covering != null) {
+            val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(covering.startDate, today).toInt() + 1
+            return PeriodTodaySummary.Bleeding(covering.startDate, dayIndex)
         }
 
-        val last = periodList.filter { it.endDate != null }
+        val last = periodList
+            .filter { it.endDate != null && !it.endDate!!.isAfter(today) }
             .maxByOrNull { it.endDate!! }
             ?: return PeriodTodaySummary.NoRecord
 
@@ -186,12 +191,75 @@ class InMemoryPeriodModule(
         return WriteResult.Ok(Unit)
     }
 
-    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
-        periodList.filter { period ->
-            val start = period.startDate
-            val end = period.endDate ?: LocalDate.MAX
-            start <= to && end >= from
+    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> {
+        // 进行中的区间只展开到今天：未来月份不应该出现尚未发生的出血。
+        val today = clock.today()
+        return periodList
+            .filter { period ->
+                val start = period.startDate
+                val end = period.endDate ?: today
+                start <= to && end >= from
+            }
+            .sortedBy { it.startDate }
+    }
+
+    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
         }
+
+        // 重复点击开始：该日期已在进行中的区间里时返回同一段。
+        val covering = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+        if (covering != null) return WriteResult.Ok(covering)
+
+        val period = BleedingPeriod(
+            id = com.pillbox.core.model.RecordId.newId(),
+            startDate = date,
+            endDate = null,
+        )
+        periodList += period
+        return WriteResult.Ok(period)
+    }
+
+    override fun endBleeding(date: LocalDate): WriteResult<Unit> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+
+        val ongoing = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+            ?: return WriteResult.Ok(Unit)
+
+        replacePeriod(ongoing.copy(endDate = date))
+        return WriteResult.Ok(Unit)
+    }
+
+    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        val today = clock.today()
+        val end = period.endDate
+        if (end != null && end.isBefore(period.startDate)) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+        if (period.startDate.isAfter(today) || (end != null && end.isAfter(today))) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
+        }
+
+        replacePeriod(period)
+        return WriteResult.Ok(period)
+    }
+
+    override fun deletePeriod(id: String): WriteResult<Unit> {
+        periodList.removeAll { it.id == id }
+        return WriteResult.Ok(Unit)
+    }
+
+    private fun replacePeriod(period: BleedingPeriod) {
+        val index = periodList.indexOfFirst { it.id == period.id }
+        if (index >= 0) periodList[index] = period else periodList += period
+    }
 
     /** 回到「无记录」状态。 */
     override fun onDataCleared() {

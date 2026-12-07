@@ -12,10 +12,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
@@ -30,6 +32,7 @@ import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
+import java.time.LocalDate
 
 /**
  * App 骨架。
@@ -49,7 +52,7 @@ fun PillboxApp(storage: PillboxStorage) {
     val currentDestination = backStackEntry?.destination
 
     val selectedTab = PillboxTab.entries.firstOrNull { tab ->
-        currentDestination?.hierarchy?.any { it.route == tab.route } == true
+        currentDestination?.hierarchy?.any { tab.matches(it.route) } == true
     } ?: PillboxTab.TODAY
 
     // 骨架阶段的内存态数据源；接入真实持久化后替换。
@@ -125,12 +128,25 @@ fun PillboxApp(storage: PillboxStorage) {
             composable(PillboxRoute.PERIOD) {
                 key(dataGeneration.intValue) {
                     PeriodScreen(
-                        periods = period.periodsOverlapping(
-                            SampleData.BASE_DATE.minusDays(30),
-                            SampleData.BASE_DATE.plusDays(30),
-                        ),
-                        month = SampleData.BASE_DATE,
+                        period = period,
                         today = clock.today(),
+                    )
+                }
+            }
+            composable(
+                route = PillboxRoute.PERIOD_DATE,
+                arguments = listOf(navArgument("date") { type = NavType.StringType }),
+            ) { entry ->
+                // 深链（通知或卡片）带来日期；格式不对时回到今天，不阻断页面。
+                val initialDate = entry.arguments
+                    ?.getString("date")
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?: clock.today()
+                key(dataGeneration.intValue) {
+                    PeriodScreen(
+                        period = period,
+                        today = clock.today(),
+                        initialDate = initialDate,
                     )
                 }
             }

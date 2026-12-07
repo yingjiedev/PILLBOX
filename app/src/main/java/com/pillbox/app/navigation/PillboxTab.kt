@@ -61,4 +61,8 @@ enum class PillboxTab(
             PERIOD -> PillboxRoute.PERIOD
             FOCUS -> PillboxRoute.FOCUS
         }
+
+    /** 目的地是否属于本 Tab，包含 `pillbox/date/...` 这类带参数的路由。 */
+    fun matches(destinationRoute: String?): Boolean =
+        destinationRoute == route || destinationRoute?.startsWith("$route/") == true
 }

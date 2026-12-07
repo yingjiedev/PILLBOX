@@ -66,7 +66,7 @@
 | --- | --- | --- |
 | 服药 | `(boardId, date)` 唯一 | 同一天再次标记覆盖同一行的 `takenAt`，不新增行 |
 | 症状 | `date` 唯一一行 | 按字段合并，未提交的字段保持原值 |
-| 出血 | 按 `id` upsert，同一天允许多段 | 同一 `id` 重复提交 = 覆盖 |
+| 出血 | 按 `id` upsert，同一天允许多段；开始与结束幂等 | 同一 `id` 重复提交 = 覆盖；重复点击开始返回已覆盖该日的进行中区间 |
 | 专注 | 按 `id` upsert；结算依赖 `endedAt: null → 非 null` 的一次状态转换 | 重复提交结束返回已结算会话，不二次累加 |
 | 提醒设置 | 单例 | 覆盖 |
 
@@ -152,6 +152,7 @@ PrivacySettingsStore
 
 - 实现中所有 Store 方法为 `suspend`（#3 落地时确定）：真实实现要读盘，调用方不得在主线程阻塞。语义不变。
 - 所有范围查询都用显式 `LocalDate` 闭区间，Store 不提供「今天」这种隐式参数。
+- `BleedingPeriodStore` 把 `endDate = null` 视为开放区间；经期模块在返回给界面前按今天截断，未来月份不出现尚未发生的出血。
 - 排序、聚合、状态派生在业务模块完成，Store 只负责存取。
 - 共享字段（`id`、`date`、`takenAt`、`offsetMinutes`、`createdAt`）由业务模块与 #3 共同确认；新增字段必须定义历史记录的缺省值。
 - 结构变更走版本化迁移；迁移中断后可重试（#3）。
@@ -244,13 +245,26 @@ PillState
 ```text
 PeriodModule
   todaySummary(): PeriodTodaySummary
-  openDate(date: LocalDate)        # 仅导航，跳 period/date/{date}
+  periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
+  startBleeding(date: LocalDate): Result<BleedingPeriod>
+  endBleeding(date: LocalDate): Result
+  upsertPeriod(period: BleedingPeriod): Result<BleedingPeriod>
+  deletePeriod(id: String): Result
 
 PeriodTodaySummary
   state: NoRecord
        | Bleeding(startedOn: LocalDate, dayIndex: Int)          # dayIndex 从 1 起，按今天计
        | LastEnded(startDate, endDate, daysSinceEnd: Int)
 ```
+
+- 导航由外壳负责：月历选中日期后走 `period/date/{LocalDate}`，经期模块不提供导航方法。
+- 出血只记录已经发生的事实：`startBleeding`、`endBleeding` 的日期与 `upsertPeriod` 的起止日都不得晚于今天，否则返回 `Error(InvalidRange)`。
+- `startBleeding(date)`：该日期已被进行中的区间覆盖时返回那一段，不新建，便于重复点击重试。
+- `endBleeding(date)`：把覆盖该日的进行中区间结束在该日；多个进行中区间时结束开始日最晚的一段；没有进行中的区间时幂等成功。
+- `upsertPeriod(period)`：按 `id` 覆盖；`endDate` 早于 `startDate` 时返回 `Error(InvalidRange)`，不写入。
+- `deletePeriod(id)`：删除区间；不存在时幂等成功。
+- `periodsOverlapping`：进行中的区间按今天截断，未来月份不会返回；已结束的区间按记录的首尾返回。
+- `todaySummary`：今天落在区间内（`endDate = null` 或 `endDate` 晚于今天）即为 `Bleeding`；多个区间覆盖今天时取开始日最晚的一段。`LastEnded` 只统计结束日不晚于今天的区间。
 
 ```text
 FocusModule
