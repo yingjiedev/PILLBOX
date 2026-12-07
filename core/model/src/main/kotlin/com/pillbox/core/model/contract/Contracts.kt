@@ -42,6 +42,9 @@ sealed interface WriteResult<out T> {
         /** 没有正在进行的会话。 */
         NO_RUNNING_SESSION,
 
+        /** 区间结束日早于开始日。 */
+        INVALID_RANGE,
+
         /** 写入失败。 */
         WRITE_FAILED,
     }
@@ -91,6 +94,33 @@ interface PeriodModule {
 
     /** 读取出血区间。 */
     fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
+
+    /**
+     * 在 [date] 开始一段出血。
+     *
+     * 该日期已被进行中的区间覆盖时返回那一段，不新建；便于重复点击安全重试。
+     * [date] 晚于今天时返回 [WriteResult.Reason.INVALID_RANGE]，不能提前记录出血。
+     */
+    fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod>
+
+    /**
+     * 把覆盖 [date] 的进行中区间结束在该日。
+     *
+     * 没有进行中的区间时幂等成功；已有多个进行中区间时结束开始日最晚的那一段。
+     * [date] 晚于今天时返回 [WriteResult.Reason.INVALID_RANGE]。
+     */
+    fun endBleeding(date: LocalDate): WriteResult<Unit>
+
+    /**
+     * 按 [BleedingPeriod.id] upsert 出血区间。
+     *
+     * 结束日早于开始日、开始日或结束日晚于今天时返回
+     * [WriteResult.Reason.INVALID_RANGE]，不写入。
+     */
+    fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod>
+
+    /** 删除出血区间；不存在时幂等成功。 */
+    fun deletePeriod(id: String): WriteResult<Unit>
 }
 
 /** 症状的四个字段。 */
