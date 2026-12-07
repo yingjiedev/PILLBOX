@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -81,6 +82,8 @@ fun PeriodScreen(
 ) {
     var month by remember(initialDate) { mutableStateOf(YearMonth.from(initialDate)) }
     var selected by remember(initialDate) { mutableStateOf(initialDate) }
+    // 内存态模块没有可观察的数据源；写成功后自增以触发重算。
+    // #3 接入 Store 后应改为 StateFlow / Flow 驱动。
     var revision by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<BleedingPeriod?>(null) }
     var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
@@ -106,7 +109,7 @@ fun PeriodScreen(
             }
 
             is WriteResult.Error -> message = when (result.reason) {
-                WriteResult.Reason.INVALID_RANGE -> "结束日期不能早于开始日期。"
+                WriteResult.Reason.INVALID_RANGE -> "日期不合法：结束日不能早于开始日，也不能晚于今天。"
                 else -> "保存失败，请重试。"
             }
         }
@@ -131,7 +134,7 @@ fun PeriodScreen(
                 PillboxStatusChip(
                     text = if (monthPeriods.isEmpty()) "无记录" else "${monthPeriods.size} 段",
                     containerColor = PillboxColor.PeriodContainer,
-                    contentColor = PillboxColor.Period,
+                    contentColor = PillboxColor.PeriodOnContainer,
                 )
             },
         )
@@ -165,7 +168,7 @@ fun PeriodScreen(
             today = today,
             intervals = selectedPeriods,
             onStart = { refresh(period.startBleeding(selected)) },
-            onEnd = { refresh(period.endBleeding(selected)) },
+            onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
             onEdit = { editing = it },
             onDelete = { pendingDelete = it },
         )
@@ -181,13 +184,14 @@ fun PeriodScreen(
         Text(
             text = "这里只记录实际发生的出血。服药期间仍以出血事实为准，不做周期估算或排卵推断。",
             style = MaterialTheme.typography.bodySmall,
-            color = PillboxColor.OnSurfaceMuted,
+            color = PillboxColor.OnSurfaceVariant,
         )
     }
 
     editing?.let { target ->
         EditPeriodDialog(
             period = target,
+            today = today,
             onDismiss = { editing = null },
             onSave = { startDate, endDate ->
                 refresh(period.upsertPeriod(target.copy(startDate = startDate, endDate = endDate)))
@@ -330,9 +334,8 @@ private fun CalendarCell(
     modifier: Modifier = Modifier,
 ) {
     val description = buildString {
-        append("${date.monthValue} 月 ${date.dayOfMonth} 日，${weekdayName(date)}")
+        append("${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，${weekdayName(date)}")
         if (isToday) append("，今天")
-        if (isSelected) append("，已选中")
         if (isBleeding) append("，已记录出血")
     }
 
@@ -369,7 +372,7 @@ private fun CalendarCell(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                 color = when {
-                    isBleeding -> PillboxColor.Period
+                    isBleeding -> PillboxColor.PeriodOnContainer
                     isSelected -> PillboxColor.OnAccentContainer
                     else -> PillboxColor.OnSurface
                 },
@@ -407,7 +410,7 @@ private fun CalendarLegend() {
     Text(
         text = "顶部圆点：今天　底部圆点：已记录出血　圆环：选中",
         style = MaterialTheme.typography.bodySmall,
-        color = PillboxColor.OnSurfaceMuted,
+        color = PillboxColor.OnSurfaceVariant,
     )
 }
 
@@ -418,7 +421,7 @@ private fun SelectedDateCard(
     today: LocalDate,
     intervals: List<BleedingPeriod>,
     onStart: () -> Unit,
-    onEnd: () -> Unit,
+    onEnd: (BleedingPeriod) -> Unit,
     onEdit: (BleedingPeriod) -> Unit,
     onDelete: (BleedingPeriod) -> Unit,
 ) {
@@ -452,7 +455,7 @@ private fun SelectedDateCard(
                         interval = interval,
                         today = today,
                         selected = selected,
-                        onEnd = onEnd,
+                        onEnd = { onEnd(interval) },
                         onEdit = { onEdit(interval) },
                         onDelete = { onDelete(interval) },
                     )
@@ -521,6 +524,7 @@ private fun IntervalRow(
 @Composable
 private fun EditPeriodDialog(
     period: BleedingPeriod,
+    today: LocalDate,
     onDismiss: () -> Unit,
     onSave: (LocalDate, LocalDate?) -> Unit,
 ) {
@@ -529,6 +533,15 @@ private fun EditPeriodDialog(
     var picking by remember { mutableStateOf<DateField?>(null) }
 
     val invalid = endDate != null && endDate!!.isBefore(startDate)
+    val future = startDate.isAfter(today) || (endDate != null && endDate!!.isAfter(today))
+    val selectableDates = remember(today) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                millisToUtcDate(utcTimeMillis) <= today
+
+            override fun isSelectableYear(year: Int): Boolean = year <= today.year
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -558,12 +571,19 @@ private fun EditPeriodDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (future) {
+                    Text(
+                        text = "不能记录今天之后的出血。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = { onSave(startDate, endDate) },
-                enabled = !invalid,
+                enabled = !invalid && !future,
             ) { Text("保存") }
         },
         dismissButton = {
@@ -575,9 +595,10 @@ private fun EditPeriodDialog(
         val initial = when (field) {
             DateField.START -> startDate
             DateField.END -> endDate ?: startDate
-        }
+        }.coerceAtMost(today)
         val state = rememberDatePickerState(
             initialSelectedDateMillis = initial.toUtcMillis(),
+            selectableDates = selectableDates,
         )
         DatePickerDialog(
             onDismissRequest = { picking = null },

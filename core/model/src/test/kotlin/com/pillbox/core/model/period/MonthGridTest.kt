@@ -2,6 +2,7 @@ package com.pillbox.core.model.period
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -80,6 +81,27 @@ class MonthGridTest {
         assertEquals(6, grid.rows)
         assertEquals(42, grid.cells().size)
         assertEquals(LocalDate.of(2026, 11, 30), grid.cells().last { it != null })
+    }
+
+    @Test
+    fun `周六起始的 31 天月份需要六行`() {
+        // 2027-05-01 是周六，留 5 格，加 31 天成 6 行。
+        val grid = MonthGrid(YearMonth.of(2027, 5))
+
+        assertEquals(5, grid.leadingBlanks)
+        assertEquals(31, grid.daysInMonth)
+        assertEquals(6, grid.rows)
+        assertEquals(42, grid.cells().size)
+        assertEquals(LocalDate.of(2027, 5, 31), grid.cells().last { it != null })
+    }
+
+    @Test
+    fun `越界行列抛出异常`() {
+        val grid = MonthGrid(YearMonth.of(2026, 12))
+
+        assertThrows(IllegalArgumentException::class.java) { grid.dateAt(-1, 0) }
+        assertThrows(IllegalArgumentException::class.java) { grid.dateAt(grid.rows, 0) }
+        assertThrows(IllegalArgumentException::class.java) { grid.dateAt(0, 7) }
     }
 
     @Test

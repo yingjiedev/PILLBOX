@@ -43,6 +43,9 @@ object PillboxColor {
     /** 经期相关的浅色底。 */
     val PeriodContainer = Color(0xFFFAE4EC)
 
+    /** 经期浅色底上的正文，对 PeriodContainer 的对比度高于 4.5:1。 */
+    val PeriodOnContainer = Color(0xFF8A3355)
+
     /** 专注相关的冷静色。 */
     val Focus = Color(0xFF3F6F8F)
 
