@@ -26,6 +26,7 @@ import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -40,7 +41,7 @@ class InMemoryPillboxModule(
     private val clock: Clock,
     boards: List<PillBoard> = listOf(SampleData.boardA()),
     reminderTime: java.time.LocalTime? = java.time.LocalTime.of(21, 0),
-) : PillboxModule {
+) : PillboxModule, DataClearTarget {
 
     private val boardList = boards.toMutableList()
     private val logs = mutableMapOf<Pair<String, LocalDate>, MedicationLog>()
@@ -128,6 +129,15 @@ class InMemoryPillboxModule(
 
     private fun offsetMinutesOf(instant: java.time.Instant): Int =
         java.time.OffsetDateTime.ofInstant(instant, clock.zone()).offset.totalSeconds / 60
+
+    /** 回到「无记录、未建药板」状态。 */
+    override fun onDataCleared() {
+        boardList.clear()
+        logs.clear()
+        currentBoardId = null
+        reminder = null
+        lastPlan = null
+    }
 }
 
 /**
@@ -137,7 +147,7 @@ class InMemoryPeriodModule(
     private val clock: Clock,
     periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
     symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
-) : PeriodModule {
+) : PeriodModule, DataClearTarget {
 
     private val periodList = periods.toMutableList()
     private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
@@ -182,6 +192,12 @@ class InMemoryPeriodModule(
             val end = period.endDate ?: LocalDate.MAX
             start <= to && end >= from
         }
+
+    /** 回到「无记录」状态。 */
+    override fun onDataCleared() {
+        periodList.clear()
+        symptomMap.clear()
+    }
 }
 
 /**
@@ -194,7 +210,7 @@ class InMemoryFocusModule(
     private val clock: Clock,
     sessions: List<FocusSession> = listOf(SampleData.baseFocusSession()),
     private val timer: MonotonicTimer = SystemMonotonicTimer(),
-) : FocusModule {
+) : FocusModule, DataClearTarget {
 
     private val sessionList = sessions.toMutableList()
 
@@ -337,6 +353,13 @@ class InMemoryFocusModule(
     private fun replace(session: FocusSession) {
         val index = sessionList.indexOfFirst { it.id == session.id }
         if (index >= 0) sessionList[index] = session
+    }
+
+    /** 回到「无记录、无运行中会话」状态。 */
+    override fun onDataCleared() {
+        sessionList.clear()
+        runningId = null
+        runningSinceNanos = null
     }
 }
 

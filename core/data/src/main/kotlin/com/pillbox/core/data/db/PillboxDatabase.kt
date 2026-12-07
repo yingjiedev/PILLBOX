@@ -1,0 +1,65 @@
+package com.pillbox.core.data.db
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+
+/**
+ * 本机健康记录数据库。
+ *
+ * 迁移策略：
+ * - schema 导出到 `core/data/schemas`，随代码提交；升级前用导出的旧 schema 编写迁移。
+ * - 结构变更必须新增 [Migration] 并加入 [PillboxMigrations.ALL]，禁止破坏性回退；
+ *   迁移失败时 Room 抛出异常、旧库保持原样，由上层提示用户重试或保留数据。
+ * - 历史记录需要的字段新增时必须有默认值或缺省语义（见跨模块约定 §2.3）。
+ */
+@Database(
+    entities = [
+        BoardEntity::class,
+        MedicationLogEntity::class,
+        BleedingPeriodEntity::class,
+        SymptomDayEntity::class,
+        FocusSessionEntity::class,
+        AppSettingsEntity::class,
+    ],
+    version = PillboxDatabase.VERSION,
+    exportSchema = true,
+)
+@TypeConverters(Converters::class)
+abstract class PillboxDatabase : RoomDatabase() {
+
+    abstract fun boardDao(): BoardDao
+
+    abstract fun medicationLogDao(): MedicationLogDao
+
+    abstract fun bleedingPeriodDao(): BleedingPeriodDao
+
+    abstract fun symptomDayDao(): SymptomDayDao
+
+    abstract fun focusSessionDao(): FocusSessionDao
+
+    abstract fun settingsDao(): SettingsDao
+
+    abstract fun maintenanceDao(): MaintenanceDao
+
+    companion object {
+        /** 当前 schema 版本。 */
+        const val VERSION: Int = 1
+
+        /** 数据库文件名，位于应用内部存储。 */
+        const val NAME: String = "pillbox.db"
+    }
+}
+
+/**
+ * 迁移注册表。
+ *
+ * 版本 1 为首个结构，暂无迁移。后续按
+ * `MIGRATION_1_2`、`MIGRATION_2_3` 命名并追加到 [ALL]。
+ */
+object PillboxMigrations {
+
+    /** 全部迁移，按起始版本升序。 */
+    val ALL: Array<Migration> = emptyArray()
+}

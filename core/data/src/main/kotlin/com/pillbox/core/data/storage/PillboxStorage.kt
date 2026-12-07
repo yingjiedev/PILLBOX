@@ -1,0 +1,100 @@
+package com.pillbox.core.data.storage
+
+import android.content.Context
+import androidx.room.Room
+import com.pillbox.core.data.db.PillboxDatabase
+import com.pillbox.core.data.db.PillboxMigrations
+import com.pillbox.core.data.store.RoomBleedingPeriodStore
+import com.pillbox.core.data.store.RoomFocusSessionStore
+import com.pillbox.core.data.store.RoomMedicationLogStore
+import com.pillbox.core.data.store.RoomPillBoardStore
+import com.pillbox.core.data.store.RoomPrivacySettingsStore
+import com.pillbox.core.data.store.RoomReminderSettingsStore
+import com.pillbox.core.data.store.RoomSymptomDayStore
+import com.pillbox.core.model.reminder.ReminderScheduler
+import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.FocusSessionStore
+import com.pillbox.core.model.store.MedicationLogStore
+import com.pillbox.core.model.store.PillBoardStore
+import com.pillbox.core.model.store.PrivacySettingsStore
+import com.pillbox.core.model.store.ReminderSettingsStore
+import com.pillbox.core.model.store.SymptomDayStore
+
+/**
+ * 本机存储的组装入口。
+ *
+ * 生命周期与 Application 一致：进程内只创建一个实例，退出进程即释放。
+ * 数据库文件位于应用内部存储，`allowBackup = false` 且备份规则全部排除，
+ * 不随系统备份或设备迁移复制出去。
+ */
+class PillboxStorage private constructor(
+    private val database: PillboxDatabase,
+    /** 药板与当前板指针。 */
+    val boards: PillBoardStore,
+    /** 服药记录。 */
+    val medicationLogs: MedicationLogStore,
+    /** 出血区间。 */
+    val bleedingPeriods: BleedingPeriodStore,
+    /** 每日症状。 */
+    val symptomDays: SymptomDayStore,
+    /** 专注会话与运行中恢复。 */
+    val focusSessions: FocusSessionStore,
+    /** 提醒设置。 */
+    val reminderSettings: ReminderSettingsStore,
+    /** 隐私默认设置。 */
+    val privacySettings: PrivacySettingsStore,
+    /** 清除数据入口。 */
+    val dataOwner: PillboxDataOwner,
+) {
+
+    /** 关闭数据库；仅测试或进程退出时调用。 */
+    fun close() {
+        database.close()
+    }
+
+    companion object {
+
+        /**
+         * 打开数据库并装配 Store。
+         *
+         * @param reminderScheduler 平台通知调度；清除数据时先取消全部提醒。
+         */
+        fun create(
+            context: Context,
+            reminderScheduler: ReminderScheduler,
+        ): PillboxStorage {
+            val database = Room.databaseBuilder(
+                context.applicationContext,
+                PillboxDatabase::class.java,
+                PillboxDatabase.NAME,
+            )
+                .addMigrations(*PillboxMigrations.ALL)
+                .build()
+
+            return PillboxStorage(
+                database = database,
+                boards = RoomPillBoardStore(database),
+                medicationLogs = RoomMedicationLogStore(database),
+                bleedingPeriods = RoomBleedingPeriodStore(database),
+                symptomDays = RoomSymptomDayStore(database),
+                focusSessions = RoomFocusSessionStore(database),
+                reminderSettings = RoomReminderSettingsStore(database),
+                privacySettings = RoomPrivacySettingsStore(database),
+                dataOwner = PillboxDataOwner(
+                    cleaner = RoomBusinessDataCleaner(database),
+                    reminderScheduler = reminderScheduler,
+                ),
+            )
+        }
+    }
+}
+
+/** Room 实现的清除入口。 */
+private class RoomBusinessDataCleaner(
+    private val database: PillboxDatabase,
+) : BusinessDataCleaner {
+
+    override suspend fun clearAll() {
+        database.maintenanceDao().clearAll()
+    }
+}

@@ -1,0 +1,135 @@
+package com.pillbox.core.data.store
+
+import com.pillbox.core.data.db.PillboxDatabase
+import com.pillbox.core.data.db.toDomain
+import com.pillbox.core.data.db.toEntity
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.PillBoard
+import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.SymptomDay
+import com.pillbox.core.model.privacy.PrivacySettings
+import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.FocusSessionStore
+import com.pillbox.core.model.store.MedicationLogStore
+import com.pillbox.core.model.store.PillBoardStore
+import com.pillbox.core.model.store.PrivacySettingsStore
+import com.pillbox.core.model.store.ReminderSettingsStore
+import com.pillbox.core.model.store.SymptomDayStore
+import java.time.LocalDate
+
+/**
+ * Room 实现的 Store。
+ *
+ * 均为阻塞读写的 `suspend` 接口；Room 在自身 IO 线程执行，
+ * 调用方不需要也不应该再包一层主线程阻塞。
+ */
+class RoomPillBoardStore(private val db: PillboxDatabase) : PillBoardStore {
+
+    override suspend fun currentBoard(): PillBoard? {
+        val currentId = db.settingsDao().current()?.currentBoardId ?: return null
+        return db.boardDao().byId(currentId)?.toDomain()
+    }
+
+    override suspend fun boards(): List<PillBoard> = db.boardDao().all().map { it.toDomain() }
+
+    override suspend fun upsertBoard(board: PillBoard) {
+        db.boardDao().put(board.toEntity())
+    }
+
+    override suspend fun setCurrentBoard(boardId: String) {
+        db.settingsDao().updateCurrentBoard(boardId)
+    }
+}
+
+class RoomMedicationLogStore(private val db: PillboxDatabase) : MedicationLogStore {
+
+    override suspend fun logOn(boardId: String, date: LocalDate): MedicationLog? =
+        db.medicationLogDao().onDate(boardId, date)?.toDomain()
+
+    override suspend fun logsIn(from: LocalDate, to: LocalDate): List<MedicationLog> =
+        db.medicationLogDao().inRange(from, to).map { it.toDomain() }
+
+    override suspend fun upsertLog(log: MedicationLog) {
+        db.medicationLogDao().put(log.toEntity())
+    }
+
+    override suspend fun deleteLog(id: String) {
+        db.medicationLogDao().delete(id)
+    }
+}
+
+class RoomBleedingPeriodStore(private val db: PillboxDatabase) : BleedingPeriodStore {
+
+    override suspend fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
+        db.bleedingPeriodDao().overlapping(from, to).map { it.toDomain() }
+
+    override suspend fun upsertPeriod(period: BleedingPeriod) {
+        db.bleedingPeriodDao().put(period.toEntity())
+    }
+
+    override suspend fun deletePeriod(id: String) {
+        db.bleedingPeriodDao().delete(id)
+    }
+}
+
+class RoomSymptomDayStore(private val db: PillboxDatabase) : SymptomDayStore {
+
+    override suspend fun symptomOn(date: LocalDate): SymptomDay? =
+        db.symptomDayDao().onDate(date)?.toDomain()
+
+    override suspend fun symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay> =
+        db.symptomDayDao().inRange(from, to).map { it.toDomain() }
+
+    override suspend fun upsertSymptom(day: SymptomDay) {
+        db.symptomDayDao().put(day.toEntity())
+    }
+
+    override suspend fun deleteSymptom(date: LocalDate) {
+        db.symptomDayDao().delete(date)
+    }
+}
+
+class RoomFocusSessionStore(private val db: PillboxDatabase) : FocusSessionStore {
+
+    override suspend fun sessionsOn(date: LocalDate): List<FocusSession> =
+        db.focusSessionDao().onDate(date).map { it.toDomain() }
+
+    override suspend fun runningSession(): FocusSession? =
+        db.focusSessionDao().running()?.toDomain()
+
+    override suspend fun upsertSession(session: FocusSession) {
+        db.focusSessionDao().put(session.toEntity())
+    }
+
+    override suspend fun deleteSession(id: String) {
+        db.focusSessionDao().delete(id)
+    }
+}
+
+class RoomReminderSettingsStore(private val db: PillboxDatabase) : ReminderSettingsStore {
+
+    override suspend fun settings(): ReminderSettings {
+        val row = db.settingsDao().current()
+        return ReminderSettings(
+            enabled = row?.reminderEnabled ?: false,
+            time = row?.reminderTime,
+        )
+    }
+
+    override suspend fun upsertSettings(settings: ReminderSettings) {
+        db.settingsDao().updateReminder(settings.enabled, settings.time)
+    }
+}
+
+class RoomPrivacySettingsStore(private val db: PillboxDatabase) : PrivacySettingsStore {
+
+    override suspend fun settings(): PrivacySettings = PrivacySettings(
+        showReminderDetailsOnLockScreen = db.settingsDao().current()?.showReminderDetails ?: false,
+    )
+
+    override suspend fun upsertSettings(settings: PrivacySettings) {
+        db.settingsDao().updateShowReminderDetails(settings.showReminderDetailsOnLockScreen)
+    }
+}

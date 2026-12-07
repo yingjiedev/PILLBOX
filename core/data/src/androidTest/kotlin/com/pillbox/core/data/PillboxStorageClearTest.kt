@@ -1,0 +1,105 @@
+package com.pillbox.core.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pillbox.core.data.db.PillboxDatabase
+import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.model.privacy.PrivacySettings
+import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.testing.FakeReminderScheduler
+import com.pillbox.core.testing.SampleData
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalTime
+
+/**
+ * 清除数据：先取消通知，再清空记录与设置，最后复位模块摘要。
+ */
+@RunWith(AndroidJUnit4::class)
+class PillboxStorageClearTest {
+
+    private lateinit var context: Context
+    private var storage: PillboxStorage? = null
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase(PillboxDatabase.NAME)
+    }
+
+    @After
+    fun tearDown() {
+        storage?.close()
+        storage = null
+        context.deleteDatabase(PillboxDatabase.NAME)
+    }
+
+    @Test
+    fun clearAllResetsRecordsSettingsAndNotifications() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val created = PillboxStorage.create(context, scheduler)
+        storage = created
+
+        created.boards.upsertBoard(SampleData.boardA())
+        created.boards.setCurrentBoard(SampleData.boardA().id)
+        created.medicationLogs.upsertLog(SampleData.baseDoseLog())
+        created.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+        created.symptomDays.upsertSymptom(SampleData.baseSymptom())
+        created.focusSessions.upsertSession(SampleData.baseFocusSession())
+        created.reminderSettings.upsertSettings(
+            ReminderSettings(enabled = true, time = LocalTime.of(21, 0)),
+        )
+        created.privacySettings.upsertSettings(
+            PrivacySettings(showReminderDetailsOnLockScreen = true),
+        )
+
+        var resetCalls = 0
+        created.dataOwner.register(DataClearTarget { resetCalls++ })
+
+        created.dataOwner.clearAll()
+
+        assertNull(created.boards.currentBoard())
+        assertTrue(created.boards.boards().isEmpty())
+        assertTrue(
+            created.medicationLogs.logsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty(),
+        )
+        assertTrue(
+            created.bleedingPeriods
+                .periodsOverlapping(SampleData.BASE_DATE.minusDays(2), SampleData.BASE_DATE)
+                .isEmpty(),
+        )
+        assertNull(created.symptomDays.symptomOn(SampleData.BASE_DATE))
+        assertTrue(created.focusSessions.sessionsOn(SampleData.BASE_DATE).isEmpty())
+
+        assertEquals(ReminderSettings(enabled = false, time = null), created.reminderSettings.settings())
+        assertFalse(created.privacySettings.settings().showReminderDetailsOnLockScreen)
+
+        assertEquals(1, scheduler.cancelAllCount)
+        assertEquals(1, resetCalls)
+    }
+
+    @Test
+    fun clearAllIsSafeToRepeat() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val created = PillboxStorage.create(context, scheduler)
+        storage = created
+        var resetCalls = 0
+        created.dataOwner.register(DataClearTarget { resetCalls++ })
+
+        created.dataOwner.clearAll()
+        created.dataOwner.clearAll()
+
+        assertEquals(2, scheduler.cancelAllCount)
+        assertEquals(2, resetCalls)
+        assertNull(created.boards.currentBoard())
+    }
+}

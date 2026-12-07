@@ -1,0 +1,261 @@
+package com.pillbox.app.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.privacy.PrivacySettings
+import com.pillbox.core.model.store.DataOwner
+import com.pillbox.core.model.store.PrivacySettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 设置页：隐私默认与清除数据。
+ *
+ * 清除前必须二次确认；确认后由 [DataOwner] 先取消通知、再单事务清空记录，
+ * 最后回调各模块复位摘要。清除失败时保留原数据并提示重试。
+ */
+@Composable
+fun SettingsScreen(
+    privacySettings: PrivacySettingsStore,
+    dataOwner: DataOwner,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var settings by remember { mutableStateOf<PrivacySettings?>(null) }
+    var showClearDialog by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(privacySettings) {
+        settings = withContext(Dispatchers.IO) {
+            runCatching { privacySettings.settings() }.getOrElse { PrivacySettings() }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PillboxHeader(
+            title = "设置",
+            subtitle = "隐私默认与本机数据",
+            trailing = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                    )
+                }
+            },
+        )
+
+        PrivacyCard(
+            settings = settings,
+            onChange = { enabled ->
+                val previous = settings ?: return@PrivacyCard
+                val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
+                settings = updated
+                message = null
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { privacySettings.upsertSettings(updated) }.isSuccess
+                    }
+                    if (!saved) {
+                        settings = previous
+                        message = "设置保存失败，请重试。"
+                    }
+                }
+            },
+        )
+
+        DataCard(
+            busy = busy,
+            onClearRequested = { showClearDialog = true },
+        )
+
+        message?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showClearDialog = false },
+            title = { Text("清除本机数据？") },
+            text = {
+                Text(
+                    "药板、服药记录、出血与症状记录、专注会话和提醒设置都会被删除，" +
+                        "且无法恢复。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            message = null
+                            val cleared = runCatching { dataOwner.clearAll() }.isSuccess
+                            busy = false
+                            showClearDialog = false
+                            if (cleared) {
+                                settings = PrivacySettings()
+                                message = "已清除本机数据。"
+                            } else {
+                                message = "清除失败，请重试。"
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (busy) "正在清除" else "清除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = { showClearDialog = false },
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+}
+
+/** 隐私默认：锁屏通知是否展示详细内容。 */
+@Composable
+private fun PrivacyCard(
+    settings: PrivacySettings?,
+    onChange: (Boolean) -> Unit,
+) {
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "隐私默认",
+                style = MaterialTheme.typography.titleMedium,
+                color = PillboxColor.OnSurface,
+            )
+
+            if (settings == null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.padding(4.dp))
+                    Text(
+                        text = "正在读取设置",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
+            } else {
+                val enabled = settings.showReminderDetailsOnLockScreen
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = enabled,
+                            role = Role.Switch,
+                            onValueChange = onChange,
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "锁屏通知显示详细内容",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = PillboxColor.OnSurface,
+                        )
+                        Text(
+                            text = "关闭时通知只显示通用措辞，不出现日期与粒序。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PillboxColor.OnSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = enabled, onCheckedChange = null)
+                }
+            }
+        }
+    }
+}
+
+/** 本机数据：说明备份策略与清除入口。 */
+@Composable
+private fun DataCard(
+    busy: Boolean,
+    onClearRequested: () -> Unit,
+) {
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "本机数据",
+                style = MaterialTheme.typography.titleMedium,
+                color = PillboxColor.OnSurface,
+            )
+            Text(
+                text = "服药、出血、症状与专注记录只保存在本机，" +
+                    "不参与云备份与设备迁移。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+            TextButton(
+                enabled = !busy,
+                onClick = onClearRequested,
+            ) {
+                Text("清除本机数据", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
