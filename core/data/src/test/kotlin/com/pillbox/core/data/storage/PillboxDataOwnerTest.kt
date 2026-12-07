@@ -6,6 +6,7 @@ import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.store.DataClearTarget
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -75,5 +76,19 @@ class PillboxDataOwnerTest {
         owner.clearAll()
 
         assertEquals(0, resets)
+    }
+
+    @Test
+    fun `单个模块复位失败不影响其余模块并报告已清除但复位失败`() = runTest {
+        val owner = PillboxDataOwner(cleaner, scheduler)
+        var laterResets = 0
+        owner.register(DataClearTarget { error("模块缓存异常") })
+        owner.register(DataClearTarget { laterResets++ })
+
+        val error = runCatching { owner.clearAll() }.exceptionOrNull()
+
+        assertEquals(1, laterResets)
+        assertTrue(error is DataResetFailedException)
+        assertEquals(1, (error as DataResetFailedException).failures.size)
     }
 }

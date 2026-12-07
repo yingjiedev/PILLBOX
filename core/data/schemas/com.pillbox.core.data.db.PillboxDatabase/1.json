@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "1b9bc884cf0e46781bf630c833b3d223",
+    "identityHash": "da346938160115d53b24a2876e1c1c4f",
     "entities": [
       {
         "tableName": "boards",
@@ -213,7 +213,7 @@
       },
       {
         "tableName": "focus_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `date` TEXT NOT NULL, `started_at` INTEGER NOT NULL, `offset_minutes` INTEGER NOT NULL, `ended_at` INTEGER, `active_seconds` INTEGER NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `date` TEXT NOT NULL, `started_at` INTEGER NOT NULL, `offset_minutes` INTEGER NOT NULL, `ended_at` INTEGER, `active_seconds` INTEGER NOT NULL, `status` TEXT NOT NULL, `paused` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -254,6 +254,12 @@
             "fieldPath": "status",
             "columnName": "status",
             "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paused",
+            "columnName": "paused",
+            "affinity": "INTEGER",
             "notNull": true
           }
         ],
@@ -327,7 +333,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1b9bc884cf0e46781bf630c833b3d223')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'da346938160115d53b24a2876e1c1c4f')"
     ]
   }
 }

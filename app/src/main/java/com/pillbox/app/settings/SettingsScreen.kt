@@ -1,5 +1,6 @@
 package com.pillbox.app.settings
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -37,8 +40,10 @@ import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.store.DataOwner
 import com.pillbox.core.model.store.PrivacySettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 设置页：隐私默认与清除数据。
@@ -60,8 +65,13 @@ fun SettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(privacySettings) {
-        settings = withContext(Dispatchers.IO) {
-            runCatching { privacySettings.settings() }.getOrElse { PrivacySettings() }
+        settings = try {
+            withContext(Dispatchers.IO) { privacySettings.settings() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "读取隐私设置失败")
+            PrivacySettings()
         }
     }
 
@@ -93,8 +103,14 @@ fun SettingsScreen(
                 settings = updated
                 message = null
                 scope.launch {
-                    val saved = withContext(Dispatchers.IO) {
-                        runCatching { privacySettings.upsertSettings(updated) }.isSuccess
+                    val saved = try {
+                        withContext(Dispatchers.IO) { privacySettings.upsertSettings(updated) }
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG, "隐私设置保存失败")
+                        false
                     }
                     if (!saved) {
                         settings = previous
@@ -136,14 +152,35 @@ fun SettingsScreen(
                         scope.launch {
                             busy = true
                             message = null
-                            val cleared = runCatching { dataOwner.clearAll() }.isSuccess
+                            // 清除是短事务：用户中途离开页面时也要跑完，避免半清状态。
+                            val outcome = try {
+                                withContext(NonCancellable) { dataOwner.clearAll() }
+                                ClearOutcome.CLEARED
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: DataResetFailedException) {
+                                Log.e(TAG, "数据已清除，但模块摘要复位失败")
+                                ClearOutcome.RESET_FAILED
+                            } catch (e: Exception) {
+                                Log.e(TAG, "清除本机数据失败")
+                                ClearOutcome.FAILED
+                            }
                             busy = false
                             showClearDialog = false
-                            if (cleared) {
-                                settings = PrivacySettings()
-                                message = "已清除本机数据。"
-                            } else {
-                                message = "清除失败，请重试。"
+                            when (outcome) {
+                                ClearOutcome.CLEARED -> {
+                                    settings = PrivacySettings()
+                                    message = "已清除本机数据。"
+                                }
+
+                                ClearOutcome.RESET_FAILED -> {
+                                    settings = PrivacySettings()
+                                    message = "数据已清除，但页面摘要复位失败，请重试或重启应用。"
+                                }
+
+                                ClearOutcome.FAILED -> {
+                                    message = "清除失败，请重试。"
+                                }
                             }
                         }
                     },
@@ -162,6 +199,15 @@ fun SettingsScreen(
         )
     }
 }
+
+/** 清除结果：成功、已清除但复位失败、数据未动。 */
+private enum class ClearOutcome {
+    CLEARED,
+    RESET_FAILED,
+    FAILED,
+}
+
+private const val TAG = "PillboxSettings"
 
 /** 隐私默认：锁屏通知是否展示详细内容。 */
 @Composable
@@ -202,6 +248,7 @@ private fun PrivacyCard(
                             role = Role.Switch,
                             onValueChange = onChange,
                         )
+                        .semantics(mergeDescendants = true) {}
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

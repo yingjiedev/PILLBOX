@@ -49,6 +49,7 @@
 
 - 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
 - 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次，恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
+- 暂停时把 `paused = true` 与当前 `activeSeconds` 一起落盘；恢复时置回 `false`。进程重启后仍显示暂停态，不自动继续计时。
 - 结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
 - 若期间系统时间被往回调整，`endedAt` 可能早于 `startedAt`；会话不因此丢弃，按 `activeSeconds` 结算，展示时以 `startedAt + activeSeconds` 兜底。
 
@@ -70,6 +71,7 @@
 | 提醒设置 | 单例 | 覆盖 |
 
 - 所有写接口必须可安全重试。接口不假设调用方先读后写原子完成；自然键校验在存储层事务内完成。
+- 自然键命中时保留库内原有 `id`。`MedicationLogStore.upsertLog` 返回库内实际行，调用方用返回值的 `id` 撤销，不能使用刚构造的临时 `id`。
 - 撤销 = 删除该条记录（硬删除），该日随后回到「未记录」。
 
 ### 2.3 缺省值语义
@@ -81,7 +83,7 @@
 | 症状字段显式「无」 | 用户主动选了「无痛经」「无情绪波动」等 | 与 `null` 显示成同一种状态 |
 | `sessionCount = 0` | 今天没有已结算会话 | 用 `totalSeconds = 0` 推断没有记录 |
 | 出血 `endDate = null` | 区间仍在进行 | 用「今天」补齐结束日 |
-| 提醒 `time = null` | 用户没设提醒或已关闭 | 用默认时间假装已设置 |
+| 提醒 `time = null` | 从未设置过提醒 | 用默认时间假装已设置；关闭提醒时可保留上次时间 |
 | 药板 `null` | 尚未建立药板 | 造一个假药板让界面有内容 |
 
 - 未记录是记录状态，不等于未服用。状态由模块派生，不落库为字段，避免与记录不一致。
@@ -117,7 +119,7 @@ PillBoardStore
 MedicationLogStore
   logOn(boardId, date: LocalDate): MedicationLog?
   logsIn(from: LocalDate, to: LocalDate): List<MedicationLog>
-  upsertLog(log)                         # 事务内做自然键 upsert
+  upsertLog(log): MedicationLog          # 事务内按自然键 upsert，返回保留原 id 的库内行
   deleteLog(id)
 
 BleedingPeriodStore
@@ -190,6 +192,7 @@ Module.onDataCleared()
 
 - 清除前由界面层确认（#3 的验收条件）。
 - 三步都可整段重试：任一步失败时按 1→2→3 重跑，不会出现重复通知，也不会留下半清状态。
+- 记录与设置清空后，某个模块复位失败时其余模块仍继续复位，并报告「已清除但复位失败」；重试只重跑复位流程，不会恢复已删除的数据。
 - #3 不直接调用各模块的界面代码，只回调该钩子。
 - 清除完成后各模块的 `todaySummary()` 必须回到 T0 的状态（见 [合成数据与期望值](test-scenarios.md)）。
 - 隐私默认随设置行一起复位：`showReminderDetailsOnLockScreen = false`，锁屏文案回到通用措辞。

@@ -58,7 +58,17 @@ class BackupPolicyTest {
             event = parser.next()
         }
 
-        val expected = setOf("root", "file", "database", "sharedpref", "external")
+        val expected = setOf(
+            "root",
+            "file",
+            "database",
+            "sharedpref",
+            "external",
+            "device_root",
+            "device_file",
+            "device_database",
+            "device_sharedpref",
+        )
         assertEquals("云备份应排除全部目录", expected, sections["cloud-backup"])
         assertEquals("设备迁移应排除全部目录", expected, sections["device-transfer"])
     }

@@ -18,6 +18,17 @@ interface BoardDao {
     @Query("SELECT * FROM boards WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): BoardEntity?
 
+    /** 当前板：一次查询完成指针与药板的关联，避免两次查询之间被清除。 */
+    @Query(
+        """
+        SELECT b.* FROM boards b
+        INNER JOIN app_settings s ON s.current_board_id = b.id
+        WHERE s.id = 0
+        LIMIT 1
+        """,
+    )
+    suspend fun current(): BoardEntity?
+
     /**
      * 按主键 upsert，而不是 `REPLACE`。
      *
@@ -48,6 +59,20 @@ interface MedicationLogDao {
     /** 唯一索引 `(board_id, date)` 让同日重复写入替换同一行。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(log: MedicationLogEntity)
+
+    /**
+     * 按自然键写入并保留已有记录的 id。
+     *
+     * `REPLACE` 命中唯一索引时会删旧行插新行；若直接用新 id，调用方拿不到
+     * 库内真实 id，随后按 id 撤销会静默失败。这里在同一事务内先读旧行。
+     */
+    @Transaction
+    suspend fun putKeepingId(log: MedicationLogEntity): MedicationLogEntity {
+        val existing = onDate(log.boardId, log.date)
+        val stable = if (existing != null) log.copy(id = existing.id) else log
+        put(stable)
+        return stable
+    }
 
     @Query("DELETE FROM medication_logs WHERE id = :id")
     suspend fun delete(id: String)
@@ -94,9 +119,13 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions WHERE date = :date ORDER BY started_at")
     suspend fun onDate(date: LocalDate): List<FocusSessionEntity>
 
-    /** 运行中会话可能开始于昨天，恢复时不能只查今天。 */
-    @Query("SELECT * FROM focus_sessions WHERE status = 'RUNNING' ORDER BY started_at DESC LIMIT 1")
-    suspend fun running(): FocusSessionEntity?
+    /**
+     * 运行中会话（含暂停中）可能开始于昨天，恢复时不能只查今天。
+     *
+     * 状态名由调用方传入枚举名，避免 SQL 里硬编码后枚举改名导致静默查空。
+     */
+    @Query("SELECT * FROM focus_sessions WHERE status = :status ORDER BY started_at DESC LIMIT 1")
+    suspend fun latestWithStatus(status: String): FocusSessionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(session: FocusSessionEntity)

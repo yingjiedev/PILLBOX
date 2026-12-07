@@ -23,7 +23,7 @@ Board          { id, startDate, pillCount: 28, activeCount: 24, createdAt }
 MedicationLog  { id, boardId, date, takenAt, offsetMinutes }
 BleedingPeriod { id, startDate, endDate }          // endDate = null 表示仍在进行
 SymptomDay     { date, pain, mood, energy, sleep } // 每项可 null
-FocusSession   { id, date, startedAt, offsetMinutes, endedAt, activeSeconds, status }
+FocusSession   { id, date, startedAt, offsetMinutes, endedAt, activeSeconds, status, paused }
 ReminderSettings { enabled, time }
 ```
 

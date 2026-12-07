@@ -42,8 +42,13 @@ interface MedicationLogStore {
     /** 归属日落在闭区间内的记录。 */
     suspend fun logsIn(from: LocalDate, to: LocalDate): List<MedicationLog>
 
-    /** 自然键 `(boardId, date)` upsert：同日重复写入覆盖同一行。 */
-    suspend fun upsertLog(log: MedicationLog)
+    /**
+     * 自然键 `(boardId, date)` upsert：同日重复写入覆盖同一行。
+     *
+     * 返回库内实际行；该自然键已存在时保留原 [MedicationLog.id]，
+     * 调用方可直接用返回值的 id 撤销，不会拿到未落库的临时 id。
+     */
+    suspend fun upsertLog(log: MedicationLog): MedicationLog
 
     /** 撤销即硬删除；该日随后回到「未记录」。 */
     suspend fun deleteLog(id: String)

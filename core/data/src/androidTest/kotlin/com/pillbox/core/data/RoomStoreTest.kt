@@ -127,12 +127,19 @@ class RoomStoreTest {
         val firstTakenAt = Instant.parse("2026-12-07T00:10:00Z")
         val secondTakenAt = Instant.parse("2026-12-07T01:00:00Z")
         logs.upsertLog(SampleData.baseDoseLog().copy(id = "log_07", takenAt = firstTakenAt))
-        logs.upsertLog(SampleData.baseDoseLog().copy(id = "log_08", takenAt = secondTakenAt))
+        val saved = logs.upsertLog(
+            SampleData.baseDoseLog().copy(id = "log_08", takenAt = secondTakenAt),
+        )
 
+        // 自然键命中时保留库内原 id，调用方可用返回值撤销。
+        assertEquals("log_07", saved.id)
         val rows = logs.logsIn(SampleData.BASE_DATE, SampleData.BASE_DATE)
         assertEquals(1, rows.size)
-        assertEquals("log_08", rows.single().id)
+        assertEquals("log_07", rows.single().id)
         assertEquals(secondTakenAt, rows.single().takenAt)
+
+        logs.deleteLog(saved.id)
+        assertTrue(logs.logsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
     }
 
     @Test
@@ -147,12 +154,30 @@ class RoomStoreTest {
             endedAt = null,
             activeSeconds = 600,
             status = FocusStatus.RUNNING,
+            paused = true,
         )
         sessions.upsertSession(running)
 
-        assertEquals("f_running", sessions.runningSession()?.id)
-        sessions.upsertSession(running.copy(status = FocusStatus.COMPLETED))
+        val restored = sessions.runningSession()
+        assertEquals("f_running", restored?.id)
+        assertTrue("暂停态应随会话恢复", restored?.paused == true)
+        assertEquals(600, restored?.activeSeconds)
+
+        sessions.upsertSession(running.copy(status = FocusStatus.COMPLETED, paused = false))
         assertNull(sessions.runningSession())
+    }
+
+    @Test
+    fun `setCurrentBoardRejectsUnknownBoard`() = runBlocking {
+        val db = open()
+        val boards = RoomPillBoardStore(db)
+        boards.upsertBoard(SampleData.boardA())
+        boards.setCurrentBoard(SampleData.boardA().id)
+
+        val failed = runCatching { boards.setCurrentBoard("brd_missing") }.isFailure
+
+        assertTrue(failed)
+        assertEquals("brd_a", boards.currentBoard()?.id)
     }
 
     @Test

@@ -62,18 +62,11 @@ fun PillboxApp(storage: PillboxStorage) {
     val dataGeneration = remember { mutableIntStateOf(0) }
     DisposableEffect(storage, pillbox, period, focus) {
         val targets = listOf(
-            DataClearTarget {
-                pillbox.onDataCleared()
-                dataGeneration.intValue++
-            },
-            DataClearTarget {
-                period.onDataCleared()
-                dataGeneration.intValue++
-            },
-            DataClearTarget {
-                focus.onDataCleared()
-                dataGeneration.intValue++
-            },
+            DataClearTarget { pillbox.onDataCleared() },
+            DataClearTarget { period.onDataCleared() },
+            DataClearTarget { focus.onDataCleared() },
+            // 所有模块复位完成后统一触发一次重组。
+            DataClearTarget { dataGeneration.intValue++ },
         )
         targets.forEach(storage.dataOwner::register)
         onDispose { targets.forEach(storage.dataOwner::unregister) }

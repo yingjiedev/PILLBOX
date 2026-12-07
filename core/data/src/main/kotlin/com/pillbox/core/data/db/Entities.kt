@@ -122,6 +122,8 @@ data class FocusSessionEntity(
     val activeSeconds: Int,
     @ColumnInfo(name = "status")
     val status: FocusStatus,
+    @ColumnInfo(name = "paused")
+    val paused: Boolean = false,
 )
 
 /**

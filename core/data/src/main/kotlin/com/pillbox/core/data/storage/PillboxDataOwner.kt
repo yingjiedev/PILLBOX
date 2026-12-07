@@ -3,7 +3,21 @@ package com.pillbox.core.data.storage
 import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.DataOwner
+import kotlin.coroutines.cancellation.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * 数据已清空，但部分模块的内存摘要复位失败。
+ *
+ * 与「清除失败、数据未动」区分开：此时记录与设置已删除，可直接重试复位流程。
+ */
+class DataResetFailedException(
+    val failures: List<Throwable>,
+) : Exception("数据已清除，但模块摘要复位失败") {
+    init {
+        failures.forEach(::addSuppressed)
+    }
+}
 
 /**
  * 清空本机业务记录。
@@ -44,7 +58,17 @@ class PillboxDataOwner(
         reminderScheduler.cancelAll()
         // 2. 单事务清空记录与设置；失败则旧数据保持不变。
         cleaner.clearAll()
-        // 3. 复位各模块缓存与摘要。
-        targets.forEach { it.onDataCleared() }
+        // 3. 复位各模块缓存与摘要；单个模块失败不影响其余模块。
+        val failures = mutableListOf<Throwable>()
+        targets.forEach { target ->
+            try {
+                target.onDataCleared()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += e
+            }
+        }
+        if (failures.isNotEmpty()) throw DataResetFailedException(failures)
     }
 }

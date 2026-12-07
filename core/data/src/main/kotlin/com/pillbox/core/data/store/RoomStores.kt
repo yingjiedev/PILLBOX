@@ -1,9 +1,11 @@
 package com.pillbox.core.data.store
 
+import androidx.room.withTransaction
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.toDomain
 import com.pillbox.core.data.db.toEntity
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingPeriod
@@ -27,10 +29,7 @@ import java.time.LocalDate
  */
 class RoomPillBoardStore(private val db: PillboxDatabase) : PillBoardStore {
 
-    override suspend fun currentBoard(): PillBoard? {
-        val currentId = db.settingsDao().current()?.currentBoardId ?: return null
-        return db.boardDao().byId(currentId)?.toDomain()
-    }
+    override suspend fun currentBoard(): PillBoard? = db.boardDao().current()?.toDomain()
 
     override suspend fun boards(): List<PillBoard> = db.boardDao().all().map { it.toDomain() }
 
@@ -39,7 +38,10 @@ class RoomPillBoardStore(private val db: PillboxDatabase) : PillBoardStore {
     }
 
     override suspend fun setCurrentBoard(boardId: String) {
-        db.settingsDao().updateCurrentBoard(boardId)
+        db.withTransaction {
+            requireNotNull(db.boardDao().byId(boardId)) { "未知药板：$boardId" }
+            db.settingsDao().updateCurrentBoard(boardId)
+        }
     }
 }
 
@@ -51,9 +53,8 @@ class RoomMedicationLogStore(private val db: PillboxDatabase) : MedicationLogSto
     override suspend fun logsIn(from: LocalDate, to: LocalDate): List<MedicationLog> =
         db.medicationLogDao().inRange(from, to).map { it.toDomain() }
 
-    override suspend fun upsertLog(log: MedicationLog) {
-        db.medicationLogDao().put(log.toEntity())
-    }
+    override suspend fun upsertLog(log: MedicationLog): MedicationLog =
+        db.medicationLogDao().putKeepingId(log.toEntity()).toDomain()
 
     override suspend fun deleteLog(id: String) {
         db.medicationLogDao().delete(id)
@@ -97,7 +98,7 @@ class RoomFocusSessionStore(private val db: PillboxDatabase) : FocusSessionStore
         db.focusSessionDao().onDate(date).map { it.toDomain() }
 
     override suspend fun runningSession(): FocusSession? =
-        db.focusSessionDao().running()?.toDomain()
+        db.focusSessionDao().latestWithStatus(FocusStatus.RUNNING.name)?.toDomain()
 
     override suspend fun upsertSession(session: FocusSession) {
         db.focusSessionDao().put(session.toEntity())

@@ -16,7 +16,7 @@
 | `medication_logs` | `id`；`(board_id, date)` 唯一 | 服药记录。外键指向 `boards`，删除药板受 `RESTRICT` 保护。 |
 | `bleeding_periods` | `id` | 出血区间。`end_date` 为 `NULL` 表示仍在进行。 |
 | `symptom_days` | `date` | 每日四项症状，各自可为 `NULL`（未填写）。 |
-| `focus_sessions` | `id` | 专注会话，索引 `date` 与 `status`，用于今日列表与运行中恢复。 |
+| `focus_sessions` | `id` | 专注会话，含 `paused` 标记；索引 `date` 与 `status`，用于今日列表与运行中/暂停中恢复。 |
 | `app_settings` | `id = 0` 单行 | 当前板指针、提醒设置与隐私默认；行不存在时读取各自默认值。 |
 
 日期与时间编码：
@@ -28,7 +28,7 @@
 
 自然键与幂等：
 
-- 服药记录以 `(board_id, date)` 唯一；同日重复写入替换同一行，保留最新 `taken_at`。
+- 服药记录以 `(board_id, date)` 唯一；同日重复写入覆盖同一行并保留原 `id`，`upsertLog` 返回库内实际行，撤销使用返回值的 `id`。
 - 症状以 `date` 唯一；四项合并由业务模块完成后整体写入。
 - 出血、专注与药板按 `id` upsert。
 - 药板更新按主键插入/更新，不用 `REPLACE`：起始日冲突会报错，由药盒拒绝并提示调整，而不是静默删掉旧板。
@@ -42,6 +42,7 @@
 - 清除数据是单事务；任一步失败回滚，可直接重试。
 - 写入使用自然键与事务，重复提交不会产生重复行。
 - `PillboxSchemaTest` 用 `MigrationTestHelper` 校验导出的 schema 与当前结构一致；后续迁移在该测试中补充 `runMigrationsAndValidate`。
+- 版本 1 尚无升级路径，因此「用旧版记录验证升级、覆盖迁移中断与重试」只能随第一次 schema 升级补上，当前列为 #3 遗留项，不阻塞首版。
 
 ## 3. 清除数据
 
@@ -59,11 +60,12 @@
 - 提醒设置与隐私默认复位；锁屏文案回到通用措辞。
 - 清除流程可重复执行，不会产生重复通知或半清状态。
 - 当前板指针随设置行删除，`currentBoard()` 返回 `null`。
+- 记录与设置已清空、但某个模块复位失败时，其余模块仍继续复位，界面提示「已清除但摘要复位失败」；重试只重跑复位，不会恢复已删除的数据。
 
 ## 4. 隐私与备份
 
 - `AndroidManifest.xml` 设置 `android:allowBackup="false"`、`android:fullBackupContent="false"`，并提供 `data_extraction_rules.xml`。
-- `data_extraction_rules.xml` 在云备份与设备迁移中排除 `root`、`file`、`database`、`sharedpref`、`external`，健康记录不复制到云端或其他设备。
+- `data_extraction_rules.xml` 在云备份与设备迁移中排除 `root`、`file`、`database`、`sharedpref`、`external` 以及设备保护存储的 `device_root`、`device_file`、`device_database`、`device_sharedpref`，健康记录不复制到云端或其他设备。
 - `BackupPolicyTest` 在设备上确认备份开关关闭、Android 12+ 的提取规则已声明；真机验收清单 E12 以该策略为准。
 - 锁屏通知默认使用「你有一条提醒」一类通用措辞，不含药名、剂量、日期、粒序或症状；详细内容需用户主动开启（`PrivacySettings`）。
 - 应用不写健康明细到日志或分析事件；数据库查询回调未启用。
@@ -75,4 +77,4 @@
 - 模块实现 `DataClearTarget.onDataCleared()`，清除数据时复位自身缓存。
 - 提醒模块使用 `ReminderScheduler.cancelAll()` 配合清除流程；排期、权限和深链由 #5 / #6 接入。
 
-当前骨架仍用 `:core:testing` 的内存模块渲染页面；#4 / #7 / #8 / #9 接入 Store 后替换，页面与清除流程不需要改动。
+当前骨架仍用 `:core:testing` 的内存模块渲染页面；#4 / #7 / #8 / #9 接入 Store 后替换，页面与清除流程不需要改动。在此之前，药盒页直接使用合成药板，清除数据后不会像今日/经期/专注页那样回到空状态，这是 #4 接入前的已知缺口。
