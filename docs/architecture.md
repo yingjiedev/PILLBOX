@@ -1,0 +1,226 @@
+# PILLBOX 技术方案
+
+本文对应 Issue #2「确定移动端方案并搭建四栏导航」，记录首发平台、技术栈与取舍，
+并说明目录布局、依赖清单和本地启动方式。
+
+## 1. 首发平台
+
+**Android 优先，iOS 暂不考虑。**
+
+理由：
+
+- 首版目标用户使用 Android 设备占多数，覆盖面优先。
+- 本地通知、精确闹钟、后台计时等能力在 Android 上可通过系统 API 直接实现，
+  不需要为跨平台运行时做额外适配。
+- 后续如需 iOS，业务逻辑位于纯 Kotlin 的 `:core:model`，可复用；
+  但 UI 层（Compose）与平台接入层需要重写，不在本轮承诺内。
+
+最低系统版本为 Android 8.0（API 26）。该版本起 `java.time` 可直接使用，
+日期与时间计算不需要额外 desugaring 依赖。
+
+## 2. 技术栈
+
+| 层面 | 选型 | 版本 |
+| --- | --- | --- |
+| 语言 | Kotlin | 2.2.21 |
+| UI | Jetpack Compose + Material 3 | BOM 2026.06.01（Compose 1.11.4 / Material3 1.4.0） |
+| 构建 | Gradle + Android Gradle Plugin | Gradle 8.14.3 / AGP 8.13.2 |
+| 导航 | Navigation Compose | 2.9.8 |
+| 最低/目标 SDK | API 26 / API 36 | |
+
+> **版本约束**：Compose BOM 2026.09.00 及 2026.12.00（Compose 1.12+/1.13+）
+> 的 AAR 元数据要求 compileSdk 37 与 AGP 9.1+，与当前 AGP 8.13.2 + compileSdk 36
+> 工具链不兼容，会在 `checkDebugAarMetadata` 阶段失败。
+> 因此锁定 BOM 2026.06.01。若后续升级到 AGP 9 与 SDK 37，再一并升级 Compose BOM。
+
+### 为什么选原生 Kotlin + Compose
+
+评估过 Flutter 与 React Native，最终选择原生方案，理由按用户关心的顺序排列：
+
+1. **内存占用**：原生方案没有额外的 Dart 运行时或 JS 引擎，
+   首屏不加载解释器。Flutter 典型情况下比原生多占用约 20–40 MB 常驻内存，
+   React Native 还要叠加 JS 运行时开销。对一款需要长期后台挂计时器的工具型 App，
+   这部分常驻开销是长期成本。
+2. **性能**：Compose 直接编译为平台原生视图，
+   药板 28 粒、月历 6×7 格这类密集列表不会出现跨平台通信开销。
+3. **美观**：Material 3 主题、原生字体渲染、正确的系统栏与手势导航适配都是开箱即用，
+   无需为了取悦渲染管线而妥协设计。
+4. **易开发**：本仓库从零起步，没有既有代码需要迁移；
+   Android Studio + Gradle 的编译-安装-调试链路最短，
+   依赖 Android 官方仓库，国内网络可达。
+
+### 取舍与已知代价
+
+- **不覆盖 iOS**：这是本轮明确接受的代价。`:core:model` 保持纯 Kotlin，
+  为将来可能的 KMP 迁移留出空间，但 UI 层不做承诺。
+- **自建 UI 而非使用 Compose Material 3 默认组件库**：
+  底部导航自行实现，是为了同时满足「图标 + 文字」「选中态有形状提示」
+  「安全区域」「系统字号」「读屏」五项要求（见第 5 节）。
+- **未引入依赖注入框架**：首版模块数量少，手工构造模块实例足够。
+  引入 Hilt 会增加构建时间与学习成本，模块增多后再评估。
+- **未引入 Compose Navigation 的嵌套导航**：首版四个 Tab 均为平级，
+  深层导航在对应功能 Issue 中按需引入。
+
+## 3. 关键能力的落地方式
+
+| 能力 | 方案 | 归属 Issue |
+| --- | --- | --- |
+| 离线数据库 | Room 2.8.x + 版本化迁移，数据库位于 `:core:data` | #3 |
+| 本地通知 | AlarmManager + WorkManager 兜底重排，锁定屏幕默认通用文案 | #6 |
+| 后台计时 | 计时状态以绝对时点持久化，运行时从存储恢复而非依赖内存计时器 | #9 |
+| 真机调试 | `adb install` + `adb shell am start`，USB 调试与无线调试均可 | 本 Issue |
+
+### 后台计时的关键约束
+
+专注计时不依赖 `Handler` 或 `Timer` 保持存活。运行态由
+`FocusRunState` 描述，包含 `startedAt`、`pausedAt` 和已累计时长，
+全部以绝对时点存储。应用被杀死、系统回收或设备重启后，
+从存储读回状态并按当前时点重新计算 elapsed 即可恢复，
+且暂停期间不会计入累计。
+
+### 通知与时区
+
+服药提醒按本地日历日期调度，时区变化后需要重排（见 #6）。
+提醒文案默认使用「你有一条提醒」一类通用措辞，
+详细内容由用户在设置中开启。
+
+## 4. 目录布局
+
+```
+PILLBOX/
+├── app/                     应用壳层：Activity、四栏导航、模块装配
+├── core/
+│   ├── model/               纯 Kotlin 业务模型与跨模块契约（无 Android 依赖）
+│   ├── designsystem/        主题、配色、形状、通用组件
+│   └── testing/             测试替身：固定时钟、合成数据、内存态模块
+└── feature/
+    ├── today/               今日页：只读各模块摘要
+    ├── medbox/              药盒页：药板计划与服药记录
+    ├── period/              经期页：出血区间与症状快记
+    └── focus/               专注页：计时运行态与会话记录
+```
+
+### 模块边界
+
+- 每类可变状态由一个模块负责更新：药盒管药板与服药记录，
+  经期管出血与症状，专注管计时与会话。
+- 今日页从各模块读取摘要，不拥有业务数据；
+  打卡、补记和计时操作交给对应模块。
+- 跨模块通过 `core:model` 中的明确接口读写
+  （`MedboxModule` / `PeriodModule` / `FocusModule`），
+  不直接依赖彼此的实现。
+- `:core:model` 不依赖 Android SDK，因此业务规则可以用普通 JVM 测试覆盖。
+
+### 各模块接入位置
+
+| 模块 | 接入文件 | 后续 Issue |
+| --- | --- | --- |
+| 药盒 | `feature/medbox/MedboxScreen.kt` | #4 #5 #6 |
+| 经期 | `feature/period/PeriodScreen.kt` | #7 #8 |
+| 专注 | `feature/focus/FocusScreen.kt` | #9 |
+| 今日 | `feature/today/TodayScreen.kt` | #4 |
+| 持久化 | 新增 `:core:data` | #3 |
+
+`core/model/contract/Contracts.kt` 定义了今日页所需的三类摘要与动作，
+是 #4 与各业务模块之间的共享入口。
+
+## 5. 界面与无障碍
+
+底部栏每一项同时具备：
+
+- **图标与文字**：选中与未选中都保留文字标签，不使用仅图标的紧凑形态。
+- **形状提示**：选中时图标上方显示圆角指示条。
+- **文字提示**：选中时标签加粗，语义树中 `stateDescription` 为「已选中」。
+
+其他要点：
+
+- 安全区域：底部栏使用 `WindowInsets.navigationBars`，
+  适配手势导航条与三键导航。
+- 系统字号：所有文字使用 `sp`，不设置固定高度包裹文本，
+  避免大字号下截断。
+- 触控区域：每个底部项最小高度 56dp，超过 48dp 建议值。
+- 读屏：底部项使用 `Role.Tab`，图标 `contentDescription` 为 null
+  （避免与文字重复朗读），整项提供描述与选中状态。
+- 颜色只作辅助识别：药片类型、记录状态都同时提供文字或形状表达。
+- 隐私：锁屏提醒默认通用文案；应用数据不参与云备份与设备迁移
+  （`data_extraction_rules.xml` 全部排除）。
+
+## 6. 依赖清单
+
+| 依赖 | 版本 | 用途 |
+| --- | --- | --- |
+| androidx.core:core-ktx | 1.18.0 | AndroidX 基础 |
+| androidx.activity:activity-compose | 1.12.4 | Activity 与 Compose 集成 |
+| androidx.lifecycle:* | 2.9.4 | 生命周期与 ViewModel |
+| androidx.compose:compose-bom | 2026.06.01 | Compose 版本统一 |
+| androidx.compose.material3 | (BOM) | Material 3 组件 |
+| androidx.compose.material:material-icons-extended | (BOM) | 底部栏图标 |
+| androidx.navigation:navigation-compose | 2.9.8 | 四栏导航 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.10.2 | 协程 |
+| androidx.room:* | 2.8.5 | 离线数据库（#3 接入） |
+| androidx.datastore:datastore-preferences | 1.2.1 | 设置存储（#3 接入） |
+| androidx.work:work-runtime-ktx | 2.11.1 | 通知重排兜底（#6 接入） |
+
+## 7. 本地启动方式
+
+### 前置条件
+
+- JDK 17（`JAVA_HOME` 指向 JDK 17）
+- Android SDK Platform 36 + Build-Tools 36
+- `local.properties` 中 `sdk.dir` 指向本机 SDK 路径
+
+### 命令
+
+```bash
+# 构建调试包
+./gradlew :app:assembleDebug
+
+# 安装到已连接的设备或模拟器
+./gradlew :app:installDebug
+
+# 单独安装
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# 启动
+adb shell am start -n com.pillbox.app.debug/com.pillbox.app.MainActivity
+```
+
+首次运行 Gradle 需要下载依赖，之后使用 `~/.gradle` 缓存。
+
+### 模拟器
+
+```bash
+# 创建 AVD
+avdmanager create avd -n pillbox_api35 \
+  -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+
+# 启动
+emulator -avd pillbox_api35
+```
+
+### 真机调试
+
+开启「开发者选项 → USB 调试」后连接设备，
+`adb devices` 确认设备状态为 `device`，
+再执行 `./gradlew :app:installDebug`。
+无线调试使用 `adb pair` / `adb connect` 配对。
+
+## 8. 本轮验证结果
+
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
+| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 38 项，按跨模块约定的 T0–T8 场景编写 |
+| 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器 |
+| 四个 Tab 切换 | 通过 | 今日 / 药盒 / 经期 / 专注 均可进入 |
+| 底部栏图标 + 文字 | 通过 | 截图中四个标签文字可见 |
+| 选中态形状与文字提示 | 通过 | 指示条 + 加粗标签 |
+| 系统字号放大 | 通过 | 字体调至最大后文字换行不截断 |
+| 读屏语义（合并节点） | 通过 | `PillboxBottomBarTest` 断言描述、`Role.Tab`、点击动作、`已选中` 状态在同一节点 |
+| 读屏（真机 TalkBack 听读） | 待真机验证 | 语义树已由仪器测试验证，仍需在真机上听读确认语序 |
+| 安全区域 | 通过 | 底部栏避让手势导航条 |
+
+截图使用合成数据。`PillboxBottomBarTest` 通过
+`./gradlew :app:assembleDebugAndroidTest` 构建后，
+用 `adb shell am instrument -w com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner`
+执行（本机 `connectedDebugAndroidTest` 依赖的 UTP 组件下载受网络限制时可用此方式）。

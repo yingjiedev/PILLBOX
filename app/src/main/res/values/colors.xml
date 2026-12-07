@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pillbox_background">#FDF8F4</color>
+    <color name="pillbox_accent">#D97D3F</color>
+    <color name="pillbox_white">#FFFFFFFF</color>
+</resources>

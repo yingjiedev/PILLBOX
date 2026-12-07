@@ -1,0 +1,9 @@
+# 统一换行符，避免 Windows 检出把 shell 脚本写成 CRLF。
+* text=auto
+
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.jar binary
+*.png binary

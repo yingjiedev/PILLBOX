@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Compose 负责实际配色，这里只提供启动阶段的窗口底色，
+      避免冷启动时出现与 App 背景不一致的闪白。
+    -->
+    <style name="Theme.Pillbox" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pillbox_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

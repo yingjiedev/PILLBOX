@@ -1,0 +1,78 @@
+package com.pillbox.core.model.period
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class BleedingPeriodTest {
+
+    @Test
+    fun `持续中的区间 endDate 为空`() {
+        val period = BleedingPeriod(id = "bl_02", startDate = LocalDate.of(2026, 12, 6))
+        assertTrue(period.isOngoing)
+        assertNull(period.endDate)
+    }
+
+    @Test
+    fun `已结束区间覆盖首尾日期`() {
+        val period = BleedingPeriod(
+            id = "bl_01",
+            startDate = LocalDate.of(2026, 11, 29),
+            endDate = LocalDate.of(2026, 12, 2),
+        )
+        assertFalse(period.isOngoing)
+        assertEquals(4, period.dates().size)
+        assertEquals(LocalDate.of(2026, 11, 29), period.dates().first())
+        assertEquals(LocalDate.of(2026, 12, 2), period.dates().last())
+    }
+
+    @Test
+    fun `跨月区间覆盖完整天数`() {
+        val period = BleedingPeriod(
+            id = "bl_01",
+            startDate = LocalDate.of(2026, 11, 30),
+            endDate = LocalDate.of(2026, 12, 2),
+        )
+        assertEquals(3, period.dates().size)
+    }
+
+    @Test
+    fun `跨年区间覆盖完整天数`() {
+        val period = BleedingPeriod(
+            id = "bl_03",
+            startDate = LocalDate.of(2026, 12, 29),
+            endDate = LocalDate.of(2027, 1, 3),
+        )
+        assertEquals(6, period.dates().size)
+        assertEquals(LocalDate.of(2027, 1, 3), period.dates().last())
+    }
+}
+
+class SymptomDayTest {
+
+    @Test
+    fun `全部未填写时判定为空`() {
+        assertTrue(SymptomDay(date = LocalDate.of(2026, 12, 7)).isEmpty)
+    }
+
+    @Test
+    fun `主动选择无痛经时不算空`() {
+        val day = SymptomDay(
+            date = LocalDate.of(2026, 12, 7),
+            pain = PainLevel.NONE,
+        )
+        assertFalse(day.isEmpty)
+    }
+
+    @Test
+    fun `未填写与显式值是不同的状态`() {
+        val unfilled = SymptomDay(date = LocalDate.of(2026, 12, 7))
+        val explicitNone = SymptomDay(date = LocalDate.of(2026, 12, 7), pain = PainLevel.NONE)
+
+        assertNull(unfilled.pain)
+        assertEquals(PainLevel.NONE, explicitNone.pain)
+    }
+}

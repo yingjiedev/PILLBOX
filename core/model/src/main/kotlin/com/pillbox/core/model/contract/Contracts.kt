@@ -1,0 +1,142 @@
+package com.pillbox.core.model.contract
+
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.PillTodaySummary
+import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.PeriodTodaySummary
+import com.pillbox.core.model.period.SymptomDay
+import java.time.LocalDate
+
+/**
+ * 跨模块接口。
+ *
+ * 语义以 [跨模块约定 §4](https://github.com/yingjiedev/PILLBOX/blob/main/docs/module-contracts.md) 为准。
+ *
+ * 今日页只调用下列只读摘要与命令，不直接访问存储；
+ * 模块之间不互相写，需要他模块数据时调它的只读接口。
+ */
+
+/**
+ * 写操作的统一返回类型。
+ *
+ * 写接口必须可安全重试：无记录时撤销也返回成功。
+ */
+sealed interface WriteResult<out T> {
+
+    /** 成功。 */
+    data class Ok<T>(val value: T) : WriteResult<T>
+
+    /** 失败。 */
+    data class Error(val reason: Reason) : WriteResult<Nothing>
+
+    /** 失败原因。 */
+    enum class Reason {
+        /** 该日期不属于任何药板。 */
+        NO_BOARD_FOR_DATE,
+
+        /** 所属药板已结束，只读回看。 */
+        CLOSED_BOARD,
+
+        /** 没有正在进行的会话。 */
+        NO_RUNNING_SESSION,
+
+        /** 写入失败。 */
+        WRITE_FAILED,
+    }
+}
+
+/**
+ * 药盒模块。
+ *
+ * 提供方：药盒。调用方：今日页、药盒页。
+ */
+interface PillboxModule {
+    /** 今日摘要，只读。 */
+    fun todaySummary(): PillTodaySummary
+
+    /**
+     * 标记已服用。
+     *
+     * 同日重复标记覆盖同一行的 `takenAt`，不新增行。
+     */
+    fun markTaken(date: LocalDate): WriteResult<MedicationLog>
+
+    /** 撤销该日记录；无记录时幂等成功。 */
+    fun undo(date: LocalDate): WriteResult<Unit>
+
+    /** 换板或改提醒时间后重排提醒。 */
+    fun refreshReminders()
+}
+
+/**
+ * 经期模块。
+ *
+ * 提供方：经期。调用方：今日页、经期页。
+ */
+interface PeriodModule {
+    /** 今日摘要，只读。 */
+    fun todaySummary(): PeriodTodaySummary
+
+    /** 读取指定日期的症状快记；该日无记录时为 null。 */
+    fun symptoms(date: LocalDate): SymptomDay?
+
+    /**
+     * 设置症状的一项。
+     *
+     * [value] 为 null 表示清除该项，其他字段不受影响。
+     */
+    fun setSymptom(date: LocalDate, field: SymptomField, value: SymptomLevel?): WriteResult<Unit>
+
+    /** 读取出血区间。 */
+    fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
+}
+
+/** 症状的四个字段。 */
+enum class SymptomField {
+    PAIN,
+    MOOD,
+    ENERGY,
+    SLEEP,
+}
+
+/**
+ * 症状字段的值。
+ *
+ * 密封类型让「未填写」与「用户主动选的值」在类型层面就是两件事。
+ */
+sealed interface SymptomLevel {
+    data class Pain(val level: com.pillbox.core.model.period.PainLevel) : SymptomLevel
+    data class Mood(val level: com.pillbox.core.model.period.MoodLevel) : SymptomLevel
+    data class Energy(val level: com.pillbox.core.model.period.EnergyLevel) : SymptomLevel
+    data class Sleep(val level: com.pillbox.core.model.period.SleepLevel) : SymptomLevel
+}
+
+/**
+ * 专注模块。
+ *
+ * 提供方：专注。调用方：今日页、专注页。
+ */
+interface FocusModule {
+    /** 今日摘要，只读。 */
+    fun todaySummary(): FocusTodaySummary
+
+    /** 读取指定日期的会话列表，只读。 */
+    fun sessionsOn(date: LocalDate): List<FocusSession>
+
+    /** 开始一段专注。 */
+    fun start(presetSeconds: Int): WriteResult<FocusSession>
+
+    /** 暂停当前会话。 */
+    fun pause(): WriteResult<Unit>
+
+    /** 继续当前会话。 */
+    fun resume(): WriteResult<Unit>
+
+    /** 结束并结算当前会话；重复提交返回已结算会话，不二次累加。 */
+    fun finish(): WriteResult<FocusSession>
+
+    /** 取消当前会话，不计入合计。 */
+    fun cancel(): WriteResult<Unit>
+}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动图标：暖色药片，呼应 App 的服药强调色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,30 m0,-16 a16,16 0 1,0 0.01,0 z" />
+        <path
+            android:fillColor="#F2C39C"
+            android:pathData="M54,54 m0,-16 a16,16 0 1,0 0.01,0 z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,54 L54,70 A16,16 0 0,1 38,54 Z" />
+        <path
+            android:fillColor="#F2C39C"
+            android:pathData="M54,54 L70,54 A16,16 0 0,1 54,70 Z" />
+    </group>
+</vector>

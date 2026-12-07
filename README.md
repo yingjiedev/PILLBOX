@@ -14,7 +14,23 @@ PILLBOX 是一款规划中的中文移动 App，把优思悦服药提醒、经�
 - 采用四栏底部导航。今日页以服药卡为主，经期页以月历和状态快记为主。参考图中的药板按实际 28 粒绘制，月历按真实日期和星期生成。
 - 首版优先支持离线使用，无需注册。服药、经期和专注记录保存在设备上，用户可清除记录。服药通知默认使用通用措辞。
 - 服药计划由用户设置。漏记时可补记，涉及漏服、补服和用药调整时提示查阅当地药品说明书或咨询药师。经期页面记录出血与症状，激素趋势、排卵推断和结合周期的专注建议留待后续评估。
-- 目标平台和技术栈将在项目初始化时确定。
+- 目标平台和技术栈：Android 首发（API 26+），Kotlin + Jetpack Compose。
+
+## 开发
+
+技术选型、目录布局、依赖清单与验证结果见 [技术方案](docs/architecture.md)。
+
+### 本地启动
+
+需要 JDK 17 与 Android SDK（Platform 36 + Build-Tools 36），
+并在 `local.properties` 中配置 `sdk.dir`。
+
+```bash
+./gradlew :app:assembleDebug     # 构建调试包
+./gradlew :app:installDebug      # 安装到已连接的设备或模拟器
+```
+
+启动后底部为「今日、药盒、经期、专注」四个入口。
 
 开发顺序、依赖关系与验收条件见 [Issue 规划](docs/issue-plan.md)。跨模块的日期规则、记录标识、存储与时钟边界、今日页接口见 [跨模块约定](docs/module-contracts.md)，可接线的样例见 [合成数据与期望值](docs/test-scenarios.md)。首版真机验收使用 [验收清单](docs/acceptance/checklist.md) 与 [合成数据](docs/acceptance/synthetic-data.md)，结果记入 [首版发布记录](docs/release-record.md)。进度在 GitHub 跟踪，见 [产品路线图](https://github.com/yingjiedev/PILLBOX/issues/1) 和 [里程碑](https://github.com/yingjiedev/PILLBOX/milestones)。
 
