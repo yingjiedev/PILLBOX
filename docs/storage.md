@@ -75,6 +75,6 @@
 - 业务模块通过 `:core:model` 的 Store 接口读写，不直接依赖 Room。
 - 所有 Store 方法为 `suspend`，由 Room 在自身 IO 线程执行；不要在 Compose 主线程直接调用。
 - 模块实现 `DataClearTarget.onDataCleared()`，清除数据时复位自身缓存。
-- 提醒模块使用 `ReminderScheduler.cancelAll()` 配合清除流程；排期、权限和深链由 #5 / #6 接入。
+- 提醒模块使用 `ReminderScheduler.cancelAll()` 配合清除流程；排期、权限和深链由 #5 接入。
 
 药盒已通过 `RoomPillboxStore` 接入 #3 的 Store：首次读取在后台加载快照，写入按提交顺序串行落库，清除数据走存储层事务。经期、专注与今日动作仍用 `:core:testing` 的内存模块，待 #7 / #8 / #9 接入后替换，页面与清除流程不需要改动。

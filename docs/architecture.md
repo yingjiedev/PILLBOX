@@ -62,7 +62,8 @@
   深层导航在对应功能 Issue 中按需引入。
 - **骨架阶段直接用 `:core:testing` 提供数据**：`app` 主源码依赖
   内存态模块与合成数据，便于先跑通四栏。`:core:data` 已提供真实存储与清除数据，
-  但页面数据源要到 #4 / #7 / #8 / #9 接入 Store 后替换；届时把 `:core:testing`
+  药盒已通过 `RoomPillboxStore` 接入（#4）；经期、专注与今日动作仍用内存模块，
+  待 #7 / #8 / #9 接入 Store 后替换，届时把 `:core:testing`
   依赖改为仅调试构建或移除，避免测试替身进入发布包。
 
 ## 3. 关键能力的落地方式
@@ -71,8 +72,8 @@
 | --- | --- | --- |
 | 离线数据库 | Room 2.8.x + 版本化迁移，数据库位于 `:core:data` | #3 |
 | 设置存储 | 当前板指针、提醒与隐私默认存于同一 Room 设置行，随清除数据原子复位 | #3 |
-| 本地通知 | AlarmManager + WorkManager 兜底重排，锁定屏幕默认通用文案 | #6 |
-| 后台计时 | 计时状态以绝对时点持久化，运行时从存储恢复而非依赖内存计时器 | #9 |
+| 本地通知 | AlarmManager + WorkManager 兜底重排，锁定屏幕默认通用文案 | #5 |
+| 后台计时 | 计时状态以绝对时点持久化，运行时从存储恢复而非依赖内存计时器 | #8 |
 | 真机调试 | `adb install` + `adb shell am start`，USB 调试与无线调试均可 | 本 Issue |
 
 ### 后台计时的关键约束
@@ -87,7 +88,7 @@
 
 ### 通知与时区
 
-服药提醒按本地日历日期调度，时区变化后需要重排（见 #6）。
+服药提醒按本地日历日期调度，时区变化后需要重排（见 #5）。
 提醒文案默认使用「你有一条提醒」一类通用措辞，
 详细内容由用户在设置中开启。
 
@@ -123,10 +124,10 @@ PILLBOX/
 
 | 模块 | 接入文件 | 后续 Issue |
 | --- | --- | --- |
-| 药盒 | `feature/medbox/MedboxScreen.kt` | #4 #5 #6 |
-| 经期 | `feature/period/PeriodScreen.kt` | #7 #8 |
-| 专注 | `feature/focus/FocusScreen.kt` | #9 |
-| 今日 | `feature/today/TodayScreen.kt` | #4 |
+| 药盒 | `feature/medbox/MedboxScreen.kt` | #4 #5 |
+| 经期 | `feature/period/PeriodScreen.kt` | #6 #7 |
+| 专注 | `feature/focus/FocusScreen.kt` | #8 |
+| 今日 | `feature/today/TodayScreen.kt` | #9 |
 | 持久化 | 新增 `:core:data` | #3 |
 
 `core/model/contract/Contracts.kt` 定义了今日页所需的三类摘要与动作，
@@ -166,7 +167,7 @@ PILLBOX/
 | androidx.navigation:navigation-compose | 2.9.8 | 四栏导航 |
 | org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.10.2 | 协程 |
 | androidx.room:* | 2.8.5 | 离线数据库（#3 已接入） |
-| androidx.work:work-runtime-ktx | 2.11.1 | 通知重排兜底（#6 接入） |
+| androidx.work:work-runtime-ktx | 2.11.1 | 通知重排兜底（#5 接入） |
 
 > 设置（当前板指针、提醒、隐私默认）与健康记录同库同事务，
 > 清除数据可原子复位，因此未启用 DataStore。
@@ -220,7 +221,7 @@ emulator -avd pillbox_api35
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
-| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 75 项（含 #6 的月历与经期场景）、`:core:data` 4 项，覆盖存储、清除与锁屏文案 |
+| 单元测试 | 通过 | `:core:model` 46 项、`:core:testing` 39 项、`:core:data` 7 项，共 92 项（覆盖月历与经期场景、药板与服药记录、存储、清除与锁屏文案） |
 | 本地存储 | 通过 | Room 2.8.5，schema v1 导出；仪器测试验证关闭重开后记录可读、自然键保留 id、暂停态恢复与 schema 一致 |
 | 清除数据 | 通过 | 设置页二次确认；仪器测试与模拟器流程验证取消通知、单事务清空、摘要回到 S0 |
 | 备份与隐私 | 通过（模拟器） | `BackupPolicyTest` 验证 `allowBackup = false` 且提取规则排除普通与设备保护存储全部目录；真机 E12 仍待 #10 验收 |
