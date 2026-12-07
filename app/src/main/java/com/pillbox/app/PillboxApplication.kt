@@ -3,8 +3,8 @@ package com.pillbox.app
 import android.app.Application
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
-import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 
 /**
@@ -16,8 +16,18 @@ import com.pillbox.core.model.medbox.PillboxService
 class PillboxApplication : Application() {
     val medicationClock = SystemClock()
 
-    // #3 的 Room Store 尚未映射到药盒快照；先保留进程内 Store，接入后替换。
-    val pillbox = PillboxService(medicationClock, InMemoryPillboxStore())
+    /** 药盒写入与读取；首次访问时打开数据库并在后台加载快照。 */
+    val pillbox: PillboxService by lazy {
+        PillboxService(
+            clock = medicationClock,
+            store = RoomPillboxStore(
+                boards = storage.boards,
+                logs = storage.medicationLogs,
+                reminderSettings = storage.reminderSettings,
+                clearAll = { storage.clearBusinessData() },
+            ),
+        )
+    }
 
     /** 本机存储：数据库、Store 与清除数据入口。 */
     val storage: PillboxStorage by lazy {

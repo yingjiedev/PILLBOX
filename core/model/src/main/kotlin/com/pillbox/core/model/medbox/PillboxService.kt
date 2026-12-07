@@ -137,7 +137,7 @@ class PillboxService(
 
     /** 清除本机数据后复位为「未建药板」；通知由清除流程统一取消，这里不重复处理。 */
     override fun onDataCleared() {
-        store.save(PillboxRecords())
+        store.clear()
     }
 
     private fun addBoard(data: PillboxRecords, start: LocalDate): WriteResult<PillBoard> {

@@ -52,6 +52,11 @@ class PillboxStorage private constructor(
         database.close()
     }
 
+    /** 仅清空业务记录与设置，不取消通知也不回调模块；供已持有写队列的模块复用。 */
+    suspend fun clearBusinessData() {
+        RoomBusinessDataCleaner(database).clearAll()
+    }
+
     companion object {
 
         /**

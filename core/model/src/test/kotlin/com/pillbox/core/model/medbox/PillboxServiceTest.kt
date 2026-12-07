@@ -142,6 +142,16 @@ class PillboxServiceTest {
     }
 
     @Test
+    fun clearingDataResetsToUnconfigured() {
+        service.createBoard(clock.today(), 13).value()
+        service.onDataCleared()
+
+        assertEquals(PillTodaySummary.NotConfigured, service.todaySummary())
+        assertTrue(store.records.value.boards.isEmpty())
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
     fun leapDayGetsItsOwnSlot() {
         val board = service.createBoard(LocalDate.parse("2028-02-20"), 1).value()
         assertEquals(LocalDate.parse("2028-02-29"), board.dateOf(10))
