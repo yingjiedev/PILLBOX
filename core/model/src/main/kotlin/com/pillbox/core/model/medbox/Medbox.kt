@@ -102,6 +102,9 @@ sealed interface PillTodaySummary {
     /** 尚未建立药板。 */
     data object NotConfigured : PillTodaySummary
 
+    /** 已有药板，今天未被任何药板覆盖。 */
+    data object NoPlanForToday : PillTodaySummary
+
     /** 已建立药板时的今日状态。 */
     data class Configured(val state: PillState) : PillTodaySummary
 }
@@ -115,6 +118,7 @@ sealed interface PillTodaySummary {
  * @param planDate 该粒对应的日期，等于今天。
  * @param record 今日记录状态。
  * @param reminderTime 每日提醒时间；未设置时为 null。
+ * @param canEditRecord 当前日期的记录是否可以标记或撤销。
  */
 data class PillState(
     val boardId: String,
@@ -123,6 +127,7 @@ data class PillState(
     val planDate: LocalDate,
     val record: PillRecordState,
     val reminderTime: java.time.LocalTime?,
+    val canEditRecord: Boolean = true,
 )
 
 /**

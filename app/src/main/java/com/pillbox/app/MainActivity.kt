@@ -19,13 +19,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val pillboxApplication = application as PillboxApplication
         setContent {
             PillboxTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    PillboxApp()
+                    PillboxApp(pillboxApplication.pillbox, pillboxApplication.medicationClock)
                 }
             }
         }

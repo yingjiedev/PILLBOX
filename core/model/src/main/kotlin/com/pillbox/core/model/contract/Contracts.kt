@@ -7,6 +7,7 @@ import com.pillbox.core.model.medbox.PillTodaySummary
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
+import com.pillbox.core.model.reminder.ReminderPlan
 import java.time.LocalDate
 
 /**
@@ -38,6 +39,14 @@ sealed interface WriteResult<out T> {
 
         /** 所属药板已结束，只读回看。 */
         CLOSED_BOARD,
+        /** 计划日期与已有药板重叠。 */
+        OVERLAPPING_BOARD,
+        /** 药板日期或粒序超出范围。 */
+        INVALID_BOARD_START,
+        /** 新的换板操作尚不可用，或发起操作时的当前板已经变更。 */
+        BOARD_CHANGE_UNAVAILABLE,
+        /** 服药日期或实际服用时点在未来。 */
+        FUTURE_MEDICATION,
 
         /** 没有正在进行的会话。 */
         NO_RUNNING_SESSION,
@@ -68,6 +77,9 @@ interface PillboxModule {
 
     /** 换板或改提醒时间后重排提醒。 */
     fun refreshReminders()
+
+    /** 读取闭区间内当前板的提醒计划，跳过已服用的日期。 */
+    fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?
 }
 
 /**

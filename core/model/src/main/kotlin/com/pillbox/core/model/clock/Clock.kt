@@ -19,7 +19,13 @@ interface Clock {
     fun zone(): ZoneId
 
     /** 当前本地日历日期，等价于 [now] 在 [zone] 下的日期。 */
-    fun today(): LocalDate = LocalDate.ofInstant(now(), zone())
+    fun today(): LocalDate = now().atZone(zone()).toLocalDate()
+}
+
+/** 每次读取设备当前时点和时区。 */
+class SystemClock : Clock {
+    override fun now(): Instant = Instant.now()
+    override fun zone(): ZoneId = ZoneId.systemDefault()
 }
 
 /**

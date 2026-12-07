@@ -20,22 +20,21 @@ import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.PeriodModule
-import com.pillbox.core.model.contract.PillboxModule
+import com.pillbox.core.model.medbox.PillTodaySummary
 
 /**
  * 今日页。
  *
  * 今日页不拥有状态：每次渲染从三个模块读摘要，
- * 动作转给提供方模块（见 Issue #4）。
+ * 动作转给提供方模块（见 Issue #9）。
  */
 @Composable
 fun TodayScreen(
-    pillbox: PillboxModule,
+    pillSummary: PillTodaySummary,
     period: PeriodModule,
     focus: FocusModule,
     modifier: Modifier = Modifier,
 ) {
-    val pillSummary = pillbox.todaySummary()
     val periodSummary = period.todaySummary()
     val focusSummary = focus.todaySummary()
 
@@ -59,14 +58,14 @@ fun TodayScreen(
 
 /** 服药卡：今日药片、类型、提醒时间和记录状态。 */
 @Composable
-private fun MedicationCard(summary: com.pillbox.core.model.medbox.PillTodaySummary) {
+private fun MedicationCard(summary: PillTodaySummary) {
     PillboxCard {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (summary) {
-                is com.pillbox.core.model.medbox.PillTodaySummary.NotConfigured -> {
+                PillTodaySummary.NotConfigured -> {
                     PillboxHeader(
                         title = "服药",
                         subtitle = "还没有设置药板",
@@ -85,7 +84,11 @@ private fun MedicationCard(summary: com.pillbox.core.model.medbox.PillTodaySumma
                     )
                 }
 
-                is com.pillbox.core.model.medbox.PillTodaySummary.Configured -> {
+                PillTodaySummary.NoPlanForToday -> {
+                    PillboxHeader(title = "服药", subtitle = "今天没有计划")
+                }
+
+                is PillTodaySummary.Configured -> {
                     val state = summary.state
                     val taken = state.record is com.pillbox.core.model.medbox.PillRecordState.Taken
                     PillboxHeader(

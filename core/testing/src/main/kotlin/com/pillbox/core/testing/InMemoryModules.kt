@@ -14,122 +14,35 @@ import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
-import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillBoard
-import com.pillbox.core.model.medbox.PillKind
-import com.pillbox.core.model.medbox.PillRecordState
-import com.pillbox.core.model.medbox.PillState
-import com.pillbox.core.model.medbox.PillTodaySummary
+import com.pillbox.core.model.medbox.PillboxRecords
+import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
+import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.reminder.PermissionState
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 
-/**
- * 内存态的药盒模块。
- *
- * 只用于骨架联调与模块并行开发。
- * 真实持久化由 Issue #3 接入，替换实现即可，页面不需要改动。
- */
+/** 以合成数据初始化药盒业务，供跨模块联调。 */
 class InMemoryPillboxModule(
-    private val clock: Clock,
+    clock: Clock,
     boards: List<PillBoard> = listOf(SampleData.boardA()),
     reminderTime: java.time.LocalTime? = java.time.LocalTime.of(21, 0),
-) : PillboxModule {
-
-    private val boardList = boards.toMutableList()
-    private val logs = mutableMapOf<Pair<String, LocalDate>, MedicationLog>()
-
-    /** 当前药板指针；未建立药板时为 null。 */
-    var currentBoardId: String? = boardList.firstOrNull()?.id
-
-    /** 提醒设置。 */
-    var reminder: java.time.LocalTime? = reminderTime
-
-    /** 已安排的计划，供测试断言。 */
-    var lastPlan: ReminderPlan? = null
-        private set
-
-    override fun todaySummary(): PillTodaySummary {
-        val today = clock.today()
-        val board = boardList.firstOrNull { it.id == currentBoardId }
-            ?: return PillTodaySummary.NotConfigured
-        val index = board.indexOf(today) ?: return PillTodaySummary.NotConfigured
-
-        val log = logs[board.id to today]
-        val record = if (log == null) {
-            PillRecordState.NotRecorded
-        } else {
-            PillRecordState.Taken(log.takenAt, log.offsetMinutes)
-        }
-
-        return PillTodaySummary.Configured(
-            PillState(
-                boardId = board.id,
-                pillIndex = index,
-                pillKind = board.kindOf(index),
-                planDate = today,
-                record = record,
-                reminderTime = reminder,
-            ),
-        )
-    }
-
-    override fun markTaken(date: LocalDate): WriteResult<MedicationLog> {
-        val board = boardFor(date)
-            ?: return WriteResult.Error(WriteResult.Reason.NO_BOARD_FOR_DATE)
-        // 已结束的板只读回看；当前板内的过去日期允许补记（契约 §4.2）。
-        if (board.endDate.isBefore(clock.today())) {
-            return WriteResult.Error(WriteResult.Reason.CLOSED_BOARD)
-        }
-
-        val now = clock.now()
-        // 自然键为 (boardId, date)：重复标记覆盖同一行，不新增。
-        val existing = logs[board.id to date]
-        val log = MedicationLog(
-            id = existing?.id ?: com.pillbox.core.model.RecordId.newId(),
-            boardId = board.id,
-            date = date,
-            takenAt = now,
-            offsetMinutes = offsetMinutesOf(now),
-        )
-        logs[board.id to date] = log
-        return WriteResult.Ok(log)
-    }
-
-    override fun undo(date: LocalDate): WriteResult<Unit> {
-        val board = boardFor(date) ?: return WriteResult.Ok(Unit)
-        // 已结束的板只读回看，历史记录不可撤销。
-        if (board.endDate.isBefore(clock.today())) {
-            return WriteResult.Error(WriteResult.Reason.CLOSED_BOARD)
-        }
-        logs.remove(board.id to date)
-        return WriteResult.Ok(Unit)
-    }
-
-    override fun refreshReminders() {
-        val board = boardList.firstOrNull { it.id == currentBoardId } ?: return
-        val time = reminder ?: return
-        lastPlan = ReminderPlan(
-            enabled = true,
-            time = time,
-            boardId = board.id,
-            dates = board.startDate.datesUntil(board.endDate.plusDays(1)).toList(),
-        )
-    }
-
-    private fun boardFor(date: LocalDate): PillBoard? =
-        boardList.firstOrNull { date >= it.startDate && date <= it.endDate }
-
-    private fun offsetMinutesOf(instant: java.time.Instant): Int =
-        java.time.OffsetDateTime.ofInstant(instant, clock.zone()).offset.totalSeconds / 60
-}
-
+) : PillboxModule by PillboxService(
+    clock = clock,
+    store = InMemoryPillboxStore(
+        PillboxRecords(
+            boards = boards,
+            currentBoardId = boards.firstOrNull()?.id,
+            reminderSettings = ReminderSettings(enabled = reminderTime != null, time = reminderTime),
+        ),
+    ),
+)
 /**
  * 内存态的经期模块。
  */

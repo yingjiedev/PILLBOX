@@ -146,6 +146,7 @@ ReminderSettingsStore
 - 排序、聚合、状态派生在业务模块完成，Store 只负责存取。
 - 共享字段（`id`、`date`、`takenAt`、`offsetMinutes`、`createdAt`）由业务模块与 #3 共同确认；新增字段必须定义历史记录的缺省值。
 - 结构变更走版本化迁移；迁移中断后可重试（#3）。
+- #4 用 `PillboxStore` 提交并观察药板、当前板指针、服药记录与提醒设置的一致快照。换板原子写入新药板和当前板指针，旧药板与记录保留。#3 可将药板和服药记录的接口映射到持久化表，并在事务提交成功后发布快照。
 
 ### 3.3 时钟与通知边界
 
@@ -212,9 +213,11 @@ PillboxModule
   markTaken(date: LocalDate): Result<MedicationLog>
   undo(date: LocalDate): Result                 # 无记录时幂等成功
   refreshReminders()                            # 换板 / 改时间后由药盒调用
+  reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?   # 供 #5 排程
 
 PillTodaySummary
   NotConfigured                                 # 未建立药板，界面显示设置入口
+  | NoPlanForToday                              # 已建板，今天没有任何对应的粒序
   | Configured(PillState)
 
 PillState
@@ -224,10 +227,13 @@ PillState
   planDate:     LocalDate          # 该粒对应的日期，等于今天
   record:       NotRecorded | Taken(takenAt: Instant, offsetMinutes: Int)
   reminderTime: LocalTime?         # 未设置提醒时为 null
+  canEditRecord: Boolean           # 今天落在可写药板时为 true（含换板当天的上一板）
 ```
 
-- `markTaken(date)`：`date` 不属于任何药板时返回 `Error(NoBoardForDate)`，不写记录；属于当前板的过去日期允许补记；所属板已结束时返回 `Error(ClosedBoard)`，只读回看。
-- `undo(date)` 删除该日记录；无记录时也返回成功，便于重复点击。
+- `markTaken(date)`：`date` 不属于任何药板时返回 `Error(NoBoardForDate)`，不写记录；属于当前板的过去日期允许补记；所属板已结束时一般只读回看，但换板当天仍可补记上一板最后一粒。
+- `undo(date)` 删除该日记录；无记录时也返回成功，便于重复点击。已结束板上无记录时同样幂等成功。
+- 药盒的 `recordTaken(date, actual)` 接收归属日与带偏移的实际服用时点，用于补记和更正。归属日与实际事件时点允许跨过午夜；未来日期和未来实际时点不可保存。换板后旧板只读，例外是换板当天仍可补记上一板最后一粒；当前板过了最后一个计划日也只读。
+- #4 的建板日期对应用户输入的粒序，第 1 粒的计划日期由该日期向前推算。当前板最后一个计划日开始可以确认下一板，下一板第 1 粒的计划日期须在当前板结束之后。
 
 ```text
 PeriodModule
@@ -286,6 +292,7 @@ ReminderNotification               # 通知负载，#6 提供给深链
 - 换板、修改时间、关闭提醒、清除数据后，#6 重新计算 `ReminderPlan` 并重排，避免重复通知（#5 #6 验收）。
 - `dates` 只覆盖未来一个窗口，不能一次排完整块药板：平台对待处理本地通知有数量上限，超出的会被丢弃。窗口大小由 #6 定，并在每次改设置、换板、打开 App 时补排。
 - 已完成日期不再提醒；仍保留在 `dates` 中的日期必须能在药盒里定位。
+- `PillboxModule.reminderPlan(from, through)` 按调用方指定的闭区间返回当前板计划，过滤已完成和已过去的日期。未启用提醒、缺少时间或未建板时返回 `null`，由提醒模块处理取消。使用者决定排程窗口和同日触发时点。
 
 ### 4.4 月历 → 症状面板
 

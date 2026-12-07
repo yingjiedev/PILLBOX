@@ -302,7 +302,7 @@ class InMemoryModulesTest {
     }
 
     @Test
-    fun `已结束的药板不可撤销历史记录`() {
+    fun `已结束的药板上无记录时撤销幂等成功`() {
         val module = InMemoryPillboxModule(
             clock = clockAt("2026-12-07T01:30:00Z"),
             boards = listOf(
@@ -316,8 +316,6 @@ class InMemoryModulesTest {
             ),
         )
 
-        val result = module.undo(LocalDate.of(2026, 11, 10))
-        assertTrue(result is WriteResult.Error)
-        assertEquals(WriteResult.Reason.CLOSED_BOARD, (result as WriteResult.Error).reason)
+        assertEquals(WriteResult.Ok(Unit), module.undo(LocalDate.of(2026, 11, 10)))
     }
 }
