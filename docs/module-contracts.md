@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | 服药 | `(boardId, date)` 唯一 | 同一天再次标记覆盖同一行的 `takenAt`，不新增行 |
 | 症状 | `date` 唯一一行 | 按字段合并，未提交的字段保持原值 |
-| 出血 | 按 `id` upsert，同一天允许多段 | 同一 `id` 重复提交 = 覆盖 |
+| 出血 | 按 `id` upsert，同一天允许多段；开始与结束幂等 | 同一 `id` 重复提交 = 覆盖；重复点击开始返回已覆盖该日的进行中区间 |
 | 专注 | 按 `id` upsert；结算依赖 `endedAt: null → 非 null` 的一次状态转换 | 重复提交结束返回已结算会话，不二次累加 |
 | 提醒设置 | 单例 | 覆盖 |
 
@@ -233,12 +233,23 @@ PillState
 PeriodModule
   todaySummary(): PeriodTodaySummary
   openDate(date: LocalDate)        # 仅导航，跳 period/date/{date}
+  periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
+  startBleeding(date: LocalDate): Result<BleedingPeriod>
+  endBleeding(date: LocalDate): Result
+  upsertPeriod(period: BleedingPeriod): Result<BleedingPeriod>
+  deletePeriod(id: String): Result
 
 PeriodTodaySummary
   state: NoRecord
        | Bleeding(startedOn: LocalDate, dayIndex: Int)          # dayIndex 从 1 起，按今天计
        | LastEnded(startDate, endDate, daysSinceEnd: Int)
 ```
+
+- `startBleeding(date)`：该日期已被进行中的区间覆盖时返回那一段，不新建，便于重复点击重试。
+- `endBleeding(date)`：把覆盖该日的进行中区间结束在该日；多个进行中区间时结束开始日最晚的一段；没有进行中的区间时幂等成功。
+- `upsertPeriod(period)`：按 `id` 覆盖；`endDate` 早于 `startDate` 时返回 `Error(InvalidRange)`，不写入。
+- `deletePeriod(id)`：删除区间；不存在时幂等成功。
+- 进行中的区间只按今天的日期展开，不把「今天」写回 `endDate`；未来结束的已结束区间不参与 `LastEnded` 的距今天数。
 
 ```text
 FocusModule

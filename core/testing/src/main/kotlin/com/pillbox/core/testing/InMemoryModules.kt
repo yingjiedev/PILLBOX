@@ -144,13 +144,18 @@ class InMemoryPeriodModule(
 
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()
-        val ongoing = periodList.firstOrNull { it.isOngoing && it.startDate <= today }
+        // 多个进行中区间时取开始日最晚的一段。
+        val ongoing = periodList
+            .filter { it.isOngoing && it.startDate <= today }
+            .maxByOrNull { it.startDate }
         if (ongoing != null) {
             val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(ongoing.startDate, today).toInt() + 1
             return PeriodTodaySummary.Bleeding(ongoing.startDate, dayIndex)
         }
 
-        val last = periodList.filter { it.endDate != null }
+        // 未来结束的区间还不是「已结束」，不参与距今天数。
+        val last = periodList
+            .filter { it.endDate != null && !it.endDate!!.isAfter(today) }
             .maxByOrNull { it.endDate!! }
             ?: return PeriodTodaySummary.NoRecord
 
@@ -177,11 +182,59 @@ class InMemoryPeriodModule(
     }
 
     override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
-        periodList.filter { period ->
-            val start = period.startDate
-            val end = period.endDate ?: LocalDate.MAX
-            start <= to && end >= from
+        periodList
+            .filter { period ->
+                val start = period.startDate
+                val end = period.endDate ?: LocalDate.MAX
+                start <= to && end >= from
+            }
+            .sortedBy { it.startDate }
+
+    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
+        // 重复点击开始：该日期已在进行中的区间里时返回同一段。
+        val covering = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+        if (covering != null) return WriteResult.Ok(covering)
+
+        val period = BleedingPeriod(
+            id = com.pillbox.core.model.RecordId.newId(),
+            startDate = date,
+            endDate = null,
+        )
+        periodList += period
+        return WriteResult.Ok(period)
+    }
+
+    override fun endBleeding(date: LocalDate): WriteResult<Unit> {
+        val ongoing = periodList
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+            ?: return WriteResult.Ok(Unit)
+
+        replacePeriod(ongoing.copy(endDate = date))
+        return WriteResult.Ok(Unit)
+    }
+
+    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        val end = period.endDate
+        if (end != null && end.isBefore(period.startDate)) {
+            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
         }
+
+        replacePeriod(period)
+        return WriteResult.Ok(period)
+    }
+
+    override fun deletePeriod(id: String): WriteResult<Unit> {
+        periodList.removeAll { it.id == id }
+        return WriteResult.Ok(Unit)
+    }
+
+    private fun replacePeriod(period: BleedingPeriod) {
+        val index = periodList.indexOfFirst { it.id == period.id }
+        if (index >= 0) periodList[index] = period else periodList += period
+    }
 }
 
 /**
