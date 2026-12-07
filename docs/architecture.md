@@ -215,7 +215,7 @@ emulator -avd pillbox_api35
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
-| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 42 项，覆盖 T0–T6 与专注暂停/结算/跨午夜 |
+| 单元测试 | 通过 | `:core:model` 与 `:core:testing` 共 43 项，覆盖 T0–T6 与专注暂停/结算/跨午夜 |
 | 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器 |
 | 四个 Tab 切换 | 通过 | 今日 / 药盒 / 经期 / 专注 均可进入 |
 | 底部栏图标 + 文字 | 通过 | 截图中四个标签文字可见 |
