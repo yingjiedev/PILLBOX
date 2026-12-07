@@ -25,7 +25,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    PillboxApp()
+                    val storage = (application as PillboxApplication).storage
+                    PillboxApp(storage = storage)
                 }
             }
         }

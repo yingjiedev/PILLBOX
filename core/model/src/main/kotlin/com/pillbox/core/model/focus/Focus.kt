@@ -30,6 +30,8 @@ enum class FocusStatus {
  * @param endedAt 结束时点；运行中为 null。
  * @param activeSeconds 累计活跃秒数，以单调累计为准，暂停时间不计入。
  * @param status 会话状态。
+ * @param paused 是否处于暂停中。暂停不改变 [status]，恢复时从 [activeSeconds] 继续；
+ *   该标记落库，进程重启后仍显示暂停态而不是自动继续计时。
  */
 data class FocusSession(
     val id: String,
@@ -39,6 +41,7 @@ data class FocusSession(
     val endedAt: Instant? = null,
     val activeSeconds: Int = 0,
     val status: FocusStatus = FocusStatus.RUNNING,
+    val paused: Boolean = false,
 ) {
     /**
      * 展示用的结束点。

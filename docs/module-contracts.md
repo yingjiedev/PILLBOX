@@ -49,6 +49,7 @@
 
 - 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
 - 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次，恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
+- 暂停时把 `paused = true` 与当前 `activeSeconds` 一起落盘；恢复时置回 `false`。进程重启后仍显示暂停态，不自动继续计时。
 - 结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
 - 若期间系统时间被往回调整，`endedAt` 可能早于 `startedAt`；会话不因此丢弃，按 `activeSeconds` 结算，展示时以 `startedAt + activeSeconds` 兜底。
 
@@ -70,6 +71,7 @@
 | 提醒设置 | 单例 | 覆盖 |
 
 - 所有写接口必须可安全重试。接口不假设调用方先读后写原子完成；自然键校验在存储层事务内完成。
+- 自然键命中时保留库内原有 `id`。`MedicationLogStore.upsertLog` 返回库内实际行，调用方用返回值的 `id` 撤销，不能使用刚构造的临时 `id`。
 - 撤销 = 删除该条记录（硬删除），该日随后回到「未记录」。
 
 ### 2.3 缺省值语义
@@ -81,7 +83,7 @@
 | 症状字段显式「无」 | 用户主动选了「无痛经」「无情绪波动」等 | 与 `null` 显示成同一种状态 |
 | `sessionCount = 0` | 今天没有已结算会话 | 用 `totalSeconds = 0` 推断没有记录 |
 | 出血 `endDate = null` | 区间仍在进行 | 用「今天」补齐结束日 |
-| 提醒 `time = null` | 用户没设提醒或已关闭 | 用默认时间假装已设置 |
+| 提醒 `time = null` | 从未设置过提醒 | 用默认时间假装已设置；关闭提醒时可保留上次时间 |
 | 药板 `null` | 尚未建立药板 | 造一个假药板让界面有内容 |
 
 - 未记录是记录状态，不等于未服用。状态由模块派生，不落库为字段，避免与记录不一致。
@@ -112,11 +114,12 @@ PillBoardStore
   currentBoard(): Board?                 # 当前板指针；未建立时为 null
   boards(): List<Board>                  # 含当前板，按开始日期倒序
   upsertBoard(board)
+  setCurrentBoard(boardId)               # 换板只移动指针，旧板与旧记录保留
 
 MedicationLogStore
   logOn(boardId, date: LocalDate): MedicationLog?
   logsIn(from: LocalDate, to: LocalDate): List<MedicationLog>
-  upsertLog(log)                         # 事务内做自然键 upsert
+  upsertLog(log): MedicationLog          # 事务内按自然键 upsert，返回保留原 id 的库内行
   deleteLog(id)
 
 BleedingPeriodStore
@@ -132,21 +135,28 @@ SymptomDayStore
 
 FocusSessionStore
   sessionsOn(date: LocalDate): List<FocusSession>
+  runningSession(): FocusSession?        # 可能开始于昨天，恢复计时不能只查今天
   upsertSession(session)
   deleteSession(id)
 
 ReminderSettingsStore
   settings(): ReminderSettings
   upsertSettings(settings)
+
+PrivacySettingsStore
+  settings(): PrivacySettings
+  upsertSettings(settings)
 ```
 
 约定：
 
+- 实现中所有 Store 方法为 `suspend`（#3 落地时确定）：真实实现要读盘，调用方不得在主线程阻塞。语义不变。
 - 所有范围查询都用显式 `LocalDate` 闭区间，Store 不提供「今天」这种隐式参数。
 - `BleedingPeriodStore` 把 `endDate = null` 视为开放区间；经期模块在返回给界面前按今天截断，未来月份不出现尚未发生的出血。
 - 排序、聚合、状态派生在业务模块完成，Store 只负责存取。
 - 共享字段（`id`、`date`、`takenAt`、`offsetMinutes`、`createdAt`）由业务模块与 #3 共同确认；新增字段必须定义历史记录的缺省值。
 - 结构变更走版本化迁移；迁移中断后可重试（#3）。
+- 当前板指针、提醒设置与隐私设置存于同一设置行，便于清除数据时与业务记录一起原子复位（#3）。
 
 ### 3.3 时钟与通知边界
 
@@ -174,7 +184,7 @@ ReminderScheduler               # 由药盒声明，平台层（#2）实现
 DataOwner（#3）
   clearAll():
     1. 取消全部已排期通知            # 幂等，先取消避免清除后仍有提醒
-    2. 单事务清空所有业务记录
+    2. 单事务清空所有业务记录与设置   # 含当前板指针、提醒与隐私默认
     3. 调用各模块的 onDataCleared()  # 复位内存缓存与摘要
 
 Module.onDataCleared()
@@ -183,8 +193,10 @@ Module.onDataCleared()
 
 - 清除前由界面层确认（#3 的验收条件）。
 - 三步都可整段重试：任一步失败时按 1→2→3 重跑，不会出现重复通知，也不会留下半清状态。
+- 记录与设置清空后，某个模块复位失败时其余模块仍继续复位，并报告「已清除但复位失败」；重试只重跑复位流程，不会恢复已删除的数据。
 - #3 不直接调用各模块的界面代码，只回调该钩子。
 - 清除完成后各模块的 `todaySummary()` 必须回到 T0 的状态（见 [合成数据与期望值](test-scenarios.md)）。
+- 隐私默认随设置行一起复位：`showReminderDetailsOnLockScreen = false`，锁屏文案回到通用措辞。
 
 ## 4. 跨模块接口
 
@@ -298,6 +310,7 @@ ReminderNotification               # 通知负载，#6 提供给深链
 
 - 点击通知 → `pillbox/date/{localDate}`。
 - 换板、修改时间、关闭提醒、清除数据后，#6 重新计算 `ReminderPlan` 并重排，避免重复通知（#5 #6 验收）。
+- 锁屏文案由 `core:model` 的 `ReminderNotificationText` 按 `PrivacySettings` 生成：默认只输出「你有一条提醒」一类通用措辞，用户开启后才带日期与粒序。
 - `dates` 只覆盖未来一个窗口，不能一次排完整块药板：平台对待处理本地通知有数量上限，超出的会被丢弃。窗口大小由 #6 定，并在每次改设置、换板、打开 App 时补排。
 - 已完成日期不再提醒；仍保留在 `dates` 中的日期必须能在药盒里定位。
 

@@ -26,6 +26,7 @@ import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -40,7 +41,7 @@ class InMemoryPillboxModule(
     private val clock: Clock,
     boards: List<PillBoard> = listOf(SampleData.boardA()),
     reminderTime: java.time.LocalTime? = java.time.LocalTime.of(21, 0),
-) : PillboxModule {
+) : PillboxModule, DataClearTarget {
 
     private val boardList = boards.toMutableList()
     private val logs = mutableMapOf<Pair<String, LocalDate>, MedicationLog>()
@@ -128,6 +129,15 @@ class InMemoryPillboxModule(
 
     private fun offsetMinutesOf(instant: java.time.Instant): Int =
         java.time.OffsetDateTime.ofInstant(instant, clock.zone()).offset.totalSeconds / 60
+
+    /** 回到「无记录、未建药板」状态。 */
+    override fun onDataCleared() {
+        boardList.clear()
+        logs.clear()
+        currentBoardId = null
+        reminder = null
+        lastPlan = null
+    }
 }
 
 /**
@@ -137,7 +147,7 @@ class InMemoryPeriodModule(
     private val clock: Clock,
     periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
     symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
-) : PeriodModule {
+) : PeriodModule, DataClearTarget {
 
     private val periodList = periods.toMutableList()
     private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
@@ -250,6 +260,12 @@ class InMemoryPeriodModule(
         val index = periodList.indexOfFirst { it.id == period.id }
         if (index >= 0) periodList[index] = period else periodList += period
     }
+
+    /** 回到「无记录」状态。 */
+    override fun onDataCleared() {
+        periodList.clear()
+        symptomMap.clear()
+    }
 }
 
 /**
@@ -262,7 +278,7 @@ class InMemoryFocusModule(
     private val clock: Clock,
     sessions: List<FocusSession> = listOf(SampleData.baseFocusSession()),
     private val timer: MonotonicTimer = SystemMonotonicTimer(),
-) : FocusModule {
+) : FocusModule, DataClearTarget {
 
     private val sessionList = sessions.toMutableList()
 
@@ -275,7 +291,8 @@ class InMemoryFocusModule(
     init {
         sessionList.firstOrNull { it.status == FocusStatus.RUNNING }?.let {
             runningId = it.id
-            runningSinceNanos = timer.nowNanos()
+            // 暂停中的会话恢复后仍停在暂停态，不自动继续计时。
+            runningSinceNanos = if (it.paused) null else timer.nowNanos()
         }
     }
 
@@ -304,7 +321,7 @@ class InMemoryFocusModule(
                     id = it.id,
                     startedAt = it.startedAt,
                     elapsedSeconds = it.activeSeconds + liveSeconds,
-                    state = if (runningSinceNanos == null) RunningState.PAUSED else RunningState.RUNNING,
+                    state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
                 )
             },
             carryOver = carryOver,
@@ -337,17 +354,21 @@ class InMemoryFocusModule(
     override fun pause(): WriteResult<Unit> {
         val session = currentSession()
             ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (runningSinceNanos == null) return WriteResult.Ok(Unit)
+        if (runningSinceNanos == null && session.paused) return WriteResult.Ok(Unit)
 
-        settle(session)
+        // 把本次运行段结算进 activeSeconds，并落盘暂停标记。
+        val paused = settle(session).copy(paused = true)
+        replace(paused)
         runningSinceNanos = null
         return WriteResult.Ok(Unit)
     }
 
     override fun resume(): WriteResult<Unit> {
-        currentSession() ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (runningSinceNanos != null) return WriteResult.Ok(Unit)
+        val session = currentSession()
+            ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
+        if (!session.paused && runningSinceNanos != null) return WriteResult.Ok(Unit)
 
+        if (session.paused) replace(session.copy(paused = false))
         runningSinceNanos = timer.nowNanos()
         return WriteResult.Ok(Unit)
     }
@@ -364,6 +385,7 @@ class InMemoryFocusModule(
         val settled = settle(running).copy(
             endedAt = clock.now(),
             status = FocusStatus.COMPLETED,
+            paused = false,
         )
         replace(settled)
         runningId = null
@@ -381,6 +403,7 @@ class InMemoryFocusModule(
         val cancelled = settle(running).copy(
             endedAt = clock.now(),
             status = FocusStatus.CANCELLED,
+            paused = false,
         )
         replace(cancelled)
         runningId = null
@@ -405,6 +428,13 @@ class InMemoryFocusModule(
     private fun replace(session: FocusSession) {
         val index = sessionList.indexOfFirst { it.id == session.id }
         if (index >= 0) sessionList[index] = session
+    }
+
+    /** 回到「无记录、无运行中会话」状态。 */
+    override fun onDataCleared() {
+        sessionList.clear()
+        runningId = null
+        runningSinceNanos = null
     }
 }
 

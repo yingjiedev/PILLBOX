@@ -1,0 +1,153 @@
+package com.pillbox.core.data.db
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.period.EnergyLevel
+import com.pillbox.core.model.period.MoodLevel
+import com.pillbox.core.model.period.PainLevel
+import com.pillbox.core.model.period.SleepLevel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * 本地数据库表结构，版本 1。
+ *
+ * 字段语义见 [docs/storage.md](https://github.com/yingjiedev/PILLBOX/blob/main/docs/storage.md)
+ * 与 [跨模块约定 §2](https://github.com/yingjiedev/PILLBOX/blob/main/docs/module-contracts.md)。
+ * 日期列存 ISO-8601 字符串，时点列存 UTC 毫秒，均可直接按字典序/数值比较。
+ */
+
+@Entity(
+    tableName = "boards",
+    indices = [Index(value = ["start_date"], unique = true)],
+)
+data class BoardEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "start_date")
+    val startDate: LocalDate,
+    @ColumnInfo(name = "pill_count")
+    val pillCount: Int,
+    @ColumnInfo(name = "active_count")
+    val activeCount: Int,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Instant,
+)
+
+@Entity(
+    tableName = "medication_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = BoardEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["board_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    // 自然键：同一天再次标记覆盖同一行，不新增。
+    indices = [
+        Index(value = ["board_id", "date"], unique = true),
+        Index(value = ["date"]),
+    ],
+)
+data class MedicationLogEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "board_id")
+    val boardId: String,
+    @ColumnInfo(name = "date")
+    val date: LocalDate,
+    @ColumnInfo(name = "taken_at")
+    val takenAt: Instant,
+    @ColumnInfo(name = "offset_minutes")
+    val offsetMinutes: Int,
+)
+
+@Entity(
+    tableName = "bleeding_periods",
+    indices = [Index(value = ["start_date"])],
+)
+data class BleedingPeriodEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "start_date")
+    val startDate: LocalDate,
+    @ColumnInfo(name = "end_date")
+    val endDate: LocalDate?,
+)
+
+@Entity(tableName = "symptom_days")
+data class SymptomDayEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "date")
+    val date: LocalDate,
+    @ColumnInfo(name = "pain")
+    val pain: PainLevel?,
+    @ColumnInfo(name = "mood")
+    val mood: MoodLevel?,
+    @ColumnInfo(name = "energy")
+    val energy: EnergyLevel?,
+    @ColumnInfo(name = "sleep")
+    val sleep: SleepLevel?,
+)
+
+@Entity(
+    tableName = "focus_sessions",
+    indices = [
+        Index(value = ["date"]),
+        Index(value = ["status"]),
+    ],
+)
+data class FocusSessionEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "date")
+    val date: LocalDate,
+    @ColumnInfo(name = "started_at")
+    val startedAt: Instant,
+    @ColumnInfo(name = "offset_minutes")
+    val offsetMinutes: Int,
+    @ColumnInfo(name = "ended_at")
+    val endedAt: Instant?,
+    @ColumnInfo(name = "active_seconds")
+    val activeSeconds: Int,
+    @ColumnInfo(name = "status")
+    val status: FocusStatus,
+    @ColumnInfo(name = "paused")
+    val paused: Boolean = false,
+)
+
+/**
+ * 单例设置行（`id` 固定为 0）。
+ *
+ * 当前板指针与提醒、隐私设置同表，便于「清除数据」用一个事务整体复位。
+ * 行不存在时各读取接口返回各自默认值。
+ */
+@Entity(tableName = "app_settings")
+data class AppSettingsEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: Int = SINGLETON_ID,
+    @ColumnInfo(name = "current_board_id")
+    val currentBoardId: String? = null,
+    @ColumnInfo(name = "reminder_enabled")
+    val reminderEnabled: Boolean = false,
+    @ColumnInfo(name = "reminder_time")
+    val reminderTime: LocalTime? = null,
+    @ColumnInfo(name = "show_reminder_details")
+    val showReminderDetails: Boolean = false,
+) {
+    companion object {
+        /** 单例行主键。 */
+        const val SINGLETON_ID: Int = 0
+    }
+}

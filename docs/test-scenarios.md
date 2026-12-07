@@ -23,7 +23,7 @@ Board          { id, startDate, pillCount: 28, activeCount: 24, createdAt }
 MedicationLog  { id, boardId, date, takenAt, offsetMinutes }
 BleedingPeriod { id, startDate, endDate }          // endDate = null 表示仍在进行
 SymptomDay     { date, pain, mood, energy, sleep } // 每项可 null
-FocusSession   { id, date, startedAt, offsetMinutes, endedAt, activeSeconds, status }
+FocusSession   { id, date, startedAt, offsetMinutes, endedAt, activeSeconds, status, paused }
 ReminderSettings { enabled, time }
 ```
 
@@ -236,6 +236,7 @@ boards: [
 | `FakeMonotonicTimer` | 手动推进入，用于运行中的专注计时 |
 | `FakeReminderScheduler` | 记录 `schedule` / `cancelAll` 调用与最后一次 `ReminderPlan` |
 | `InMemoryPillBoardStore` 等 | 实现 [约定 §3.2](module-contracts.md) 的 Store 接口，可选模拟自然键冲突 |
+| `Room*Store` | #3 的真实实现；仪器测试覆盖关闭重开、自然键、运行中恢复与清除数据 |
 
 ## 6. 接线步骤（#2）
 

@@ -28,6 +28,13 @@ object PillboxRoute {
     /** 专注页。 */
     const val FOCUS = "focus"
 
+    /**
+     * 设置：隐私默认与本机数据。
+     *
+     * 不属于底部四个入口，从今日页进入。
+     */
+    const val SETTINGS = "settings"
+
     /** 生成带日期的药盒路由。 */
     fun pillboxDate(date: LocalDate): String = "pillbox/date/$date"
 
