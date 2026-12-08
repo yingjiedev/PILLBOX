@@ -12,6 +12,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,6 +98,57 @@ class RoomPillboxStoreTest {
         assertEquals(1, cleared)
         assertEquals(PillboxRecords(), store.records.value)
         assertTrue(logs.logs.isEmpty())
+    }
+
+    @Test
+    fun writeBeforeLoadIsRejected() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val settingsStore = FakeSettingsStore(settings)
+        val store = RoomPillboxStore(boards, logs, settingsStore, {}, backgroundScope)
+
+        // 首次加载完成前不接收写入：此时快照是空的，接受会用默认值覆盖库里的提醒设置，
+        // 差集删除也会对着空基线算。
+        val accepted = store.save(PillboxRecords(reminderSettings = ReminderSettings(enabled = false, time = null)))
+        store.awaitPendingWrites()
+
+        assertFalse(accepted)
+        assertEquals(settings, settingsStore.value)
+        assertEquals(listOf(board), boards.boards)
+        assertEquals(log, logs.logs[log.id])
+        assertEquals(
+            PillboxRecords(listOf(board), board.id, listOf(log), settings),
+            store.records.value,
+        )
+    }
+
+    @Test
+    fun writeFailureIsReportedAndNextWriteIsRejected() = runTest {
+        val errors = mutableListOf<Throwable>()
+        val logs = FakeLogStore()
+        val failingLogs = object : MedicationLogStore by logs {
+            override suspend fun upsertLog(log: MedicationLog): MedicationLog =
+                throw IllegalStateException("disk full")
+        }
+        val store = RoomPillboxStore(
+            boards = FakeBoardStore(emptyList(), null),
+            logs = failingLogs,
+            reminderSettings = FakeSettingsStore(),
+            clearAll = {},
+            scope = backgroundScope,
+            onWriteError = { errors += it },
+        )
+        store.awaitLoaded()
+
+        assertTrue(store.save(PillboxRecords(listOf(board), board.id, listOf(log), settings)))
+        store.awaitPendingWrites()
+
+        // 落库失败被上报，进程不崩。
+        assertEquals(1, errors.size)
+        // 失败后的下一次写入被拒绝，调用方据此提示「保存失败，请重试」；再下一次放行。
+        assertFalse(store.save(PillboxRecords(listOf(board), board.id, listOf(log), settings)))
+        assertTrue(store.save(PillboxRecords(listOf(board), board.id, listOf(log), settings)))
+        store.awaitPendingWrites()
     }
 
     private class FakeBoardStore(

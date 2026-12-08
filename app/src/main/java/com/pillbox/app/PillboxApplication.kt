@@ -1,6 +1,7 @@
 package com.pillbox.app
 
 import android.app.Application
+import android.util.Log
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomPeriodStore
@@ -27,6 +28,7 @@ class PillboxApplication : Application() {
                 logs = storage.medicationLogs,
                 reminderSettings = storage.reminderSettings,
                 clearAll = { storage.clearBusinessData() },
+                onWriteError = { Log.e(TAG, "药盒记录写入本地库失败", it) },
             ),
         )
     }
@@ -39,6 +41,7 @@ class PillboxApplication : Application() {
                 periods = storage.bleedingPeriods,
                 symptoms = storage.symptomDays,
                 clearAll = { storage.clearPeriodData() },
+                onWriteError = { Log.e(TAG, "经期记录写入本地库失败", it) },
             ),
         )
     }
@@ -49,5 +52,9 @@ class PillboxApplication : Application() {
             context = this,
             reminderScheduler = PlatformReminderScheduler(this),
         )
+    }
+
+    private companion object {
+        const val TAG = "PillboxStorage"
     }
 }

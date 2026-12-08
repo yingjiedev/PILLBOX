@@ -10,7 +10,7 @@ import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -112,34 +112,53 @@ class RoomPeriodStoreTest {
     }
 
     @Test
-    fun writeBeforeLoadKeepsExistingRowsAndMergesFields() = runTest {
+    fun writeBeforeLoadIsRejected() = runTest {
         val periods = FakePeriodStore(listOf(period))
         // 库里 12-07 已有「无痛经」。
         val symptoms = FakeSymptomStore(listOf(symptom))
         val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
 
-        // 首次加载还没完成就写入：同一天只填情绪，另加一条新日期。
-        store.save(
-            PeriodRecords(
-                symptoms = listOf(
-                    SymptomDay(date = symptom.date, mood = MoodLevel.CALM),
-                    SymptomDay(date = LocalDate.of(2026, 12, 8), pain = PainLevel.MILD),
-                ),
-            ),
+        // 首次加载完成前不接收写入：此时快照是空的，接受会让差集删除对着空基线算。
+        val accepted = store.save(
+            PeriodRecords(symptoms = listOf(SymptomDay(date = symptom.date, mood = MoodLevel.CALM))),
         )
         store.awaitPendingWrites()
 
-        // 同一天：内存里的情绪生效，库里的痛经不被清掉。
-        assertEquals(
-            SymptomDay(date = symptom.date, pain = PainLevel.NONE, mood = MoodLevel.CALM),
-            symptoms.symptomOn(symptom.date),
-        )
-        // 新日期落库；库里既有的区间没有被误删。
-        assertNotNull(symptoms.symptomOn(LocalDate.of(2026, 12, 8)))
+        assertFalse(accepted)
+        // 库里的记录原样保留，没有被这次写入的部分快照覆盖或删除。
+        assertEquals(symptom, symptoms.symptomOn(symptom.date))
         assertEquals(listOf(period), periods.periods)
-        // 会话内的快照同时含已载记录与这次改动。
-        assertEquals(2, store.records.value.symptoms.size)
-        assertEquals(1, store.records.value.periods.size)
+        // 加载完成后快照就是库里的记录。
+        assertEquals(listOf(period), store.records.value.periods)
+        assertEquals(listOf(symptom), store.records.value.symptoms)
+    }
+
+    @Test
+    fun writeFailureIsReportedAndNextWriteIsRejected() = runTest {
+        val errors = mutableListOf<Throwable>()
+        val symptoms = FakeSymptomStore()
+        val failingSymptoms = object : SymptomDayStore by symptoms {
+            override suspend fun upsertSymptom(day: SymptomDay): Unit =
+                throw IllegalStateException("disk full")
+        }
+        val store = RoomPeriodStore(
+            periods = FakePeriodStore(),
+            symptoms = failingSymptoms,
+            clearAll = {},
+            scope = backgroundScope,
+            onWriteError = { errors += it },
+        )
+        store.awaitLoaded()
+
+        assertTrue(store.save(PeriodRecords(symptoms = listOf(symptom))))
+        store.awaitPendingWrites()
+
+        // 落库失败被上报，进程不崩。
+        assertEquals(1, errors.size)
+        // 失败后的下一次写入被拒绝，调用方据此提示「保存失败，请重试」；再下一次放行。
+        assertFalse(store.save(PeriodRecords(symptoms = listOf(symptom))))
+        assertTrue(store.save(PeriodRecords(symptoms = listOf(symptom))))
+        store.awaitPendingWrites()
     }
 
     @Test
