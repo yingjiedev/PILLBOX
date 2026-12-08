@@ -68,7 +68,7 @@ class RoomPillboxStore(
     }
 
     /** 等待首次加载完成；测试与需要确定快照的调用方使用。 */
-    suspend fun awaitLoaded() = loaded.await()
+    override suspend fun awaitLoaded() = loaded.await()
 
     /** 等待已排队的写入完成；测试与需要确定落库结果的调用方使用。 */
     suspend fun awaitPendingWrites() {

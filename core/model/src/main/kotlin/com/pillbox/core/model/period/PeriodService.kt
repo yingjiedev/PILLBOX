@@ -13,6 +13,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 
 /**
  * 经期模块的业务实现。
@@ -29,6 +30,9 @@ class PeriodService(
 ) : PeriodModule, DataClearTarget {
 
     private val records: PeriodRecords get() = store.records.value
+
+    /** 写入信号：跟随记录快照，任何写入都会让今日页重新读取摘要。 */
+    override val version: Flow<Int> = store.records.scan(0) { count, _ -> count + 1 }
 
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()

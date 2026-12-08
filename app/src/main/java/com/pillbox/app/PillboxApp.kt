@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,10 +33,16 @@ import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.FocusModule
+import com.pillbox.core.model.contract.PeriodModule
+import com.pillbox.core.model.contract.PillboxModule
+import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.testing.InMemoryFocusModule
 import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.FocusScreen
@@ -43,6 +50,7 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import kotlinx.coroutines.flow.combine
 
 /**
  * App 骨架。
@@ -60,6 +68,9 @@ fun PillboxApp(
     pillbox: PillboxService,
     period: PeriodService,
     medicationClock: Clock,
+    reminder: ReminderControl? = null,
+    pendingDate: LocalDate? = null,
+    onDateHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -70,22 +81,35 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 专注仍由骨架的合成数据驱动。
-    val sampleClock = remember { SampleData.baseClock() }
-    val focus = remember { InMemoryFocusModule(clock = sampleClock) }
+    // 专注仍由骨架的合成数据驱动，待 #8 接入真实 Store 后替换。
+    val focus = remember {
+        InMemoryFocusModule(
+            clock = medicationClock,
+            sessions = listOf(SampleData.completedFocusSessionOn(today, medicationClock)),
+        )
+    }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
-    DisposableEffect(storage, pillbox, period, focus) {
+    DisposableEffect(storage, pillbox, period, focus, reminder) {
         val targets = listOf(
             DataClearTarget { pillbox.onDataCleared() },
             DataClearTarget { period.onDataCleared() },
             DataClearTarget { focus.onDataCleared() },
+            // 清除后重新排期：没有药板时应当取消全部提醒。
+            DataClearTarget { reminder?.refresh() },
             // 所有模块复位完成后统一触发一次重组。
             DataClearTarget { dataGeneration.intValue++ },
         )
         targets.forEach(storage.dataOwner::register)
         onDispose { targets.forEach(storage.dataOwner::unregister) }
+    }
+
+    // 通知点击：打开对应日期的服药页面。
+    LaunchedEffect(pendingDate) {
+        val date = pendingDate ?: return@LaunchedEffect
+        navController.navigate(PillboxRoute.pillboxDate(date))
+        onDateHandled()
     }
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
@@ -117,12 +141,17 @@ fun PillboxApp(
         ) {
             composable(PillboxRoute.TODAY) {
                 key(dataGeneration.intValue) {
-                    val summary by remember(pillbox, today) { pillbox.observeSummary(today) }
-                        .collectAsState(initial = pillbox.summaryOn(today))
-                    TodayScreen(
-                        pillSummary = summary,
+                    TodayDestination(
+                        pillbox = pillbox,
                         period = period,
                         focus = focus,
+                        today = today,
+                        onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
+                        onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
+                        onOpenSymptom = { date ->
+                            navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
+                        },
+                        onOpenFocus = { navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true } },
                         onOpenSettings = {
                             navController.navigate(PillboxRoute.SETTINGS) {
                                 launchSingleTop = true
@@ -137,6 +166,7 @@ fun PillboxApp(
                         pillbox, medicationClock, today, date = null,
                         onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                         onOpenCurrentBoard = {},
+                        reminder = reminder,
                     )
                 }
             }
@@ -154,6 +184,7 @@ fun PillboxApp(
                                 navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
                             }
                         },
+                        reminder = reminder,
                     )
                 }
             }
@@ -183,10 +214,13 @@ fun PillboxApp(
                 }
             }
             composable(PillboxRoute.FOCUS) {
-                key(dataGeneration.intValue) {
+                // 专注模块写入后重新读取会话列表与今日累计：
+                // 读取版本号即建立重组依赖，版本变化时重新装配这一段。
+                val revision by remember(focus) { focus.version }.collectAsState(0)
+                key(dataGeneration.intValue, revision) {
                     val summary = focus.todaySummary()
                     FocusScreen(
-                        sessions = focus.sessionsOn(SampleData.BASE_DATE),
+                        sessions = focus.sessionsOn(today),
                         totalSeconds = summary.totalSeconds,
                     )
                 }
@@ -202,6 +236,53 @@ fun PillboxApp(
     }
 }
 
+/**
+ * 今日页的装配。
+ *
+ * 今日页每次渲染都从三个模块读摘要，不缓存可变状态；
+ * 三个模块的写入信号合并为一个刷新信号，
+ * 任一模块写入后首页都回到同一份记录（约定 §3.1）。
+ */
+@Composable
+private fun TodayDestination(
+    pillbox: PillboxModule,
+    period: PeriodModule,
+    focus: FocusModule,
+    today: LocalDate,
+    onOpenMedbox: () -> Unit,
+    onOpenPeriod: () -> Unit,
+    onOpenSymptom: (LocalDate) -> Unit,
+    onOpenFocus: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    // 三个模块的版本号合并：任一模块写入后重新读取摘要。
+    val revision by remember(pillbox, period, focus) {
+        combine(pillbox.version, period.version, focus.version) { p, s, f -> p + s + f }
+    }.collectAsState(0)
+
+    val overview = remember(revision, today) {
+        TodayOverview.of(
+            medication = pillbox.summaryOn(today),
+            period = period.todaySummary(),
+            focus = focus.todaySummary(),
+            thumbnail = pillbox.thumbnail(today),
+        )
+    }
+
+    TodayScreen(
+        overview = overview,
+        today = today,
+        onMarkTaken = { pillbox.markTaken(today) },
+        onUndo = { pillbox.undo(today) },
+        onStartFocus = { focus.start(FocusPreset.QUICK_START_SECONDS) },
+        onOpenMedbox = onOpenMedbox,
+        onOpenPeriod = onOpenPeriod,
+        onOpenSymptom = onOpenSymptom,
+        onOpenFocus = onOpenFocus,
+        onOpenSettings = onOpenSettings,
+    )
+}
+
 @Composable
 private fun MedboxDestination(
     pillbox: PillboxService,
@@ -210,10 +291,11 @@ private fun MedboxDestination(
     date: LocalDate?,
     onOpenDate: (LocalDate) -> Unit,
     onOpenCurrentBoard: () -> Unit,
+    reminder: ReminderControl?,
 ) {
     val view by remember(pillbox, date, today) { pillbox.observeBoard(date, today) }
         .collectAsState(initial = pillbox.boardView(date, today))
-    MedboxScreen(view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard)
+    MedboxScreen(view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard, reminder = reminder)
 }
 
 @Composable

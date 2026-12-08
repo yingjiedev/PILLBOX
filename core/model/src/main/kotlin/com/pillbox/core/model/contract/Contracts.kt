@@ -4,11 +4,14 @@ import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.PillTodaySummary
+import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
+import com.pillbox.core.model.reminder.ReminderSettings
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * 跨模块接口。
@@ -47,6 +50,8 @@ sealed interface WriteResult<out T> {
         BOARD_CHANGE_UNAVAILABLE,
         /** 服药日期或实际服用时点在未来。 */
         FUTURE_MEDICATION,
+        /** 开启提醒但没有可用的提醒时间。 */
+        INVALID_REMINDER_TIME,
 
         /** 没有正在进行的会话。 */
         NO_RUNNING_SESSION,
@@ -70,9 +75,24 @@ sealed interface WriteResult<out T> {
  *
  * 提供方：药盒。调用方：今日页、药盒页。
  */
-interface PillboxModule {
+interface PillboxModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): PillTodaySummary
+
+    /**
+     * 指定日期的摘要，只读。
+     *
+     * 界面用同一份日期取初值，避免与流错开一天（约定 §1.3 跨午夜）。
+     */
+    fun summaryOn(date: LocalDate): PillTodaySummary
+
+    /**
+     * 当前药板在 [today] 这一天的缩略图，只读。
+     *
+     * 今日页用它显示药板概览并提供进入药盒的入口；
+     * 未建立药板时返回 null。
+     */
+    fun thumbnail(today: LocalDate): PillboxThumbnail?
 
     /**
      * 标记已服用。
@@ -89,6 +109,21 @@ interface PillboxModule {
 
     /** 读取闭区间内当前板的提醒计划，跳过已服用的日期。 */
     fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?
+
+    /**
+     * 当前提醒设置。
+     *
+     * 未设置过时为 `enabled = false`、`time = null`。
+     */
+    fun reminderSettings(): ReminderSettings
+
+    /**
+     * 启停提醒并修改提醒时间。
+     *
+     * [time] 为 null 表示不改动时间；关闭提醒时保留上次设置的时间。
+     * 开启提醒但没有时间时返回 [WriteResult.Reason.INVALID_REMINDER_TIME]，不写入。
+     */
+    fun updateReminder(enabled: Boolean, time: LocalTime?): WriteResult<ReminderSettings>
 }
 
 /**
@@ -96,7 +131,7 @@ interface PillboxModule {
  *
  * 提供方：经期。调用方：今日页、经期页。
  */
-interface PeriodModule {
+interface PeriodModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): PeriodTodaySummary
 
@@ -174,7 +209,7 @@ sealed interface SymptomLevel {
  *
  * 提供方：专注。调用方：今日页、专注页。
  */
-interface FocusModule {
+interface FocusModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): FocusTodaySummary
 

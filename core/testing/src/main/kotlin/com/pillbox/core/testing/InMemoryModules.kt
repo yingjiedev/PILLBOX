@@ -30,6 +30,9 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 
 /** 以合成数据初始化药盒业务；委托给真实 [PillboxService]，供跨模块联调。 */
@@ -60,49 +63,22 @@ class InMemoryPillboxModule private constructor(
  * 业务规则由 [PeriodService] 承担，这里只提供内存态快照，
  * 避免测试替身与真实实现出现两份不同的规则。
  */
-class InMemoryPeriodModule(
-    clock: Clock,
-    periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
-    symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
-) : PeriodModule, DataClearTarget {
+class InMemoryPeriodModule private constructor(
+    private val service: PeriodService,
+) : PeriodModule by service, DataClearTarget by service {
 
-    private val service = PeriodService(
-        clock = clock,
-        store = InMemoryPeriodStore(
-            PeriodRecords(periods = periods, symptoms = symptoms),
+    constructor(
+        clock: Clock,
+        periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
+        symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
+    ) : this(
+        PeriodService(
+            clock = clock,
+            store = InMemoryPeriodStore(
+                PeriodRecords(periods = periods, symptoms = symptoms),
+            ),
         ),
     )
-
-    override fun todaySummary(): PeriodTodaySummary = service.todaySummary()
-
-    override fun symptoms(date: LocalDate): SymptomDay? = service.symptoms(date)
-
-    override fun symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay> =
-        service.symptomsIn(from, to)
-
-    override fun setSymptom(
-        date: LocalDate,
-        field: SymptomField,
-        value: SymptomLevel?,
-    ): WriteResult<Unit> = service.setSymptom(date, field, value)
-
-    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
-        service.periodsOverlapping(from, to)
-
-    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> =
-        service.startBleeding(date)
-
-    override fun endBleeding(date: LocalDate): WriteResult<Unit> = service.endBleeding(date)
-
-    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> =
-        service.upsertPeriod(period)
-
-    override fun deletePeriod(id: String): WriteResult<Unit> = service.deletePeriod(id)
-
-    /** 回到「无记录」状态。 */
-    override fun onDataCleared() {
-        service.onDataCleared()
-    }
 }
 
 /**
@@ -118,6 +94,10 @@ class InMemoryFocusModule(
 ) : FocusModule, DataClearTarget {
 
     private val sessionList = sessions.toMutableList()
+
+    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
+    private val _version = MutableStateFlow(0)
+    override val version: StateFlow<Int> = _version.asStateFlow()
 
     /** 运行中会话的标识；无会话时为 null。 */
     private var runningId: String? = null
@@ -183,6 +163,7 @@ class InMemoryFocusModule(
             status = FocusStatus.RUNNING,
         )
         sessionList += session
+        _version.value += 1
         runningId = session.id
         runningSinceNanos = timer.nowNanos()
         return WriteResult.Ok(session)
@@ -265,6 +246,7 @@ class InMemoryFocusModule(
     private fun replace(session: FocusSession) {
         val index = sessionList.indexOfFirst { it.id == session.id }
         if (index >= 0) sessionList[index] = session
+        _version.value += 1
     }
 
     /** 回到「无记录、无运行中会话」状态。 */
@@ -272,6 +254,7 @@ class InMemoryFocusModule(
         sessionList.clear()
         runningId = null
         runningSinceNanos = null
+        _version.value += 1
     }
 }
 
@@ -280,16 +263,28 @@ class InMemoryFocusModule(
  *
  * 记录 `schedule` / `cancelAll` 调用与最后一次 [ReminderPlan]。
  */
-class FakeReminderScheduler : ReminderScheduler {
+class FakeReminderScheduler(
+    /** 假实现返回的权限状态。 */
+    var permission: PermissionState = PermissionState.GRANTED,
+) : ReminderScheduler {
     /** 最后一次排期的计划。 */
     var lastPlan: ReminderPlan? = null
+        private set
+
+    /** 排期调用的次数。 */
+    var scheduleCount: Int = 0
         private set
 
     /** cancelAll 的调用次数。 */
     var cancelAllCount: Int = 0
         private set
 
+    /** 请求权限的次数。 */
+    var requestPermissionCount: Int = 0
+        private set
+
     override fun schedule(plan: ReminderPlan) {
+        scheduleCount++
         lastPlan = plan
     }
 
@@ -298,5 +293,10 @@ class FakeReminderScheduler : ReminderScheduler {
         lastPlan = null
     }
 
-    override fun requestPermission(): PermissionState = PermissionState.GRANTED
+    override fun permissionState(): PermissionState = permission
+
+    override fun requestPermission(callback: (PermissionState) -> Unit) {
+        requestPermissionCount++
+        callback(permission)
+    }
 }

@@ -5,6 +5,18 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
+ * 漏服、补服与调整用药的引导文案。
+ *
+ * 药盒页与今日页共用同一句提示，避免两处措辞不一致；
+ * 只给出查阅说明书或咨询药师的指引，不提供具体补服剂量建议。
+ */
+object MedicationGuidance {
+
+    /** 引导文案。 */
+    const val TEXT: String = "涉及漏服、补服或调整用药，请查阅当地药品说明书或咨询药师。"
+}
+
+/**
  * 药片类型。
  *
  * 以文字和形状区分，颜色只作辅助识别。

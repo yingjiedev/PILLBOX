@@ -6,6 +6,7 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderPlan
+import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.DateTimeException
 import java.time.Instant
@@ -14,6 +15,7 @@ import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 
 data class PillSlot(
     val index: Int,
@@ -45,6 +47,17 @@ class PillboxService(
 ) : PillboxModule, DataClearTarget {
     private val records get() = store.records.value
 
+    /**
+     * 写入信号：每次读到新的存储快照后计数加一。
+     *
+     * 直接跟随存储快照：换板、撤销与清除数据都会改变快照，
+     * 首次异步加载完成时也会发出，界面据此重新读取摘要。
+     *
+     * 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调
+     * （约定 §4.3 的写入信号语义）。
+     */
+    override val version: Flow<Int> = store.records.scan(0) { acc, _ -> acc + 1 }
+
     fun boardView(date: LocalDate?, today: LocalDate = clock.today()): PillboxView =
         boardView(records, date, today)
 
@@ -54,7 +67,42 @@ class PillboxService(
     override fun todaySummary(): PillTodaySummary = todaySummary(records, clock.today())
 
     /** 指定日期的摘要；界面用同一份日期取初值，避免与流错开一天。 */
-    fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
+    override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
+
+    /**
+     * 当前药板在 [today] 这一天的缩略图。
+     *
+     * 今天落在刚换下的上一块板时优先显示那一块，
+     * 与今日摘要里的粒序保持一致；没有药板时返回 null。
+     */
+    override fun thumbnail(today: LocalDate): PillboxThumbnail? {
+        val data = records
+        val board = data.boardOn(today) ?: data.currentBoard() ?: return null
+        val logs = data.logs.filter { it.boardId == board.id }.associateBy { it.date }
+        val slots = (1..board.pillCount).map { index ->
+            val planDate = checkNotNull(board.dateOf(index))
+            PillboxThumbnailSlot(
+                index = index,
+                date = planDate,
+                kind = board.kindOf(index),
+                state = when {
+                    planDate in logs -> PillboxThumbnailState.TAKEN
+                    planDate.isAfter(today) -> PillboxThumbnailState.PLANNED
+                    else -> PillboxThumbnailState.NOT_RECORDED
+                },
+                writable = data.isWritable(board, planDate, today),
+            )
+        }
+        return PillboxThumbnail(
+            boardId = board.id,
+            startDate = board.startDate,
+            endDate = board.endDate,
+            pillCount = board.pillCount,
+            activeCount = board.activeCount,
+            todayIndex = board.indexOf(today),
+            slots = slots,
+        )
+    }
 
     fun observeSummary(today: LocalDate): Flow<PillTodaySummary> =
         store.records.map { todaySummary(it, today) }
@@ -134,6 +182,33 @@ class PillboxService(
     }
 
     override fun refreshReminders() = onRemindersChanged()
+
+    override fun reminderSettings(): ReminderSettings = records.reminderSettings
+
+    /**
+     * 启停提醒并修改提醒时间。
+     *
+     * 关闭时保留上次设置的时间，方便重新开启；开启时必须已有时间，
+     * 否则不写入，避免出现「已开启但不知道什么时候提醒」的状态。
+     */
+    @Synchronized
+    override fun updateReminder(
+        enabled: Boolean,
+        time: java.time.LocalTime?,
+    ): WriteResult<ReminderSettings> {
+        val data = records
+        val current = data.reminderSettings
+        val targetTime = time ?: current.time
+        if (enabled && targetTime == null) {
+            return WriteResult.Error(Reason.INVALID_REMINDER_TIME)
+        }
+        val updated = ReminderSettings(enabled = enabled, time = targetTime)
+        if (updated == current) return WriteResult.Ok(current)
+        return commit(data.copy(reminderSettings = updated), updated)
+    }
+
+    /** 等待存储首次加载完成；真实存储异步加载时需要先等它，否则读到空快照。 */
+    suspend fun awaitLoaded() = store.awaitLoaded()
 
     /** 清除本机数据后复位为「未建药板」；通知由清除流程统一取消，这里不重复处理。 */
     override fun onDataCleared() {

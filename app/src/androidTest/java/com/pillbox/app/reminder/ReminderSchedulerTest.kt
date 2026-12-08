@@ -1,0 +1,165 @@
+package com.pillbox.app.reminder
+
+import android.Manifest
+import androidx.core.app.NotificationManagerCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.medbox.PillKind
+import com.pillbox.core.model.privacy.NotificationText
+import com.pillbox.core.model.privacy.PrivacySettings
+import com.pillbox.core.model.privacy.ReminderNotificationText
+import com.pillbox.core.model.reminder.ReminderNotification
+import com.pillbox.core.model.reminder.ReminderPlan
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 平台提醒调度的行为。
+ *
+ * 只验证「排期状态」与「通知内容」，
+ * 闹钟真正到点由真机验收清单 B8、B9、B10 覆盖。
+ */
+@RunWith(AndroidJUnit4::class)
+class ReminderSchedulerTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val clock = FixedClock(
+        instant = Instant.parse("2026-12-07T01:30:00Z"),
+        zoneId = ZoneId.of("Asia/Shanghai"),
+    )
+    private val state = ReminderStateStore(context)
+    private lateinit var scheduler: PlatformReminderScheduler
+
+    @Before
+    fun setUp() {
+        scheduler = PlatformReminderScheduler(context, clock, state)
+        scheduler.cancelAll()
+    }
+
+    @Test
+    fun 排期后已排日期被记录() {
+        val dates = listOf(LocalDate.of(2027, 12, 7), LocalDate.of(2027, 12, 8))
+
+        scheduler.schedule(plan(dates))
+
+        assertEquals(dates.map { it.toEpochDay() }.toSet(), state.scheduledDates())
+    }
+
+    @Test
+    fun 重排后被移除的日期不再保留() {
+        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 7), LocalDate.of(2027, 12, 8))))
+
+        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 8))))
+
+        assertEquals(setOf(LocalDate.of(2027, 12, 8).toEpochDay()), state.scheduledDates())
+    }
+
+    @Test
+    fun 取消全部后不残留已排日期与通知() {
+        val date = LocalDate.of(2027, 12, 7)
+        scheduler.schedule(plan(listOf(date)))
+        state.addNotifiedDate(date.toEpochDay())
+        ReminderNotifier.post(
+            context = context,
+            notification = ReminderNotification(localDate = date, boardId = "brd_a"),
+            text = NotificationText("你有一条提醒", "点击打开 PILLBOX 查看今天的安排"),
+            showDetails = false,
+        )
+
+        scheduler.cancelAll()
+
+        assertTrue(state.scheduledDates().isEmpty())
+        assertTrue(state.notifiedDates().isEmpty())
+        val active = NotificationManagerCompat.from(context).activeNotifications
+        assertTrue(active.none { it.id == notificationId(date) })
+    }
+
+    @Test
+    fun 取消全部排期不清除已询问权限的状态() {
+        state.markPermissionAsked()
+        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 7))))
+
+        scheduler.cancelAll()
+
+        // 关提醒、清数据都会走 cancelAll；忘记「问过权限」会让系统弹窗重复出现。
+        assertTrue(state.hasAskedPermission())
+        assertTrue(state.scheduledDates().isEmpty())
+    }
+
+    @Test
+    fun 通知默认使用通用措辞且不带日期与粒序() {
+        val date = LocalDate.of(2026, 12, 7)
+
+        val generic = ReminderNotificationText.of(
+            privacy = PrivacySettings(),
+            date = date,
+            pillIndex = 13,
+            pillKind = PillKind.ACTIVE,
+        )
+
+        assertEquals(ReminderNotificationText.GENERIC_TITLE, generic.title)
+        assertEquals(ReminderNotificationText.GENERIC_BODY, generic.body)
+        assertTrue(!generic.body.contains("13"))
+    }
+
+    @Test
+    fun 用户开启详细内容后通知带日期与粒序() {
+        val text = ReminderNotificationText.of(
+            privacy = PrivacySettings(showReminderDetailsOnLockScreen = true),
+            date = LocalDate.of(2026, 12, 7),
+            pillIndex = 13,
+            pillKind = PillKind.ACTIVE,
+        )
+
+        assertTrue(text.body.contains("13"))
+        assertTrue(text.body.contains("活性片"))
+    }
+
+    @Test
+    fun 通知点击带上要打开的服药日期() {
+        val date = LocalDate.of(2026, 12, 7)
+
+        val intent = ReminderIntents.openDateIntent(context, date)
+
+        assertEquals(date, ReminderIntents.extractOpenDate(intent))
+    }
+
+    @Test
+    fun 没有日期时深链解析为null() {
+        assertNull(ReminderIntents.extractOpenDate(null))
+    }
+
+    @Test
+    fun 通知权限状态与系统一致() {
+        val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val state = scheduler.permissionState()
+
+        if (granted) {
+            assertEquals(com.pillbox.core.model.reminder.PermissionState.GRANTED, state)
+        } else {
+            assertTrue(
+                state == com.pillbox.core.model.reminder.PermissionState.DENIED ||
+                    state == com.pillbox.core.model.reminder.PermissionState.NOT_REQUESTED,
+            )
+        }
+    }
+
+    private fun plan(dates: List<LocalDate>) = ReminderPlan(
+        enabled = true,
+        time = LocalTime.of(21, 0),
+        boardId = "brd_a",
+        dates = dates,
+    )
+
+    private fun notificationId(date: LocalDate): Int = date.toEpochDay().toInt() and 0x7FFFFFFF
+}
