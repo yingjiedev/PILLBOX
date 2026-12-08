@@ -66,6 +66,7 @@ data class FocusSession(
  * 运行中的会话。
  *
  * @param id 会话标识。
+ * @param date 归属的本地日历日期；可能早于今天，用于提示跨午夜会话。
  * @param startedAt 开始时点。
  * @param elapsedSeconds 已累计的活跃秒数，含当前运行段。
  * @param state 运行或暂停。
@@ -73,6 +74,7 @@ data class FocusSession(
  */
 data class RunningSession(
     val id: String,
+    val date: LocalDate,
     val startedAt: Instant,
     val elapsedSeconds: Int,
     val state: RunningState,

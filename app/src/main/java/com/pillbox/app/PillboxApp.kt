@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
@@ -206,6 +208,7 @@ fun PillboxApp(
 @Composable
 private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var tick by remember { mutableIntStateOf(0) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
         .collectAsState(initial = focus.sessionsOn(today))
@@ -221,15 +224,29 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         }
     }
 
+    fun handle(result: WriteResult<*>) {
+        errorMessage = (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
+    }
+
     FocusScreen(
         summary = summary,
         sessions = sessions,
-        onStart = { focus.start(it) },
-        onPause = { focus.pause() },
-        onResume = { focus.resume() },
-        onFinish = { focus.finish() },
-        onCancel = { focus.cancel() },
+        today = today,
+        onStart = { handle(focus.start(it)) },
+        onPause = { handle(focus.pause()) },
+        onResume = { handle(focus.resume()) },
+        onFinish = { handle(focus.finish()) },
+        onCancel = { handle(focus.cancel()) },
+        errorMessage = errorMessage,
     )
+}
+
+/** 专注操作失败时的用户可读提示。 */
+private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason) {
+    WriteResult.Reason.WRITE_FAILED -> "存储尚未就绪，请稍后重试"
+    WriteResult.Reason.NO_RUNNING_SESSION -> "当前没有进行中的专注"
+    WriteResult.Reason.INVALID_DURATION -> "专注时长需要大于 0 分钟"
+    else -> "操作失败，请重试"
 }
 
 @Composable

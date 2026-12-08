@@ -36,6 +36,9 @@ class FocusService(
     /** 是否已从存储恢复过运行态。 */
     private var restored = false
 
+    /** 最近一次结算的会话标识；用于重复提交结束时返回同一段。 */
+    private var lastSettledId: String? = null
+
     private val sessions: List<FocusSession> get() = store.sessions.value
 
     /** 今日摘要流；首次加载完成、开始/暂停/结束与跨日时自动更新。 */
@@ -50,6 +53,25 @@ class FocusService(
     suspend fun awaitLoaded() {
         store.awaitLoaded()
         ensureRestored()
+    }
+
+    /**
+     * 把当前运行段已累计的秒数落盘并重新起算，不改变运行/暂停状态。
+     *
+     * 供应用退到后台或周期性刷新调用，缩小进程被杀时的丢失窗口。
+     * 暂停中或没有运行会话时不做任何事。
+     */
+    @Synchronized
+    fun flush() {
+        ensureRestored()
+        val running = currentSession() ?: return
+        if (running.paused) return
+        val live = liveSeconds()
+        if (live <= 0) return
+
+        val settled = running.copy(activeSeconds = running.activeSeconds + live)
+        runningSinceNanos = timer.nowNanos()
+        store.save(settled)
     }
 
     @Synchronized
@@ -81,6 +103,7 @@ class FocusService(
         )
         runningId = session.id
         runningSinceNanos = timer.nowNanos()
+        lastSettledId = null
         store.save(session)
         return WriteResult.Ok(session)
     }
@@ -127,6 +150,7 @@ class FocusService(
         )
         runningId = null
         runningSinceNanos = null
+        lastSettledId = settled.id
         store.save(settled)
         return WriteResult.Ok(settled)
     }
@@ -143,14 +167,17 @@ class FocusService(
         )
         runningId = null
         runningSinceNanos = null
+        lastSettledId = null
         store.save(cancelled)
         return WriteResult.Ok(Unit)
     }
 
     /** 回到「无记录、无运行中会话」状态。 */
+    @Synchronized
     override fun onDataCleared() {
         runningId = null
         runningSinceNanos = null
+        lastSettledId = null
         restored = true
         store.clear()
     }
@@ -160,7 +187,10 @@ class FocusService(
     private fun ensureRestored() {
         if (restored || !store.isLoaded) return
         restored = true
-        val running = sessions.firstOrNull { it.status == FocusStatus.RUNNING }
+        // 正常只有一条运行中会话；脏数据时与 DAO 一致取最新一条。
+        val running = sessions
+            .filter { it.status == FocusStatus.RUNNING }
+            .maxByOrNull { it.startedAt }
         runningId = running?.id
         // 暂停中的会话恢复后仍停在暂停态，不自动继续计时。
         runningSinceNanos = when {
@@ -194,6 +224,7 @@ class FocusService(
             running = running?.let {
                 RunningSession(
                     id = it.id,
+                    date = it.date,
                     startedAt = it.startedAt,
                     elapsedSeconds = it.activeSeconds + live,
                     state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
@@ -216,11 +247,12 @@ class FocusService(
             sessions.firstOrNull { it.id == id && it.status == FocusStatus.RUNNING }
         }
 
-    /** 重复提交结束时返回最近一次已结算会话，不二次累加。 */
-    private fun lastCompleted(): WriteResult<FocusSession> =
-        sessions
-            .filter { it.status == FocusStatus.COMPLETED }
-            .maxByOrNull { it.displayEndedAt ?: it.startedAt }
-            ?.let { WriteResult.Ok(it) }
-            ?: WriteResult.Error(Reason.NO_RUNNING_SESSION)
+    /** 重复提交结束时只返回刚结算的那一段，不二次累加。 */
+    private fun lastCompleted(): WriteResult<FocusSession> {
+        val id = lastSettledId ?: return WriteResult.Error(Reason.NO_RUNNING_SESSION)
+        val settled = sessions.firstOrNull {
+            it.id == id && it.status == FocusStatus.COMPLETED
+        } ?: return WriteResult.Error(Reason.NO_RUNNING_SESSION)
+        return WriteResult.Ok(settled)
+    }
 }

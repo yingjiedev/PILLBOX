@@ -3,7 +3,6 @@ package com.pillbox.core.data.store
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStore
 import com.pillbox.core.model.store.FocusSessionStore
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
  * 以 [FocusStore] 快照接口封装的 Room 实现。
  *
  * 业务模块保持同步读写：内存快照立即发布，落库在单线程队列里按提交顺序串行执行。
- * 开始、暂停、恢复与结束各写一次，后写覆盖先写，不会越序。
+ * 开始、暂停、恢复、结束与周期刷新各写一次，后写覆盖先写，不会越序。
  */
 class RoomFocusStore(
     private val store: FocusSessionStore,
@@ -36,18 +35,27 @@ class RoomFocusStore(
     override var isLoaded: Boolean = false
         private set
 
-    private val mutated = AtomicBoolean(false)
     private val generation = AtomicLong(0)
     private val loaded = CompletableDeferred<Unit>()
     private val writeMutex = Mutex()
+
+    /** 保护内存快照与 generation 的成对更新，避免清除与写入在内存里互相覆盖。 */
+    private val stateLock = Any()
 
     init {
         worker.launch {
             try {
                 writeMutex.withLock {
+                    val token = generation.get()
                     val all = store.allSessions().sortedBy { it.startedAt }
-                    // 加载完成前用户已写入时，以内存为准，避免覆盖刚提交的会话。
-                    if (!mutated.get()) state.value = all
+                    // 加载完成前可能已有写入或清除：只在代次未变时合并，避免丢掉历史或复活已清除记录。
+                    synchronized(stateLock) {
+                        if (generation.get() == token) {
+                            state.update { current ->
+                                (current + all).distinctBy { it.id }.sortedBy { it.startedAt }
+                            }
+                        }
+                    }
                 }
             } finally {
                 isLoaded = true
@@ -64,10 +72,14 @@ class RoomFocusStore(
     }
 
     override fun save(session: FocusSession) {
-        mutated.set(true)
         val token = generation.get()
-        state.update { all ->
-            (all.filterNot { it.id == session.id } + session).sortedBy { it.startedAt }
+        synchronized(stateLock) {
+            // 清除发生在这次写入之前时，不再把会话放回内存快照。
+            if (generation.get() == token) {
+                state.update { all ->
+                    (all.filterNot { it.id == session.id } + session).sortedBy { it.startedAt }
+                }
+            }
         }
         worker.launch {
             writeMutex.withLock {
@@ -79,8 +91,18 @@ class RoomFocusStore(
     }
 
     override fun clear() {
-        mutated.set(true)
-        generation.incrementAndGet()
-        state.value = emptyList()
+        val clearedIds = synchronized(stateLock) {
+            // 只删除清除前已存在的会话；清除后新建的会话不在列表里，不会被误删。
+            val ids = state.value.mapTo(mutableSetOf()) { it.id }
+            generation.incrementAndGet()
+            state.value = emptyList()
+            ids
+        }
+        worker.launch {
+            writeMutex.withLock {
+                // 与写入走同一队列：在途 upsert 先完成，再删除，避免清除后行复活。
+                clearedIds.forEach { store.deleteSession(it) }
+            }
+        }
     }
 }

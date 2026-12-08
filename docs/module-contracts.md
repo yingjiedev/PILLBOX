@@ -48,7 +48,7 @@
 ### 1.5 系统时间调整与计时
 
 - 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
-- 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次，恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
+- 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次；运行中由应用周期性与退到后台时刷新 `activeSeconds`，缩小进程被杀时的丢失窗口。恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
 - 暂停时把 `paused = true` 与当前 `activeSeconds` 一起落盘；恢复时置回 `false`。进程重启后仍显示暂停态，不自动继续计时。
 - 结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
 - `targetSeconds` 是用户选择的预设或自定义目标时长，只用于展示剩余时间；`null` 表示自由计时。

@@ -82,6 +82,8 @@
 `RunningSession` 描述，包含 `startedAt`、已累计的 `activeSeconds` 与运行/暂停状态。
 计时用单调时钟推进；暂停时把已用秒数结算进 `activeSeconds`，
 恢复后从该值继续累加，进程重启后从存储读回同一份累计值。
+运行中由应用每 30 秒与退到后台时刷新一次 `activeSeconds`（不改变运行态），
+把进程被杀时的丢失窗口限制在最近一个刷新周期内。
 不按墙钟差重算 elapsed，因此用户改系统时间不会产生负值或跳变。
 系统时间被回拨导致 `endedAt` 早于 `startedAt` 时，
 按 `startedAt + activeSeconds` 兜底展示（见 `FocusSession.displayEndedAt`）。

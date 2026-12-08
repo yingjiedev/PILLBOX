@@ -204,6 +204,85 @@ class FocusServiceTest {
         assertNull(service.todaySummary().running)
         assertEquals(0, service.todaySummary().totalSeconds)
     }
+    @Test
+    fun `周期落盘后结束只累计一次`() {
+        val timer = FakeMonotonicTimer()
+        val clock = clock()
+        val store = FakeFocusStore()
+        val service = FocusService(clock, store, timer)
+
+        service.start(25 * 60)
+        timer.advanceSeconds(30)
+        clock.advanceSeconds(30)
+        service.flush()
+
+        // 刷新只把当前运行段落盘并重新起算，不改变状态。
+        assertEquals(30, store.sessions.value.single().activeSeconds)
+
+        timer.advanceSeconds(10)
+        clock.advanceSeconds(10)
+        val finished = (service.finish() as WriteResult.Ok).value
+        assertEquals(40, finished.activeSeconds)
+    }
+
+    @Test
+    fun `加载完成前开始返回可重试错误`() {
+        val store = FakeFocusStore(isLoaded = false)
+        val service = FocusService(clock(), store, FakeMonotonicTimer())
+
+        val result = service.start(60)
+
+        assertTrue(result is WriteResult.Error)
+        assertEquals(Reason.WRITE_FAILED, (result as WriteResult.Error).reason)
+        assertTrue(store.sessions.value.isEmpty())
+    }
+
+    @Test
+    fun `没有运行会话时结束不返回旧的已完成会话`() {
+        val old = FocusSession(
+            id = "f_old",
+            date = baseDate,
+            startedAt = at(2026, 12, 6, 9, 0),
+            offsetMinutes = 480,
+            endedAt = at(2026, 12, 6, 9, 30),
+            activeSeconds = 30 * 60,
+            status = FocusStatus.COMPLETED,
+        )
+        val service = FocusService(clock(), FakeFocusStore(listOf(old)), FakeMonotonicTimer())
+
+        val result = service.finish()
+
+        assertTrue(result is WriteResult.Error)
+        assertEquals(Reason.NO_RUNNING_SESSION, (result as WriteResult.Error).reason)
+    }
+
+    @Test
+    fun `重复取消幂等`() {
+        val service = FocusService(clock(), FakeFocusStore(), FakeMonotonicTimer())
+        service.start(60)
+
+        assertTrue(service.cancel() is WriteResult.Ok)
+        assertTrue(service.cancel() is WriteResult.Ok)
+    }
+
+    @Test
+    fun `恢复时存在多条运行中会话取最新一条`() {
+        val older = FocusSession(
+            id = "f_older",
+            date = baseDate,
+            startedAt = at(2026, 12, 7, 9, 0),
+            offsetMinutes = 480,
+            status = FocusStatus.RUNNING,
+        )
+        val newer = older.copy(id = "f_newer", startedAt = at(2026, 12, 7, 10, 0))
+        val service = FocusService(
+            clock(at(2026, 12, 7, 11, 0)),
+            FakeFocusStore(listOf(older, newer)),
+            FakeMonotonicTimer(),
+        )
+
+        assertEquals("f_newer", service.todaySummary().running?.id)
+    }
 }
 
 /** 内存态专注存储，模拟真实实现的快照语义。 */

@@ -37,6 +37,7 @@ import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
+import java.time.LocalDate
 
 /**
  * 专注页。
@@ -48,12 +49,14 @@ import com.pillbox.core.model.focus.RunningState
 fun FocusScreen(
     summary: FocusTodaySummary,
     sessions: List<FocusSession>,
+    today: LocalDate,
     onStart: (Int) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    errorMessage: String? = null,
 ) {
     val running = summary.running
     val remaining = running?.targetSeconds?.minus(running.elapsedSeconds)
@@ -101,11 +104,19 @@ fun FocusScreen(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                errorMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (running == null) {
                     IdleControls(onStart = onStart)
                 } else {
                     RunningControls(
                         running = running,
+                        today = today,
                         remainingSeconds = remaining,
                         onPause = onPause,
                         onResume = onResume,
@@ -213,6 +224,7 @@ private fun IdleControls(onStart: (Int) -> Unit) {
 @Composable
 private fun RunningControls(
     running: RunningSession,
+    today: LocalDate,
     remainingSeconds: Int?,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -279,6 +291,14 @@ private fun RunningControls(
         OutlinedButton(onClick = onFinish, modifier = Modifier.weight(1f)) {
             Text("提前结束")
         }
+    }
+    if (running.date != today) {
+        Text(
+            text = "开始于 ${running.date.monthValue} 月 ${running.date.dayOfMonth} 日，" +
+                "跨午夜会话仍按开始日归属。",
+            style = MaterialTheme.typography.bodySmall,
+            color = PillboxColor.OnSurfaceMuted,
+        )
     }
     TextButton(onClick = onCancel) {
         Text(
