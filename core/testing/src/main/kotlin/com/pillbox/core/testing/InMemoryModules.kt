@@ -28,6 +28,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
 
 
@@ -65,6 +66,10 @@ class InMemoryPeriodModule(
     private val periodList = periods.toMutableList()
     private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
 
+    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
+    private val _version = MutableStateFlow(0)
+    override val version: StateFlow<Int> = _version.asStateFlow()
+
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()
         // 今天落在区间内（进行中，或结束日在今天之后）就是正在出血。
@@ -101,6 +106,7 @@ class InMemoryPeriodModule(
             SymptomField.SLEEP -> current.copy(sleep = (value as? SymptomLevel.Sleep)?.level)
         }
         symptomMap[date] = updated
+        _version.value += 1
         return WriteResult.Ok(Unit)
     }
 
@@ -133,6 +139,7 @@ class InMemoryPeriodModule(
             endDate = null,
         )
         periodList += period
+        _version.value += 1
         return WriteResult.Ok(period)
     }
 
@@ -166,18 +173,21 @@ class InMemoryPeriodModule(
 
     override fun deletePeriod(id: String): WriteResult<Unit> {
         periodList.removeAll { it.id == id }
+        _version.value += 1
         return WriteResult.Ok(Unit)
     }
 
     private fun replacePeriod(period: BleedingPeriod) {
         val index = periodList.indexOfFirst { it.id == period.id }
         if (index >= 0) periodList[index] = period else periodList += period
+        _version.value += 1
     }
 
     /** 回到「无记录」状态。 */
     override fun onDataCleared() {
         periodList.clear()
         symptomMap.clear()
+        _version.value += 1
     }
 }
 
@@ -224,6 +234,8 @@ class InMemoryFocusModule(
 
     private val service = FocusService(clock, InMemoryFocusStore(sessions), timer)
 
+    override val version: Flow<Int> = service.version
+
     override fun todaySummary() = service.todaySummary()
 
     override fun sessionsOn(date: LocalDate): List<FocusSession> = service.sessionsOn(date)
@@ -246,16 +258,28 @@ class InMemoryFocusModule(
  *
  * 记录 `schedule` / `cancelAll` 调用与最后一次 [ReminderPlan]。
  */
-class FakeReminderScheduler : ReminderScheduler {
+class FakeReminderScheduler(
+    /** 假实现返回的权限状态。 */
+    var permission: PermissionState = PermissionState.GRANTED,
+) : ReminderScheduler {
     /** 最后一次排期的计划。 */
     var lastPlan: ReminderPlan? = null
+        private set
+
+    /** 排期调用的次数。 */
+    var scheduleCount: Int = 0
         private set
 
     /** cancelAll 的调用次数。 */
     var cancelAllCount: Int = 0
         private set
 
+    /** 请求权限的次数。 */
+    var requestPermissionCount: Int = 0
+        private set
+
     override fun schedule(plan: ReminderPlan) {
+        scheduleCount++
         lastPlan = plan
     }
 
@@ -264,5 +288,10 @@ class FakeReminderScheduler : ReminderScheduler {
         lastPlan = null
     }
 
-    override fun requestPermission(): PermissionState = PermissionState.GRANTED
+    override fun permissionState(): PermissionState = permission
+
+    override fun requestPermission(callback: (PermissionState) -> Unit) {
+        requestPermissionCount++
+        callback(permission)
+    }
 }

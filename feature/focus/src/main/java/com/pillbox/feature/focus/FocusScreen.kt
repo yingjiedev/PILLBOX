@@ -364,11 +364,14 @@ private fun statusText(session: FocusSession): String = when (session.status) {
  *
  * 时区变化后仍显示当时的钟点，而不是换算后的时间。
  */
-private fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String =
-    java.time.OffsetDateTime.ofInstant(
+private fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
+    val time = java.time.OffsetDateTime.ofInstant(
         instant,
         java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60),
-    ).toLocalTime().toString()
+    ).toLocalTime()
+    // 只显示到分钟，与今日页的服用时点保持一致。
+    return "%02d:%02d".format(time.hour, time.minute)
+}
 
 /** 计时器读数，`mm:ss` 或 `h:mm:ss`。 */
 private fun formatClockTime(seconds: Int): String {

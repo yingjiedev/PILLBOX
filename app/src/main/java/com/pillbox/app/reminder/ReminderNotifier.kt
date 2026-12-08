@@ -1,0 +1,81 @@
+package com.pillbox.app.reminder
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.pillbox.app.R
+import com.pillbox.core.model.privacy.NotificationText
+import com.pillbox.core.model.reminder.ReminderNotification
+import java.time.LocalDate
+
+/**
+ * 服药提醒通知。
+ *
+ * 锁屏文案默认是通用措辞，是否显示日期与粒序由隐私设置决定；
+ * 通知内容里不出现药名、剂量或症状。
+ */
+object ReminderNotifier {
+
+    /** 通知渠道 ID。 */
+    const val CHANNEL_ID: String = "pillbox_reminder"
+
+    /** 创建通知渠道；重复调用不会重建已有渠道。 */
+    fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "每日提醒",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "按你设置的时间提醒"
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    /**
+     * 发出一条服药提醒。
+     *
+     * @param showDetails 是否展示日期与粒序；关闭时只显示通用措辞。
+     */
+    fun post(
+        context: Context,
+        notification: ReminderNotification,
+        text: NotificationText,
+        showDetails: Boolean,
+    ) {
+        val appContext = context.applicationContext
+        ensureChannel(appContext)
+        val contentIntent = PendingIntent.getActivity(
+            appContext,
+            notificationId(notification.localDate),
+            ReminderIntents.openDateIntent(appContext, notification.localDate),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(text.title)
+            .setContentText(text.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            // 用户未开启详细内容时，锁屏上不显示正文。
+            .setVisibility(
+                if (showDetails) NotificationCompat.VISIBILITY_PUBLIC
+                else NotificationCompat.VISIBILITY_PRIVATE,
+            )
+        NotificationManagerCompat.from(appContext)
+            .notify(notificationId(notification.localDate), builder.build())
+    }
+
+    /** 同一日期的通知使用同一个通知 ID。 */
+    private fun notificationId(date: LocalDate): Int = (date.toEpochDay().toInt() and 0x7FFFFFFF)
+}

@@ -1,0 +1,71 @@
+package com.pillbox.core.model.reminder
+
+import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.PillboxModule
+import com.pillbox.core.model.contract.WriteResult
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * 提醒协调器。
+ *
+ * 负责把「用户设置 + 当前药板计划」换算成平台层的排期，
+ * 并在设置变化、换板、记录变更、时区变化与设备重启后重排，避免重复通知。
+ *
+ * 业务规则都在这里，平台层只负责「按给定时间触发」与「取消」；
+ * 因此可以用固定时钟和假调度器完整验证（跨模块约定 §3.3）。
+ */
+class ReminderCoordinator(
+    private val clock: Clock,
+    private val scheduler: ReminderScheduler,
+    private val pillbox: PillboxModule,
+    /**
+     * 一次排期覆盖的天数。
+     *
+     * 平台对待处理闹钟有数量上限，不能一次排完整块药板；
+     * 窗口之外的日期由打开应用与后台兜底重排补上。
+     */
+    private val windowDays: Int = DEFAULT_WINDOW_DAYS,
+) : ReminderControl {
+
+    override fun settings(): ReminderSettings = pillbox.reminderSettings()
+
+    override fun update(enabled: Boolean, time: LocalTime?): WriteResult<ReminderSettings> =
+        pillbox.updateReminder(enabled, time)
+
+    override fun permissionState(): PermissionState = scheduler.permissionState()
+
+    override fun requestPermission(callback: (PermissionState) -> Unit) =
+        scheduler.requestPermission(callback)
+
+    override fun exactAlarmAllowed(): Boolean = scheduler.exactAlarmAllowed()
+
+    override fun requestExactAlarmPermission() = scheduler.requestExactAlarmPermission()
+
+    /**
+     * 重排提醒。
+     *
+     * 幂等：重复调用只会得到同一份排期，平台层据此替换旧闹钟而不新增。
+     * 未启用提醒、没有时间或没有药板时取消全部排期。
+     */
+    override fun refresh() {
+        val today = clock.today()
+        val through = today.plusDays((windowDays - 1).toLong())
+        val plan = pillbox.reminderPlan(today, through)
+        if (plan == null || !plan.enabled) {
+            scheduler.cancelAll()
+            return
+        }
+        // 计划里保留今天，即便今天的触发时刻已经过去：平台层会跳过排闹钟，
+        // 但把今天算在计划内，才不会把已经发出的当天通知当成「计划被移除」而撤掉。
+        scheduler.schedule(plan)
+    }
+
+    /** 取消全部排期；清除数据后使用。 */
+    fun cancelAll() = scheduler.cancelAll()
+
+    companion object {
+        /** 默认排期窗口：今天起 7 天。 */
+        const val DEFAULT_WINDOW_DAYS: Int = 7
+    }
+}

@@ -11,6 +11,7 @@ import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 
 /**
  * 专注模块实现。
@@ -40,6 +41,10 @@ class FocusService(
     private var lastSettledId: String? = null
 
     private val sessions: List<FocusSession> get() = store.sessions.value
+
+    /** 写入信号：快照每次变化（加载、开始、暂停、结算、清除）自增一次。 */
+    override val version: Flow<Int> =
+        store.sessions.map { Unit }.scan(0) { count, _ -> count + 1 }
 
     /** 今日摘要流；首次加载完成、开始/暂停/结束与跨日时自动更新。 */
     fun observeTodaySummary(today: LocalDate): Flow<FocusTodaySummary> =

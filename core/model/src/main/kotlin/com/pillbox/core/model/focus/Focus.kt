@@ -5,6 +5,18 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
+ * 专注预设时长。
+ *
+ * 今日页的快捷开始使用 [QUICK_START_SECONDS]；
+ * 专注页的完整预设与自定义时长由专注模块（#8）提供。
+ */
+object FocusPreset {
+
+    /** 今日页快捷开始的默认时长：25 分钟。 */
+    const val QUICK_START_SECONDS: Int = 25 * 60
+}
+
+/**
  * 专注会话状态。
  */
 enum class FocusStatus {

@@ -78,6 +78,13 @@ fun PeriodScreen(
     period: PeriodModule,
     today: LocalDate,
     initialDate: LocalDate = today,
+    /**
+     * 模块的写入版本号。
+     *
+     * 页面在别处写入（例如今日页）后重新读取区间；
+     * 页面自身的写入由内部计数触发，两者合并生效。
+     */
+    externalRevision: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var month by remember(initialDate) { mutableStateOf(YearMonth.from(initialDate)) }
@@ -89,7 +96,7 @@ fun PeriodScreen(
     var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    val monthPeriods = remember(month, revision, today) {
+    val monthPeriods = remember(month, revision, externalRevision, today) {
         period.periodsOverlapping(month.atDay(1), month.atEndOfMonth())
             // 跨月区间只保留确实落在本月的日期；进行中的区间只展开到今天。
             .filter { it.dates(asOf = today).any { date -> YearMonth.from(date) == month } }
