@@ -59,6 +59,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.MonthGrid
+import com.pillbox.core.model.period.PeriodEstimate
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
 import java.time.DayOfWeek
@@ -102,6 +103,17 @@ fun PeriodScreen(
     }
     val bleedingDates = remember(monthPeriods, today) {
         monthPeriods.flatMap { it.dates(asOf = today) }.toSet()
+    }
+    // 估算随记录与服药计划变化重算；补录、删除记录后区间随之改变。
+    val estimate by remember(period, today) { period.observeEstimate(today) }
+        .collectAsState(initial = period.estimate(today))
+    // 估算区间内的日期在月历上用另一种样式表示，与实际出血区分开。
+    val estimatedDates = remember(estimate) {
+        estimate.range?.let { range ->
+            generateSequence(range.start) { it.plusDays(1) }
+                .takeWhile { !it.isAfter(range.end) }
+                .toSet()
+        }.orEmpty()
     }
     val selectedPeriods = remember(monthPeriods, selected, today) {
         monthPeriods.filter { selected in it.dates(asOf = today) }
@@ -175,11 +187,14 @@ fun PeriodScreen(
                     today = today,
                     selected = selected,
                     bleedingDates = bleedingDates,
+                    estimatedDates = estimatedDates,
                     onSelect = { selected = it },
                 )
                 CalendarLegend()
             }
         }
+
+        PeriodEstimateCard(estimate = estimate)
 
         SelectedDateCard(
             selected = selected,
@@ -215,7 +230,8 @@ fun PeriodScreen(
         }
 
         Text(
-            text = "这里只记录实际发生的出血。服药期间仍以出血事实为准，不做周期估算或排卵推断。",
+            text = "这里只记录实际发生的出血。估算只依据你自己的记录，不推断排卵或生育窗口；" +
+                "涉及漏服、补服或调整用药，请查阅当地药品说明书或咨询药师。",
             style = MaterialTheme.typography.bodySmall,
             color = PillboxColor.OnSurfaceVariant,
         )
@@ -323,6 +339,7 @@ private fun MonthCalendar(
     today: LocalDate,
     selected: LocalDate,
     bleedingDates: Set<LocalDate>,
+    estimatedDates: Set<LocalDate>,
     onSelect: (LocalDate) -> Unit,
 ) {
     val grid = remember(month) { MonthGrid(month) }
@@ -346,6 +363,7 @@ private fun MonthCalendar(
                             isToday = date == today,
                             isSelected = date == selected,
                             isBleeding = date in bleedingDates,
+                            isEstimated = date in estimatedDates,
                             onClick = { onSelect(date) },
                             modifier = Modifier.weight(1f),
                         )
@@ -363,13 +381,21 @@ private fun CalendarCell(
     isToday: Boolean,
     isSelected: Boolean,
     isBleeding: Boolean,
+    isEstimated: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 实际出血与估算用不同的读屏文案：一个是事实，一个是推测。
     val description = buildString {
         append("${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，${weekdayName(date)}")
         if (isToday) append("，今天")
-        if (isBleeding) append("，已记录出血")
+        if (isBleeding) {
+            append("，已记录出血")
+            // 落在估算区间内但已实际记录时，优先说明事实。
+            if (isEstimated) append("，也在估算范围内")
+        } else if (isEstimated) {
+            append("，估算可能开始出血")
+        }
     }
 
     Box(
@@ -413,6 +439,18 @@ private fun CalendarCell(
             )
         }
 
+        // 估算区间用空心圈表示，与实际出血的实心圆点区分开；
+        // 位置、形状与读屏说明都不依赖颜色。
+        if (isEstimated && !isBleeding) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = (-2).dp)
+                    .size(6.dp)
+                    .border(BorderStroke(1.dp, PillboxColor.Period), CircleShape),
+            )
+        }
+
         // 今天用顶部圆点，出血用底部圆点；位置与读屏说明都不依赖颜色。
         if (isToday) {
             Box(
@@ -441,7 +479,7 @@ private fun CalendarCell(
 @Composable
 private fun CalendarLegend() {
     Text(
-        text = "顶部圆点：今天　底部圆点：已记录出血　圆环：选中",
+        text = "顶部圆点：今天　底部实心圆点：已记录出血　底部空心圈：估算范围　圆环：选中",
         style = MaterialTheme.typography.bodySmall,
         color = PillboxColor.OnSurfaceVariant,
     )

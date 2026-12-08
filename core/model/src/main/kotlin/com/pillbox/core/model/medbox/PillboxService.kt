@@ -75,6 +75,16 @@ class PillboxService(
      * 今天落在刚换下的上一块板时优先显示那一块，
      * 与今日摘要里的粒序保持一致；没有药板时返回 null。
      */
+    /**
+     * 该日期是否落在服药计划内。
+     *
+     * 药板覆盖该日期即视为服药期间，包含药板内的安慰剂日：
+     * 安慰剂日仍在服用包装内的药片，出血规律受整个包装影响。
+     * 没有药板覆盖该日期时为 false。
+     */
+    override fun isOnMedication(date: LocalDate): Boolean =
+        records.boardOn(date) != null
+
     override fun thumbnail(today: LocalDate): PillboxThumbnail? {
         val data = records
         val board = data.boardOn(today) ?: data.currentBoard() ?: return null
