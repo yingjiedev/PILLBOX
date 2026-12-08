@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
                     PillboxApp(
                         storage = pillboxApplication.storage,
                         pillbox = pillboxApplication.pillbox,
+                        period = pillboxApplication.period,
                         medicationClock = pillboxApplication.medicationClock,
                     )
                 }

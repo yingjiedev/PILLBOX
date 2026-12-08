@@ -1,0 +1,129 @@
+package com.pillbox.core.data.store
+
+import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PeriodStore
+import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.SymptomDayStore
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * 以 [PeriodStore] 快照接口封装的 Room 实现。
+ *
+ * 与 [RoomPillboxStore] 同一套写入语义：
+ * 内存快照立即发布，落库在单线程队列里按提交顺序串行执行；
+ * 换板、撤销与清除数据不会互相越序。
+ */
+class RoomPeriodStore(
+    private val periods: BleedingPeriodStore,
+    private val symptoms: SymptomDayStore,
+    /** 清除数据时由存储层执行；与写队列共用同一串行线程。 */
+    private val clearAll: suspend () -> Unit,
+    scope: CoroutineScope? = null,
+) : PeriodStore {
+
+    private val worker = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val state = MutableStateFlow(PeriodRecords())
+    override val records: StateFlow<PeriodRecords> = state.asStateFlow()
+
+    private val mutated = AtomicBoolean(false)
+    private val generation = AtomicLong(0)
+    private val loaded = CompletableDeferred<Unit>()
+    private val writeMutex = Mutex()
+
+    /** 仅供写队列串行访问。 */
+    private var persistedPeriodIds: Set<String> = emptySet()
+    private var persistedSymptomDates: Set<LocalDate> = emptySet()
+
+    init {
+        worker.launch {
+            try {
+                writeMutex.withLock {
+                    val snapshot = load()
+                    // 加载完成前用户已写入时，以内存为准，避免覆盖刚提交的修改。
+                    if (!mutated.get()) {
+                        state.value = snapshot
+                        persistedPeriodIds = snapshot.periods.mapTo(mutableSetOf()) { it.id }
+                        persistedSymptomDates = snapshot.symptoms.mapTo(mutableSetOf()) { it.date }
+                    }
+                }
+            } finally {
+                loaded.complete(Unit)
+            }
+        }
+    }
+
+    /** 等待首次加载完成；测试与需要确定快照的调用方使用。 */
+    suspend fun awaitLoaded() = loaded.await()
+
+    /** 等待已排队的写入完成；测试与需要确定落库结果的调用方使用。 */
+    suspend fun awaitPendingWrites() {
+        worker.launch { writeMutex.withLock { } }.join()
+    }
+
+    override fun save(records: PeriodRecords): Boolean {
+        mutated.set(true)
+        val token = generation.get()
+        state.value = records
+        worker.launch {
+            writeMutex.withLock {
+                // 清除数据后，排队中的旧提交直接丢弃，避免把已删记录写回。
+                if (generation.get() != token) return@withLock
+                persist(records)
+            }
+        }
+        return true
+    }
+
+    override fun clear() {
+        mutated.set(true)
+        generation.incrementAndGet()
+        state.value = PeriodRecords()
+        worker.launch {
+            writeMutex.withLock {
+                clearAll()
+                persistedPeriodIds = emptySet()
+                persistedSymptomDates = emptySet()
+            }
+        }
+    }
+
+    private suspend fun load(): PeriodRecords {
+        // 区间按全量范围读入：结束日未知的进行中区间也要拿到。
+        val periodList = periods.periodsOverlapping(MIN_DATE, MAX_DATE)
+        val symptomList = symptoms.symptomsIn(MIN_DATE, MAX_DATE)
+        return PeriodRecords(
+            periods = periodList.sortedBy { it.startDate },
+            symptoms = symptomList.sortedBy { it.date },
+        )
+    }
+
+    private suspend fun persist(records: PeriodRecords) {
+        records.periods.forEach { periods.upsertPeriod(it) }
+        val targetPeriodIds = records.periods.mapTo(mutableSetOf()) { it.id }
+        (persistedPeriodIds - targetPeriodIds).forEach { periods.deletePeriod(it) }
+        persistedPeriodIds = targetPeriodIds
+
+        // 症状以日期为自然键：整行覆盖，四项的合并由业务模块完成。
+        records.symptoms.forEach { symptoms.upsertSymptom(it) }
+        val targetDates = records.symptoms.mapTo(mutableSetOf()) { it.date }
+        (persistedSymptomDates - targetDates).forEach { symptoms.deleteSymptom(it) }
+        persistedSymptomDates = targetDates
+    }
+
+    private companion object {
+        val MIN_DATE: LocalDate = LocalDate.of(1, 1, 1)
+        val MAX_DATE: LocalDate = LocalDate.of(9999, 12, 31)
+    }
+}

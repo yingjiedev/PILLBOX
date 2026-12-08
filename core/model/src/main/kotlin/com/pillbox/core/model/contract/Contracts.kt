@@ -54,6 +54,12 @@ sealed interface WriteResult<out T> {
         /** 区间结束日早于开始日。 */
         INVALID_RANGE,
 
+        /** 快记日期晚于今天。 */
+        FUTURE_SYMPTOM,
+
+        /** 快记字段与取值类型不匹配。 */
+        INVALID_SYMPTOM_VALUE,
+
         /** 写入失败。 */
         WRITE_FAILED,
     }
@@ -101,8 +107,16 @@ interface PeriodModule {
      * 设置症状的一项。
      *
      * [value] 为 null 表示清除该项，其他字段不受影响。
+     * [date] 晚于今天时返回 [WriteResult.Reason.FUTURE_SYMPTOM]，不能提前记录快记。
      */
     fun setSymptom(date: LocalDate, field: SymptomField, value: SymptomLevel?): WriteResult<Unit>
+
+    /**
+     * 读取闭区间内已填写的快记，按日期升序。
+     *
+     * 用于回看历史；四项都为空的日期不返回。
+     */
+    fun symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
 
     /** 读取出血区间。 */
     fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod>
@@ -136,11 +150,11 @@ interface PeriodModule {
 }
 
 /** 症状的四个字段。 */
-enum class SymptomField {
-    PAIN,
-    MOOD,
-    ENERGY,
-    SLEEP,
+enum class SymptomField(val label: String) {
+    PAIN("痛经"),
+    MOOD("情绪"),
+    ENERGY("精力"),
+    SLEEP("睡眠"),
 }
 
 /**

@@ -1,0 +1,198 @@
+package com.pillbox.core.model.period
+
+import com.pillbox.core.model.RecordId
+import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.PeriodModule
+import com.pillbox.core.model.contract.SymptomField
+import com.pillbox.core.model.contract.SymptomLevel
+import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.contract.WriteResult.Reason
+import com.pillbox.core.model.contract.merge
+import com.pillbox.core.model.store.DataClearTarget
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/**
+ * 经期模块的业务实现。
+ *
+ * 与 [com.pillbox.core.model.medbox.PillboxService] 同构：
+ * 业务规则在这里，界面只依赖本模块的模型与命令，存储由 [PeriodStore] 提供。
+ *
+ * @param clock 时钟端口；「今天」与未来日期判断都从这里取。
+ * @param store 记录快照的读写端口。
+ */
+class PeriodService(
+    private val clock: Clock,
+    private val store: PeriodStore,
+) : PeriodModule, DataClearTarget {
+
+    private val records: PeriodRecords get() = store.records.value
+
+    override fun todaySummary(): PeriodTodaySummary {
+        val today = clock.today()
+        // 今天落在区间内（进行中，或结束日在今天之后）即为正在出血。
+        // 多个区间覆盖今天时取开始日最晚的一段。
+        val covering = records.periods
+            .filter { it.startDate <= today && (it.endDate?.isAfter(today) ?: true) }
+            .maxByOrNull { it.startDate }
+        if (covering != null) {
+            val dayIndex = ChronoUnit.DAYS.between(covering.startDate, today).toInt() + 1
+            return PeriodTodaySummary.Bleeding(covering.startDate, dayIndex)
+        }
+
+        // LastEnded 只统计结束日不晚于今天的区间。
+        val last = records.periods
+            .filter { it.endDate != null && !it.endDate!!.isAfter(today) }
+            .maxByOrNull { it.endDate!! }
+            ?: return PeriodTodaySummary.NoRecord
+
+        val daysSinceEnd = ChronoUnit.DAYS.between(last.endDate!!, today).toInt()
+        return PeriodTodaySummary.LastEnded(last.startDate, last.endDate!!, daysSinceEnd)
+    }
+
+    override fun symptoms(date: LocalDate): SymptomDay? =
+        records.symptoms.firstOrNull { it.date == date }
+
+    override fun symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay> =
+        records.symptoms
+            .filter { it.date in from..to }
+            .sortedBy { it.date }
+
+    /**
+     * 设置一项快记。
+     *
+     * 只影响被指定的那一项，其余三项保持原值；
+     * [value] 为 null 表示清除该项，回到「未填写」。
+     * 四项都清空时该日不再有记录，读取时等同于没有这一行。
+     */
+    override fun setSymptom(
+        date: LocalDate,
+        field: SymptomField,
+        value: SymptomLevel?,
+    ): WriteResult<Unit> {
+        // 快记只记录已经发生的事实，未来日期不能提前填写。
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(Reason.FUTURE_SYMPTOM)
+        }
+
+        val current = symptoms(date) ?: SymptomDay(date)
+        val updated = current.merge(field, value)
+            ?: return WriteResult.Error(Reason.INVALID_SYMPTOM_VALUE)
+
+        val kept = records.symptoms.filterNot { it.date == date }
+        val next = if (updated.isEmpty) kept else kept + updated
+        if (!store.save(records.copy(symptoms = next))) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
+        return WriteResult.Ok(Unit)
+    }
+
+    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
+        records.periods.overlapping(from, to, clock.today())
+
+    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
+
+        // 重复点击开始：该日期已在进行中的区间里时返回同一段，不新建。
+        val covering = records.periods
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+        if (covering != null) return WriteResult.Ok(covering)
+
+        val period = BleedingPeriod(
+            id = RecordId.newId(),
+            startDate = date,
+            endDate = null,
+        )
+        return savePeriod(period)
+    }
+
+    override fun endBleeding(date: LocalDate): WriteResult<Unit> {
+        if (date.isAfter(clock.today())) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
+
+        // 没有进行中的区间时幂等成功。
+        val ongoing = records.periods
+            .filter { it.isOngoing && it.startDate <= date }
+            .maxByOrNull { it.startDate }
+            ?: return WriteResult.Ok(Unit)
+
+        return when (val saved = savePeriod(ongoing.copy(endDate = date))) {
+            is WriteResult.Ok -> WriteResult.Ok(Unit)
+            is WriteResult.Error -> saved
+        }
+    }
+
+    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        val today = clock.today()
+        val end = period.endDate
+        if (end != null && end.isBefore(period.startDate)) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
+        if (period.startDate.isAfter(today) || (end != null && end.isAfter(today))) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
+        return savePeriod(period)
+    }
+
+    override fun deletePeriod(id: String): WriteResult<Unit> {
+        val periods = records.periods.filterNot { it.id == id }
+        if (!store.save(records.copy(periods = periods))) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
+        return WriteResult.Ok(Unit)
+    }
+
+    /** 清除本机数据后复位为「无记录」；持久化清理由存储层负责。 */
+    override fun onDataCleared() {
+        store.clear()
+    }
+
+    /** 观察整个快照；界面据此重算月历与摘要。 */
+    fun observeRecords(): Flow<PeriodRecords> = store.records
+
+    /** 观察闭区间内的出血区间。 */
+    fun observePeriods(from: LocalDate, to: LocalDate): Flow<List<BleedingPeriod>> =
+        store.records.map { it.periods.overlapping(from, to, clock.today()) }
+
+    /** 观察某一天的快记；该日无记录时为 null。 */
+    fun observeSymptom(date: LocalDate): Flow<SymptomDay?> =
+        store.records.map { it.symptoms.firstOrNull { day -> day.date == date } }
+
+    /** 观察闭区间内已填写的快记，按日期升序。 */
+    fun observeSymptomDays(from: LocalDate, to: LocalDate): Flow<List<SymptomDay>> =
+        store.records.map { snapshot ->
+            snapshot.symptoms
+                .filter { it.date in from..to }
+                .sortedBy { it.date }
+        }
+
+    private fun savePeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        val periods = records.periods.filterNot { it.id == period.id } + period
+        if (!store.save(records.copy(periods = periods))) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
+        return WriteResult.Ok(period)
+    }
+
+    /**
+     * 与闭区间有交集的出血区间。
+     *
+     * 进行中的区间按 [today] 截断，尚未开始的区间不返回：
+     * 未来月份不应该出现还没发生的出血。
+     */
+    private fun List<BleedingPeriod>.overlapping(
+        from: LocalDate,
+        to: LocalDate,
+        today: LocalDate,
+    ): List<BleedingPeriod> = filter { period ->
+        val start = period.startDate
+        val end = period.endDate ?: today
+        start <= to && end >= from && (period.endDate != null || start <= today)
+    }.sortedBy { it.startDate }
+}

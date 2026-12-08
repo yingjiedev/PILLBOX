@@ -16,6 +16,8 @@ import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.PeriodService
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -113,7 +115,16 @@ class MedboxFlowTest {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
-        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, clock) } }
+        compose.setContent {
+            PillboxTheme {
+                PillboxApp(
+                    storage = app.storage,
+                    pillbox = pillbox,
+                    period = PeriodService(clock, InMemoryPeriodStore()),
+                    medicationClock = clock,
+                )
+            }
+        }
     }
 
     private fun openTab(tab: PillboxTab) {

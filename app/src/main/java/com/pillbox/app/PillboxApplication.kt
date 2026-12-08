@@ -3,9 +3,11 @@ package com.pillbox.app
 import android.app.Application
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.PeriodService
 
 /**
  * 应用入口。
@@ -25,6 +27,18 @@ class PillboxApplication : Application() {
                 logs = storage.medicationLogs,
                 reminderSettings = storage.reminderSettings,
                 clearAll = { storage.clearBusinessData() },
+            ),
+        )
+    }
+
+    /** 经期写入与读取；出血区间与每日快记都落在同一份快照里。 */
+    val period: PeriodService by lazy {
+        PeriodService(
+            clock = medicationClock,
+            store = RoomPeriodStore(
+                periods = storage.bleedingPeriods,
+                symptoms = storage.symptomDays,
+                clearAll = { storage.clearPeriodData() },
             ),
         )
     }

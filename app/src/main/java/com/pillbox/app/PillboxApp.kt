@@ -34,9 +34,9 @@ import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.testing.InMemoryFocusModule
-import com.pillbox.core.testing.InMemoryPeriodModule
 import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.medbox.MedboxScreen
@@ -48,15 +48,17 @@ import java.time.LocalDate
  * App 骨架。
  *
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
- * 路由名与跨模块约定 §4.1 一致；药盒的 `pillbox/date/...` 由 #4 接入。
+ * 路由名与跨模块约定 §4.1 一致。
  *
- * 药盒使用真实 [PillboxService]；经期与专注仍由骨架的合成数据驱动，
- * 待各自接入真实 Store 后替换。设置页的清数据会复位这些内存模块。
+ * 药盒与经期使用真实模块（[PillboxService] 与 [PeriodService]）；
+ * 专注仍由骨架的合成数据驱动，待 #8 接入真实 Store 后替换。
+ * 设置页的清数据会复位这些模块。
  */
 @Composable
 fun PillboxApp(
     storage: PillboxStorage,
     pillbox: PillboxService,
+    period: PeriodService,
     medicationClock: Clock,
 ) {
     val navController = rememberNavController()
@@ -68,9 +70,8 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 经期与专注仍由骨架的合成数据驱动。
+    // 专注仍由骨架的合成数据驱动。
     val sampleClock = remember { SampleData.baseClock() }
-    val period = remember { InMemoryPeriodModule(clock = sampleClock) }
     val focus = remember { InMemoryFocusModule(clock = sampleClock) }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
@@ -160,7 +161,7 @@ fun PillboxApp(
                 key(dataGeneration.intValue) {
                     PeriodScreen(
                         period = period,
-                        today = sampleClock.today(),
+                        today = today,
                     )
                 }
             }
@@ -172,11 +173,11 @@ fun PillboxApp(
                 val initialDate = entry.arguments
                     ?.getString("date")
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?: sampleClock.today()
+                    ?: today
                 key(dataGeneration.intValue) {
                     PeriodScreen(
                         period = period,
-                        today = sampleClock.today(),
+                        today = today,
                         initialDate = initialDate,
                     )
                 }
