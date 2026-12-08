@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 设备重启、时区变化与系统时间变化后的重排。
@@ -24,10 +25,13 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val app = context.applicationContext as? PillboxApplication ?: return@launch
-                // 真实存储异步读盘，先等首屏快照就绪再重排，避免把空快照当成「没有药板」。
-                app.pillbox.awaitLoaded()
-                app.reminderCoordinator.refresh()
+                // 开机后首次打开数据库可能要几秒，超时就让下一次重排补上，不要拖住广播。
+                withTimeoutOrNull(RESCHEDULE_TIMEOUT_MS) {
+                    val app = context.applicationContext as? PillboxApplication ?: return@withTimeoutOrNull
+                    // 真实存储异步读盘，先等首屏快照就绪再重排，避免把空快照当成「没有药板」。
+                    app.pillbox.awaitLoaded()
+                    app.reminderCoordinator.refresh()
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -35,6 +39,9 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
     }
 
     private companion object {
+        /** 留给广播的处理时限，低于系统给广播的 10 秒限制。 */
+        const val RESCHEDULE_TIMEOUT_MS: Long = 8_000
+
         val SUPPORTED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,

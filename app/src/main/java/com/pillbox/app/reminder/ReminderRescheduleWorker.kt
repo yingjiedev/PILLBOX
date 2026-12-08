@@ -29,13 +29,13 @@ class ReminderRescheduleWorker(
     }
 
     companion object {
-        /** 周期任务名；已存在时保留原任务，避免重复排队。 */
+        /** 周期任务名；同名任务只保留一个。 */
         const val WORK_NAME: String = "pillbox_reminder_reschedule"
 
         /** 兜底重排的周期：12 小时一次。 */
         private const val INTERVAL_HOURS: Long = 12
 
-        /** 安排周期任务；重复调用不会重复排队。 */
+        /** 安排周期任务；重复调用会按当前参数更新同名任务，不会重复排队。 */
         fun enqueue(context: Context) {
             val request = PeriodicWorkRequestBuilder<ReminderRescheduleWorker>(
                 INTERVAL_HOURS,
@@ -45,7 +45,7 @@ class ReminderRescheduleWorker(
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
         }

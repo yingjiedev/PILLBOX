@@ -46,9 +46,12 @@ class ReminderStateStore(context: Context) {
         prefs.edit().putBoolean(KEY_ASKED_PERMISSION, true).apply()
     }
 
-    /** 清空全部排期与询问状态。 */
-    fun clear() {
-        prefs.edit().clear().apply()
+    /** 清空排期与已通知日期；保留「是否询问过权限」，避免重复弹窗。 */
+    fun clearScheduling() {
+        prefs.edit()
+            .remove(KEY_SCHEDULED)
+            .remove(KEY_NOTIFIED)
+            .apply()
     }
 
     private companion object {

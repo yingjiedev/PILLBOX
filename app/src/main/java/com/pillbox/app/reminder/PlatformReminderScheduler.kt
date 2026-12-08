@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
 import java.time.LocalDate
@@ -70,23 +71,33 @@ class PlatformReminderScheduler(
     }
 
     override fun cancelAll() {
-        state.scheduledDates().forEach { cancelAlarm(it) }
-        state.notifiedDates().forEach { cancelNotification(it) }
-        state.clear()
+        // 已记录日期之外再按窗口扫一遍：清数据或落盘前进程被杀时，
+        // 状态可能不完整，只靠记录会漏掉仍在系统里的闹钟。
+        val today = clock.today().toEpochDay()
+        val window = ReminderCoordinator.DEFAULT_WINDOW_DAYS.toLong()
+        val known = state.scheduledDates() + state.notifiedDates()
+        val sweep = (today - 1)..(today + window + 1)
+        (known + sweep).distinct().forEach { cancelAlarm(it) }
+        state.clearScheduling()
         notifications.cancelAll()
     }
 
     override fun permissionState(): PermissionState {
-        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            notifications.areNotificationsEnabled()
+            if (granted) return PermissionState.GRANTED
+            return if (state.hasAskedPermission()) PermissionState.DENIED else PermissionState.NOT_REQUESTED
         }
-        if (granted) return PermissionState.GRANTED
-        return if (state.hasAskedPermission()) PermissionState.DENIED else PermissionState.NOT_REQUESTED
+        // API 32 及以下没有运行时通知权限：通知被关掉时只能去系统设置打开，
+        // 因此直接按已拒绝处理，界面给出系统设置入口而不是一个点了没反应的按钮。
+        return if (notifications.areNotificationsEnabled()) {
+            PermissionState.GRANTED
+        } else {
+            PermissionState.DENIED
+        }
     }
 
     override fun requestPermission(callback: (PermissionState) -> Unit) {

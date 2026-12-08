@@ -20,7 +20,9 @@ data class ReminderSettings(
  * @param enabled 关闭时 [schedule] 用于取消。
  * @param time 用户设置的时间。
  * @param boardId 所属药板。
- * @param dates 需要提醒的服药日期，已跳过已完成日期。
+ * @param dates 需要提醒的服药日期，已跳过已完成日期。包含今天：
+ *   今天的触发时刻可能已过，平台层跳过排闹钟，但仍把它算在计划内，
+ *   这样已经发出的当天通知不会被当成「计划被移除」而撤销。
  */
 data class ReminderPlan(
     val enabled: Boolean,

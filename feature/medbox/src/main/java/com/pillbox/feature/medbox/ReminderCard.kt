@@ -55,8 +55,11 @@ fun ReminderCard(
 
     // 用户可能去系统设置授权后返回，回到前台时重新读取权限与精确闹钟状态。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val previousExact = exactAllowed
         permission = control.permissionState()
         exactAllowed = control.exactAlarmAllowed()
+        // 刚拿到精确闹钟权限时，已排的非精确闹钟还留在系统里，需要按新权限重排一次。
+        if (!previousExact && exactAllowed) control.refresh()
     }
 
     /**
@@ -179,15 +182,17 @@ fun ReminderCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = PillboxColor.OnSurfaceVariant,
                 )
-                TextButton(onClick = {
-                    control.requestPermission { state ->
-                        permission = state
+                // 还没问过才弹系统对话框；已被拒绝或系统根本不支持运行时授权时，
+                // 只能由用户去系统设置打开。
+                if (permission == PermissionState.NOT_REQUESTED) {
+                    TextButton(onClick = {
+                        control.requestPermission { state ->
+                            permission = state
+                        }
+                    }) {
+                        Text("开启通知权限")
                     }
-                }) {
-                    Text("开启通知权限")
-                }
-                // 已经被拒绝过时，系统可能不再弹窗，直接引导到通知设置页。
-                if (permission == PermissionState.DENIED) {
+                } else {
                     TextButton(onClick = { openNotificationSettings(context) }) {
                         Text("去系统设置")
                     }

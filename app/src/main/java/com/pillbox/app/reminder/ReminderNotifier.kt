@@ -30,10 +30,10 @@ object ReminderNotifier {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "服药提醒",
+            "每日提醒",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "按你设置的时间提醒当天服药"
+            description = "按你设置的时间提醒"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

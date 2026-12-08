@@ -56,18 +56,13 @@ class ReminderCoordinator(
             scheduler.cancelAll()
             return
         }
-        // 触发时刻已经过去的日期不再提醒，避免立刻弹出过期通知。
-        val now = clock.now()
-        val pending = plan.dates.filter { date -> triggerAt(date, plan.time) > now }
-        scheduler.schedule(plan.copy(dates = pending))
+        // 计划里保留今天，即便今天的触发时刻已经过去：平台层会跳过排闹钟，
+        // 但把今天算在计划内，才不会把已经发出的当天通知当成「计划被移除」而撤掉。
+        scheduler.schedule(plan)
     }
 
     /** 取消全部排期；清除数据后使用。 */
     fun cancelAll() = scheduler.cancelAll()
-
-    /** 该日期的下一次触发时刻。 */
-    private fun triggerAt(date: LocalDate, time: LocalTime) =
-        date.atTime(time).atZone(clock.zone()).toInstant()
 
     companion object {
         /** 默认排期窗口：今天起 7 天。 */

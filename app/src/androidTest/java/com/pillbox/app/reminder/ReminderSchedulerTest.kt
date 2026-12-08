@@ -84,6 +84,18 @@ class ReminderSchedulerTest {
     }
 
     @Test
+    fun 取消全部排期不清除已询问权限的状态() {
+        state.markPermissionAsked()
+        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 7))))
+
+        scheduler.cancelAll()
+
+        // 关提醒、清数据都会走 cancelAll；忘记「问过权限」会让系统弹窗重复出现。
+        assertTrue(state.hasAskedPermission())
+        assertTrue(state.scheduledDates().isEmpty())
+    }
+
+    @Test
     fun 通知默认使用通用措辞且不带日期与粒序() {
         val date = LocalDate.of(2026, 12, 7)
 

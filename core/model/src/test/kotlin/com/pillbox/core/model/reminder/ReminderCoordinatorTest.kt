@@ -64,7 +64,7 @@ class ReminderCoordinatorTest {
     }
 
     @Test
-    fun `触发时刻已经过去的今天不再排期`() {
+    fun `触发时刻已过的今天仍留在计划里`() {
         givenBoard()
         givenReminderTime(LocalTime.of(21, 0))
         clock.instant = Instant.parse("2026-12-07T14:00:00Z") // 当地 22:00
@@ -72,8 +72,10 @@ class ReminderCoordinatorTest {
         coordinator.refresh()
 
         val plan = requireNotNull(scheduler.lastPlan)
-        assertEquals(LocalDate.of(2026, 12, 8), plan.dates.first())
-        assertTrue(LocalDate.of(2026, 12, 7) !in plan.dates)
+        // 平台层会跳过触发时刻已过的闹钟，但今天必须留在计划内：
+        // 否则排期差集会把它当成「计划被移除」并撤掉当天已经发出的通知。
+        assertEquals(LocalDate.of(2026, 12, 7), plan.dates.first())
+        assertEquals(7, plan.dates.size)
     }
 
     @Test
