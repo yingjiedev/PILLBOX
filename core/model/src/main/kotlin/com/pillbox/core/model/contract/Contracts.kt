@@ -4,6 +4,7 @@ import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.PillTodaySummary
+import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
@@ -64,9 +65,24 @@ sealed interface WriteResult<out T> {
  *
  * 提供方：药盒。调用方：今日页、药盒页。
  */
-interface PillboxModule {
+interface PillboxModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): PillTodaySummary
+
+    /**
+     * 指定日期的摘要，只读。
+     *
+     * 界面用同一份日期取初值，避免与流错开一天（约定 §1.3 跨午夜）。
+     */
+    fun summaryOn(date: LocalDate): PillTodaySummary
+
+    /**
+     * 当前药板在 [today] 这一天的缩略图，只读。
+     *
+     * 今日页用它显示药板概览并提供进入药盒的入口；
+     * 未建立药板时返回 null。
+     */
+    fun thumbnail(today: LocalDate): PillboxThumbnail?
 
     /**
      * 标记已服用。
@@ -90,7 +106,7 @@ interface PillboxModule {
  *
  * 提供方：经期。调用方：今日页、经期页。
  */
-interface PeriodModule {
+interface PeriodModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): PeriodTodaySummary
 
@@ -160,7 +176,7 @@ sealed interface SymptomLevel {
  *
  * 提供方：专注。调用方：今日页、专注页。
  */
-interface FocusModule {
+interface FocusModule : ChangeSignal {
     /** 今日摘要，只读。 */
     fun todaySummary(): FocusTodaySummary
 

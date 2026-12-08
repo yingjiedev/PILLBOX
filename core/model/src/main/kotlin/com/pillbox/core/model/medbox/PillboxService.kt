@@ -14,6 +14,7 @@ import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 
 data class PillSlot(
     val index: Int,
@@ -45,6 +46,17 @@ class PillboxService(
 ) : PillboxModule, DataClearTarget {
     private val records get() = store.records.value
 
+    /**
+     * 写入信号：每次读到新的存储快照后计数加一。
+     *
+     * 直接跟随存储快照：换板、撤销与清除数据都会改变快照，
+     * 首次异步加载完成时也会发出，界面据此重新读取摘要。
+     *
+     * 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调
+     * （约定 §4.3 的写入信号语义）。
+     */
+    override val version: Flow<Int> = store.records.scan(0) { acc, _ -> acc + 1 }
+
     fun boardView(date: LocalDate?, today: LocalDate = clock.today()): PillboxView =
         boardView(records, date, today)
 
@@ -54,7 +66,42 @@ class PillboxService(
     override fun todaySummary(): PillTodaySummary = todaySummary(records, clock.today())
 
     /** 指定日期的摘要；界面用同一份日期取初值，避免与流错开一天。 */
-    fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
+    override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
+
+    /**
+     * 当前药板在 [today] 这一天的缩略图。
+     *
+     * 今天落在刚换下的上一块板时优先显示那一块，
+     * 与今日摘要里的粒序保持一致；没有药板时返回 null。
+     */
+    override fun thumbnail(today: LocalDate): PillboxThumbnail? {
+        val data = records
+        val board = data.boardOn(today) ?: data.currentBoard() ?: return null
+        val logs = data.logs.filter { it.boardId == board.id }.associateBy { it.date }
+        val slots = (1..board.pillCount).map { index ->
+            val planDate = checkNotNull(board.dateOf(index))
+            PillboxThumbnailSlot(
+                index = index,
+                date = planDate,
+                kind = board.kindOf(index),
+                state = when {
+                    planDate in logs -> PillboxThumbnailState.TAKEN
+                    planDate.isAfter(today) -> PillboxThumbnailState.PLANNED
+                    else -> PillboxThumbnailState.NOT_RECORDED
+                },
+                writable = data.isWritable(board, planDate, today),
+            )
+        }
+        return PillboxThumbnail(
+            boardId = board.id,
+            startDate = board.startDate,
+            endDate = board.endDate,
+            pillCount = board.pillCount,
+            activeCount = board.activeCount,
+            todayIndex = board.indexOf(today),
+            slots = slots,
+        )
+    }
 
     fun observeSummary(today: LocalDate): Flow<PillTodaySummary> =
         store.records.map { todaySummary(it, today) }

@@ -33,6 +33,7 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
@@ -40,7 +41,7 @@ import com.pillbox.core.model.medbox.PillboxView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-internal const val MEDICATION_GUIDANCE = "涉及漏服、补服或调整用药，请查阅当地药品说明书或咨询药师。"
+internal const val MEDICATION_GUIDANCE = MedicationGuidance.TEXT
 
 @Composable
 fun MedboxScreen(

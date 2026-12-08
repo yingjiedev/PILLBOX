@@ -78,6 +78,45 @@ object SampleData {
         endDate = null,
     )
 
+    /**
+     * 相对 [today] 的进行中出血区间。
+     *
+     * 今日页的三张卡必须显示同一个「今天」，
+     * 因此合成数据按应用时钟的今天生成，而不是写死基准日。
+     */
+    fun ongoingBleedingSince(today: LocalDate): BleedingPeriod = BleedingPeriod(
+        id = "bl_02",
+        startDate = today.minusDays(1),
+        endDate = null,
+    )
+
+    /**
+     * 相对 [today] 的已完成专注会话：25 分钟。
+     *
+     * 归属日为今天，与今日页的「今日累计」口径一致。
+     */
+    fun completedFocusSessionOn(today: LocalDate, clock: Clock): FocusSession {
+        val startedAt = clock.now().minusSeconds(25 * 60L)
+        return FocusSession(
+            id = "f_01",
+            date = today,
+            startedAt = startedAt,
+            offsetMinutes = java.time.OffsetDateTime.ofInstant(startedAt, clock.zone())
+                .offset.totalSeconds / 60,
+            endedAt = clock.now(),
+            activeSeconds = 25 * 60,
+            status = FocusStatus.COMPLETED,
+        )
+    }
+
+    /**
+     * 相对 [today] 的症状快记：主动选择「无痛经」，其余三项未填写。
+     */
+    fun symptomOn(today: LocalDate): SymptomDay = SymptomDay(
+        date = today,
+        pain = PainLevel.NONE,
+    )
+
     /** 基准日的症状快记：主动选择「无痛经」，其余三项未填写。 */
     fun baseSymptom(): SymptomDay = SymptomDay(
         date = BASE_DATE,
