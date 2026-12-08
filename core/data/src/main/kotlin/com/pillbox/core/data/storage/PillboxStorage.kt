@@ -57,6 +57,16 @@ class PillboxStorage private constructor(
         RoomBusinessDataCleaner(database).clearAll()
     }
 
+    /**
+     * 仅清空经期相关记录（出血区间与每日快记）。
+     *
+     * 与 [clearBusinessData] 分开：经期模块的写队列独立于其他模块，
+     * 清除自己的数据时不应波及其他模块的记录。
+     */
+    suspend fun clearPeriodData() {
+        database.maintenanceDao().clearPeriodData()
+    }
+
     companion object {
 
         /**

@@ -8,6 +8,7 @@ import com.pillbox.core.model.store.ReminderSettingsStore
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,16 +33,20 @@ class RoomPillboxStore(
     /** 清除数据时由存储层执行；与写队列共用同一串行线程。 */
     private val clearAll: suspend () -> Unit,
     scope: CoroutineScope? = null,
+    /** 落库失败时上报（记录日志或提示界面），这里不做重试。 */
+    private val onWriteError: (Throwable) -> Unit = {},
 ) : PillboxStore {
 
     private val worker = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val state = MutableStateFlow(PillboxRecords())
     override val records: StateFlow<PillboxRecords> = state.asStateFlow()
 
-    private val mutated = AtomicBoolean(false)
     private val generation = AtomicLong(0)
     private val loaded = CompletableDeferred<Unit>()
     private val writeMutex = Mutex()
+
+    /** 上一次落库失败，下一次写入时返回 false 让调用方提示重试。 */
+    private val writeFailed = AtomicBoolean(false)
 
     /** 仅供写队列串行访问。 */
     private var persistedLogIds: Set<String> = emptySet()
@@ -51,11 +56,10 @@ class RoomPillboxStore(
             try {
                 writeMutex.withLock {
                     val snapshot = load()
-                    // 加载完成前用户已写入时，以内存为准，避免覆盖刚提交的修改。
-                    if (!mutated.get()) {
-                        state.value = snapshot
-                        persistedLogIds = snapshot.logs.mapTo(mutableSetOf()) { it.id }
-                    }
+                    // 删除差集依赖这份基线，缺了就会把已清除的记录留在库里。
+                    persistedLogIds = snapshot.logs.mapTo(mutableSetOf()) { it.id }
+                    // 清除先于加载：以空快照为准，已载数据不能回填。
+                    if (generation.get() == 0L) state.value = snapshot
                 }
             } finally {
                 loaded.complete(Unit)
@@ -72,27 +76,45 @@ class RoomPillboxStore(
     }
 
     override fun save(records: PillboxRecords): Boolean {
-        mutated.set(true)
+        // 首次加载完成前快照还是空的：这时接受写入会覆盖库里的药板与提醒设置，
+        // 且差集删除会对着空基线算，删掉的记录落不了库。交给调用方提示稍后重试。
+        if (!loaded.isCompleted) return false
+        // 上一次落库失败：本次拒绝，让调用方拿到 WRITE_FAILED，下次写入再试。
+        if (writeFailed.getAndSet(false)) return false
         val token = generation.get()
         state.value = records
         worker.launch {
             writeMutex.withLock {
                 // 清除数据后，排队中的旧提交直接丢弃，避免把已删记录写回。
                 if (generation.get() != token) return@withLock
-                persist(records)
+                try {
+                    persist(records)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    // 落库失败不能让进程崩掉；记下失败，下一次写入返回 false。
+                    writeFailed.set(true)
+                    onWriteError(error)
+                }
             }
         }
         return true
     }
 
     override fun clear() {
-        mutated.set(true)
         generation.incrementAndGet()
         state.value = PillboxRecords()
         worker.launch {
             writeMutex.withLock {
-                clearAll()
-                persistedLogIds = emptySet()
+                try {
+                    clearAll()
+                    persistedLogIds = emptySet()
+                    writeFailed.set(false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    onWriteError(error)
+                }
             }
         }
     }

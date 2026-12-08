@@ -37,8 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,10 +56,11 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
-import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.MonthGrid
+import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PeriodService
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -75,29 +77,26 @@ import java.util.Locale
  */
 @Composable
 fun PeriodScreen(
-    period: PeriodModule,
+    period: PeriodService,
     today: LocalDate,
     initialDate: LocalDate = today,
-    /**
-     * 模块的写入版本号。
-     *
-     * 页面在别处写入（例如今日页）后重新读取区间；
-     * 页面自身的写入由内部计数触发，两者合并生效。
-     */
-    externalRevision: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var month by remember(initialDate) { mutableStateOf(YearMonth.from(initialDate)) }
     var selected by remember(initialDate) { mutableStateOf(initialDate) }
-    // 内存态模块没有可观察的数据源；写成功后自增以触发重算。
-    // #3 接入 Store 后应改为 StateFlow / Flow 驱动。
-    var revision by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<BleedingPeriod?>(null) }
     var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    val monthPeriods = remember(month, revision, externalRevision, today) {
-        period.periodsOverlapping(month.atDay(1), month.atEndOfMonth())
+    // 换了日期或月份，上一条写入错误就不再适用于当前选中日。
+    LaunchedEffect(selected, month) { message = null }
+
+    // 记录变化后从同一份持久化记录重算界面，不再依赖本地修订号。
+    val records by remember(period) { period.observeRecords() }
+        .collectAsState(initial = PeriodRecords())
+
+    val monthPeriods = remember(records, month, today) {
+        records.periods
             // 跨月区间只保留确实落在本月的日期；进行中的区间只展开到今天。
             .filter { it.dates(asOf = today).any { date -> YearMonth.from(date) == month } }
     }
@@ -107,16 +106,28 @@ fun PeriodScreen(
     val selectedPeriods = remember(monthPeriods, selected, today) {
         monthPeriods.filter { selected in it.dates(asOf = today) }
     }
+    // 面板只显示选中日期的记录；切换日期时重新读取，不沿用上一天的编辑态。
+    val selectedSymptom = remember(records, selected) {
+        records.symptoms.firstOrNull { it.date == selected }
+    }
+    // 历史快记：可回看，也可点进去补记或修改。
+    val recordedDays = remember(records, month) {
+        records.symptoms
+            .filter { YearMonth.from(it.date) == month }
+            .sortedBy { it.date }
+    }
 
     fun refresh(result: WriteResult<*>) {
         when (result) {
             is WriteResult.Ok -> {
-                revision++
+                // 记录已写入快照，Flow 会驱动界面重算。
                 message = null
             }
 
             is WriteResult.Error -> message = when (result.reason) {
                 WriteResult.Reason.INVALID_RANGE -> "日期不合法：结束日不能早于开始日，也不能晚于今天。"
+                WriteResult.Reason.FUTURE_SYMPTOM -> "未来日期不能提前填写快记。"
+                WriteResult.Reason.INVALID_SYMPTOM_VALUE -> "这一项的取值不匹配，请重新选择。"
                 else -> "保存失败，请重试。"
             }
         }
@@ -178,6 +189,21 @@ fun PeriodScreen(
             onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
             onEdit = { editing = it },
             onDelete = { pendingDelete = it },
+        )
+
+        // 快记面板只读写选中日期：切换日期时重新读取，不沿用上一天的编辑态。
+        SymptomPanel(
+            date = selected,
+            symptom = selectedSymptom,
+            onSelect = { field, value ->
+                refresh(period.setSymptom(selected, field, value))
+            },
+        )
+
+        SymptomHistory(
+            days = recordedDays,
+            selected = selected,
+            onSelect = { date -> selected = date },
         )
 
         message?.let {
@@ -664,12 +690,11 @@ private fun weekdayName(date: LocalDate): String =
     date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
 
 /** 月内日期，例如「12 月 7 日」。 */
-private fun formatDay(date: LocalDate): String = "${date.monthValue} 月 ${date.dayOfMonth} 日"
+internal fun formatDay(date: LocalDate): String = "${date.monthValue} 月 ${date.dayOfMonth} 日"
 
 /** 带年份的日期，用于编辑，例如「2026 年 12 月 7 日」。 */
 private fun formatFullDay(date: LocalDate): String =
     "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
-
 /**
  * 日历选择器使用 UTC 零点表示日期，转换时也按 UTC 取日期，不引入设备时区。
  */

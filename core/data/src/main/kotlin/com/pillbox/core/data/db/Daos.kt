@@ -206,4 +206,15 @@ interface MaintenanceDao {
         deleteBoards()
         deleteSettings()
     }
+
+    /**
+     * 只清空经期相关记录。
+     *
+     * 经期模块的写队列与其他模块独立，清除自己的数据时不影响服药与专注记录。
+     */
+    @Transaction
+    suspend fun clearPeriodData() {
+        deleteSymptomDays()
+        deleteBleedingPeriods()
+    }
 }

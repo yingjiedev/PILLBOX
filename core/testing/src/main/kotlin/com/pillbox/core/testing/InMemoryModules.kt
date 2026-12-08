@@ -17,6 +17,9 @@ import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
@@ -56,139 +59,26 @@ class InMemoryPillboxModule private constructor(
 }
 /**
  * 内存态的经期模块。
+ *
+ * 业务规则由 [PeriodService] 承担，这里只提供内存态快照，
+ * 避免测试替身与真实实现出现两份不同的规则。
  */
-class InMemoryPeriodModule(
-    private val clock: Clock,
-    periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
-    symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
-) : PeriodModule, DataClearTarget {
+class InMemoryPeriodModule private constructor(
+    private val service: PeriodService,
+) : PeriodModule by service, DataClearTarget by service {
 
-    private val periodList = periods.toMutableList()
-    private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
-
-    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
-    private val _version = MutableStateFlow(0)
-    override val version: StateFlow<Int> = _version.asStateFlow()
-
-    override fun todaySummary(): PeriodTodaySummary {
-        val today = clock.today()
-        // 今天落在区间内（进行中，或结束日在今天之后）就是正在出血。
-        // 多个区间覆盖今天时取开始日最晚的一段。
-        val covering = periodList
-            .filter { it.startDate <= today && (it.endDate?.isAfter(today) ?: true) }
-            .maxByOrNull { it.startDate }
-        if (covering != null) {
-            val dayIndex = java.time.temporal.ChronoUnit.DAYS.between(covering.startDate, today).toInt() + 1
-            return PeriodTodaySummary.Bleeding(covering.startDate, dayIndex)
-        }
-
-        val last = periodList
-            .filter { it.endDate != null && !it.endDate!!.isAfter(today) }
-            .maxByOrNull { it.endDate!! }
-            ?: return PeriodTodaySummary.NoRecord
-
-        val daysSinceEnd = java.time.temporal.ChronoUnit.DAYS.between(last.endDate, today).toInt()
-        return PeriodTodaySummary.LastEnded(last.startDate, last.endDate!!, daysSinceEnd)
-    }
-
-    override fun symptoms(date: LocalDate): SymptomDay? = symptomMap[date]
-
-    override fun setSymptom(
-        date: LocalDate,
-        field: SymptomField,
-        value: SymptomLevel?,
-    ): WriteResult<Unit> {
-        val current = symptomMap[date] ?: SymptomDay(date)
-        val updated = when (field) {
-            SymptomField.PAIN -> current.copy(pain = (value as? SymptomLevel.Pain)?.level)
-            SymptomField.MOOD -> current.copy(mood = (value as? SymptomLevel.Mood)?.level)
-            SymptomField.ENERGY -> current.copy(energy = (value as? SymptomLevel.Energy)?.level)
-            SymptomField.SLEEP -> current.copy(sleep = (value as? SymptomLevel.Sleep)?.level)
-        }
-        symptomMap[date] = updated
-        _version.value += 1
-        return WriteResult.Ok(Unit)
-    }
-
-    override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> {
-        // 进行中的区间只展开到今天：未来月份不应该出现尚未发生的出血。
-        val today = clock.today()
-        return periodList
-            .filter { period ->
-                val start = period.startDate
-                val end = period.endDate ?: today
-                start <= to && end >= from
-            }
-            .sortedBy { it.startDate }
-    }
-
-    override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
-        if (date.isAfter(clock.today())) {
-            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
-        }
-
-        // 重复点击开始：该日期已在进行中的区间里时返回同一段。
-        val covering = periodList
-            .filter { it.isOngoing && it.startDate <= date }
-            .maxByOrNull { it.startDate }
-        if (covering != null) return WriteResult.Ok(covering)
-
-        val period = BleedingPeriod(
-            id = com.pillbox.core.model.RecordId.newId(),
-            startDate = date,
-            endDate = null,
-        )
-        periodList += period
-        _version.value += 1
-        return WriteResult.Ok(period)
-    }
-
-    override fun endBleeding(date: LocalDate): WriteResult<Unit> {
-        if (date.isAfter(clock.today())) {
-            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
-        }
-
-        val ongoing = periodList
-            .filter { it.isOngoing && it.startDate <= date }
-            .maxByOrNull { it.startDate }
-            ?: return WriteResult.Ok(Unit)
-
-        replacePeriod(ongoing.copy(endDate = date))
-        return WriteResult.Ok(Unit)
-    }
-
-    override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
-        val today = clock.today()
-        val end = period.endDate
-        if (end != null && end.isBefore(period.startDate)) {
-            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
-        }
-        if (period.startDate.isAfter(today) || (end != null && end.isAfter(today))) {
-            return WriteResult.Error(WriteResult.Reason.INVALID_RANGE)
-        }
-
-        replacePeriod(period)
-        return WriteResult.Ok(period)
-    }
-
-    override fun deletePeriod(id: String): WriteResult<Unit> {
-        periodList.removeAll { it.id == id }
-        _version.value += 1
-        return WriteResult.Ok(Unit)
-    }
-
-    private fun replacePeriod(period: BleedingPeriod) {
-        val index = periodList.indexOfFirst { it.id == period.id }
-        if (index >= 0) periodList[index] = period else periodList += period
-        _version.value += 1
-    }
-
-    /** 回到「无记录」状态。 */
-    override fun onDataCleared() {
-        periodList.clear()
-        symptomMap.clear()
-        _version.value += 1
-    }
+    constructor(
+        clock: Clock,
+        periods: List<BleedingPeriod> = listOf(SampleData.ongoingBleeding()),
+        symptoms: List<SymptomDay> = listOf(SampleData.baseSymptom()),
+    ) : this(
+        PeriodService(
+            clock = clock,
+            store = InMemoryPeriodStore(
+                PeriodRecords(periods = periods, symptoms = symptoms),
+            ),
+        ),
+    )
 }
 
 /**

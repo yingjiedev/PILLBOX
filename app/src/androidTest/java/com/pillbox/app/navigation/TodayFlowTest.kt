@@ -19,8 +19,12 @@ import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.testing.InMemoryFocusStore
+import com.pillbox.core.testing.SampleData
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -141,9 +145,16 @@ class TodayFlowTest {
     private fun launchAt(instant: String, startingIndex: Int? = null) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
-        val focus = FocusService(clock, InMemoryFocusStore())
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
-        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, focus, clock) } }
+        // 经期用内存模块，喂入「昨天开始出血」，与今日页的期望摘要一致。
+        val period = PeriodService(
+            clock = clock,
+            store = InMemoryPeriodStore(
+                PeriodRecords(periods = listOf(SampleData.ongoingBleedingSince(clock.today()))),
+            ),
+        )
+        val focus = FocusService(clock, InMemoryFocusStore())
+        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
     }
 
     private fun tap(text: String) {

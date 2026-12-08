@@ -1,16 +1,19 @@
 package com.pillbox.app
 
 import android.app.Application
+import android.util.Log
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderRescheduleWorker
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomFocusStore
+import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.clock.SystemMonotonicTimer
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderCoordinator
 
 /**
@@ -36,9 +39,23 @@ class PillboxApplication : Application() {
                 logs = storage.medicationLogs,
                 reminderSettings = storage.reminderSettings,
                 clearAll = { storage.clearBusinessData() },
+                onWriteError = { Log.e(TAG, "药盒记录写入本地库失败", it) },
             ),
             // 换板、打卡、撤销或改提醒时间后重排，避免重复通知。
             onRemindersChanged = { reminderCoordinator.refresh() },
+        )
+    }
+
+    /** 经期写入与读取；出血区间与每日快记都落在同一份快照里。 */
+    val period: PeriodService by lazy {
+        PeriodService(
+            clock = medicationClock,
+            store = RoomPeriodStore(
+                periods = storage.bleedingPeriods,
+                symptoms = storage.symptomDays,
+                clearAll = { storage.clearPeriodData() },
+                onWriteError = { Log.e(TAG, "经期记录写入本地库失败", it) },
+            ),
         )
     }
 
@@ -49,6 +66,7 @@ class PillboxApplication : Application() {
             reminderScheduler = reminderScheduler,
         )
     }
+
 
     /** 专注计时与会话；运行态从本地快照恢复，计时用单调时钟推进。 */
     val focus: FocusService by lazy {
@@ -72,5 +90,9 @@ class PillboxApplication : Application() {
         super.onCreate()
         ReminderNotifier.ensureChannel(this)
         ReminderRescheduleWorker.enqueue(this)
+    }
+
+    private companion object {
+        const val TAG = "PillboxStorage"
     }
 }

@@ -17,6 +17,8 @@ import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
 import java.time.Instant
 import java.time.LocalDate
@@ -116,7 +118,17 @@ class MedboxFlowTest {
         val pillbox = PillboxService(clock, store)
         val focus = FocusService(clock, InMemoryFocusStore())
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
-        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, focus, clock) } }
+        compose.setContent {
+            PillboxTheme {
+                PillboxApp(
+                    storage = app.storage,
+                    pillbox = pillbox,
+                    period = PeriodService(clock, InMemoryPeriodStore()),
+                    focus = focus,
+                    medicationClock = clock,
+                )
+            }
+        }
     }
 
     private fun openTab(tab: PillboxTab) {

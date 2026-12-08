@@ -15,8 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.pillbox.app.reminder.ReminderIntents
 import com.pillbox.core.designsystem.theme.PillboxTheme
-import java.time.LocalDate
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     PillboxApp(
                         storage = pillboxApplication.storage,
                         pillbox = pillboxApplication.pillbox,
+                        period = pillboxApplication.period,
                         focus = pillboxApplication.focus,
                         medicationClock = pillboxApplication.medicationClock,
                         reminder = pillboxApplication.reminderCoordinator,

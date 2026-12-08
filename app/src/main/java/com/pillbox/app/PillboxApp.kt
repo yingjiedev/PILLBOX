@@ -44,10 +44,10 @@ import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
+import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.today.TodayOverview
-import com.pillbox.core.testing.InMemoryPeriodModule
 import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.medbox.MedboxScreen
@@ -61,15 +61,15 @@ import kotlinx.coroutines.flow.combine
  * App 骨架。
  *
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
- * 路由名与跨模块约定 §4.1 一致；药盒的 `pillbox/date/...` 由 #4 接入。
+ * 路由名与跨模块约定 §4.1 一致。
  *
- * 药盒与专注使用真实模块；经期仍由骨架的合成数据驱动，
- * 待接入真实 Store 后替换。设置页的清数据会复位这些模块。
+ * 药盒、经期与专注均使用真实模块；设置页的清数据会复位这些模块。
  */
 @Composable
 fun PillboxApp(
     storage: PillboxStorage,
     pillbox: PillboxService,
+    period: PeriodService,
     focus: FocusService,
     medicationClock: Clock,
     reminder: ReminderControl? = null,
@@ -85,15 +85,6 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 经期仍由骨架的合成数据驱动，待接入真实 Store 后替换。
-    val sampleClock = medicationClock
-    val period = remember {
-        InMemoryPeriodModule(
-            clock = sampleClock,
-            periods = listOf(SampleData.ongoingBleedingSince(sampleClock.today())),
-            symptoms = listOf(SampleData.symptomOn(sampleClock.today())),
-        )
-    }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
@@ -196,12 +187,9 @@ fun PillboxApp(
             }
             composable(PillboxRoute.PERIOD) {
                 key(dataGeneration.intValue) {
-                    // 写入后让页面重新读取区间，避免显示旧数据。
-                    val revision by remember(period) { period.version }.collectAsState(0)
                     PeriodScreen(
                         period = period,
-                        today = sampleClock.today(),
-                        externalRevision = revision,
+                        today = today,
                     )
                 }
             }
@@ -213,14 +201,12 @@ fun PillboxApp(
                 val initialDate = entry.arguments
                     ?.getString("date")
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?: sampleClock.today()
+                    ?: today
                 key(dataGeneration.intValue) {
-                    val revision by remember(period) { period.version }.collectAsState(0)
                     PeriodScreen(
                         period = period,
-                        today = sampleClock.today(),
+                        today = today,
                         initialDate = initialDate,
-                        externalRevision = revision,
                     )
                 }
             }

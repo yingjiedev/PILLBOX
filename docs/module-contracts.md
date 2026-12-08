@@ -370,12 +370,31 @@ SymptomPanelInput
 PeriodModule.symptoms(date: LocalDate): SymptomDay?
 PeriodModule.setSymptom(date: LocalDate, field: SymptomField, value: Level | null)
   # value = null 表示清除该项；其他字段不受影响
+PeriodModule.symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
+  # 回看历史：闭区间内已填写的快记，按日期升序
 ```
 
 - 月历只负责选中与路由，不拥有症状状态；症状面板只读写被传入的那一天。
 - 切换日期必须重新读取，不能沿用上一天的本地编辑态。
 - 四个字段各自可空，且区分「未填写」与用户主动选的「无」（见 2.3）。
+- 同一项可重复写入：后写覆盖先写，同一天始终只有一行（自然键为 `date`）。
+- 四项都清除后该日不再有记录，读取时等同于没有这一行。
+- 清除一项只影响该项，其余三项保持原值。
+- 快记只记录已经发生的事实：`date` 晚于今天时返回 `FUTURE_SYMPTOM`，不写入。
 - 今日页的经期卡与月历选中互不影响：经期卡只读 `todaySummary`。
+
+### 4.5 快记字段与取值
+
+| 字段 | 取值 |
+| --- | --- |
+| `PAIN` 痛经 | 无痛经、轻度痛经、中度痛经、重度痛经 |
+| `MOOD` 情绪 | 平稳、低落、烦躁 |
+| `ENERGY` 精力 | 精力充沛、一般、偏低 |
+| `SLEEP` 睡眠 | 睡眠好、一般、睡眠差 |
+
+- 「无痛经」是用户主动选择的状态，与未填写是两件事，界面必须分别表达。
+- 字段与取值类型不匹配时返回 `INVALID_SYMPTOM_VALUE`，不写入。
+- 字段、取值与标签的映射集中在 `core:model` 的 `SymptomFields.kt`，界面与业务模块共用一份。
 
 ### 4.6 与其他模块的确认项
 
