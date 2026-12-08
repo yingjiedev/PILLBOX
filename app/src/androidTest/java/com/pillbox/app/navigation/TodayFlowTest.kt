@@ -15,6 +15,7 @@ import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
@@ -22,6 +23,7 @@ import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.testing.SampleData
 import java.time.Instant
 import java.time.LocalDate
@@ -151,7 +153,8 @@ class TodayFlowTest {
                 PeriodRecords(periods = listOf(SampleData.ongoingBleedingSince(clock.today()))),
             ),
         )
-        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, clock) } }
+        val focus = FocusService(clock, InMemoryFocusStore())
+        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
     }
 
     private fun tap(text: String) {

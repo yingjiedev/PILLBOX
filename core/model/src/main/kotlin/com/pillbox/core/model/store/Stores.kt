@@ -81,6 +81,9 @@ interface FocusSessionStore {
 
     suspend fun sessionsOn(date: LocalDate): List<FocusSession>
 
+    /** 全部会话，按开始时间升序；启动时用于恢复运行态与跨日展示。 */
+    suspend fun allSessions(): List<FocusSession>
+
     /**
      * 运行中或暂停中的会话；没有时为 null。
      *

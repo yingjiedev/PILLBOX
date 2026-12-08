@@ -44,6 +44,8 @@ enum class FocusStatus {
  * @param status 会话状态。
  * @param paused 是否处于暂停中。暂停不改变 [status]，恢复时从 [activeSeconds] 继续；
  *   该标记落库，进程重启后仍显示暂停态而不是自动继续计时。
+ * @param targetSeconds 预设或自定义的目标时长；`null` 表示未设目标、只累计正计时。
+ *   只用于展示剩余时间，不参与结算，历史会话缺省为 `null`。
  */
 data class FocusSession(
     val id: String,
@@ -54,6 +56,7 @@ data class FocusSession(
     val activeSeconds: Int = 0,
     val status: FocusStatus = FocusStatus.RUNNING,
     val paused: Boolean = false,
+    val targetSeconds: Int? = null,
 ) {
     /**
      * 展示用的结束点。
@@ -75,15 +78,19 @@ data class FocusSession(
  * 运行中的会话。
  *
  * @param id 会话标识。
+ * @param date 归属的本地日历日期；可能早于今天，用于提示跨午夜会话。
  * @param startedAt 开始时点。
- * @param elapsedSeconds 已累计的活跃秒数。
+ * @param elapsedSeconds 已累计的活跃秒数，含当前运行段。
  * @param state 运行或暂停。
+ * @param targetSeconds 目标时长；`null` 表示只累计正计时。
  */
 data class RunningSession(
     val id: String,
+    val date: LocalDate,
     val startedAt: Instant,
     val elapsedSeconds: Int,
     val state: RunningState,
+    val targetSeconds: Int? = null,
 )
 
 /** 运行态。 */

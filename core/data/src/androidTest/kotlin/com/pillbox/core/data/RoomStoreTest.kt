@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
+import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.data.store.RoomMedicationLogStore
 import com.pillbox.core.data.store.RoomPillBoardStore
 import com.pillbox.core.data.store.RoomPrivacySettingsStore
@@ -165,6 +166,35 @@ class RoomStoreTest {
 
         sessions.upsertSession(running.copy(status = FocusStatus.COMPLETED, paused = false))
         assertNull(sessions.runningSession())
+    }
+
+    @Test
+    fun focusStoreRestoresPersistedSessionsAndSerializesWrites() = runBlocking {
+        val db = open()
+        RoomFocusSessionStore(db).upsertSession(
+            SampleData.baseFocusSession().copy(targetSeconds = 25 * 60),
+        )
+
+        val store = RoomFocusStore(RoomFocusSessionStore(db))
+        store.awaitLoaded()
+        assertEquals(1, store.sessions.value.size)
+        assertEquals(25 * 60, store.sessions.value.single().targetSeconds)
+
+        val running = FocusSession(
+            id = "f_new",
+            date = SampleData.BASE_DATE,
+            startedAt = SampleData.at(2026, 12, 7, 10, 0),
+            offsetMinutes = 480,
+            status = FocusStatus.RUNNING,
+            targetSeconds = 15 * 60,
+        )
+        store.save(running)
+        store.awaitPendingWrites()
+
+        // 排队写入落库后，重新打开 Store 仍能读到同一段运行中会话。
+        val persisted = RoomFocusSessionStore(db).runningSession()
+        assertEquals("f_new", persisted?.id)
+        assertEquals(15 * 60, persisted?.targetSeconds)
     }
 
     @Test

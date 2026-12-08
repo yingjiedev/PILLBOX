@@ -15,8 +15,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -33,23 +35,26 @@ import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.focus.FocusPreset
+import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.today.TodayOverview
-import com.pillbox.core.testing.InMemoryFocusModule
 import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 
 /**
@@ -58,15 +63,14 @@ import kotlinx.coroutines.flow.combine
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
  * 路由名与跨模块约定 §4.1 一致。
  *
- * 药盒与经期使用真实模块（[PillboxService] 与 [PeriodService]）；
- * 专注仍由骨架的合成数据驱动，待 #8 接入真实 Store 后替换。
- * 设置页的清数据会复位这些模块。
+ * 药盒、经期与专注均使用真实模块；设置页的清数据会复位这些模块。
  */
 @Composable
 fun PillboxApp(
     storage: PillboxStorage,
     pillbox: PillboxService,
     period: PeriodService,
+    focus: FocusService,
     medicationClock: Clock,
     reminder: ReminderControl? = null,
     pendingDate: LocalDate? = null,
@@ -81,13 +85,6 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 专注仍由骨架的合成数据驱动，待 #8 接入真实 Store 后替换。
-    val focus = remember {
-        InMemoryFocusModule(
-            clock = medicationClock,
-            sessions = listOf(SampleData.completedFocusSessionOn(today, medicationClock)),
-        )
-    }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
@@ -214,15 +211,8 @@ fun PillboxApp(
                 }
             }
             composable(PillboxRoute.FOCUS) {
-                // 专注模块写入后重新读取会话列表与今日累计：
-                // 读取版本号即建立重组依赖，版本变化时重新装配这一段。
-                val revision by remember(focus) { focus.version }.collectAsState(0)
-                key(dataGeneration.intValue, revision) {
-                    val summary = focus.todaySummary()
-                    FocusScreen(
-                        sessions = focus.sessionsOn(today),
-                        totalSeconds = summary.totalSeconds,
-                    )
+                key(dataGeneration.intValue) {
+                    FocusDestination(focus, today)
                 }
             }
             composable(PillboxRoute.SETTINGS) {
@@ -234,6 +224,51 @@ fun PillboxApp(
             }
         }
     }
+}
+
+
+@Composable
+private fun FocusDestination(focus: FocusService, today: LocalDate) {
+    var tick by remember { mutableIntStateOf(0) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
+        .collectAsState(initial = focus.sessionsOn(today))
+    val summary = remember(focus, today, tick, sessions) { focus.todaySummary() }
+
+    // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
+    LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
+        if (summary.running?.state == RunningState.RUNNING) {
+            while (true) {
+                delay(1_000)
+                tick++
+            }
+        }
+    }
+
+    fun handle(result: WriteResult<*>) {
+        errorMessage = (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
+    }
+
+    FocusScreen(
+        summary = summary,
+        sessions = sessions,
+        today = today,
+        onStart = { handle(focus.start(it)) },
+        onPause = { handle(focus.pause()) },
+        onResume = { handle(focus.resume()) },
+        onFinish = { handle(focus.finish()) },
+        onCancel = { handle(focus.cancel()) },
+        errorMessage = errorMessage,
+    )
+}
+
+/** 专注操作失败时的用户可读提示。 */
+private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason) {
+    WriteResult.Reason.WRITE_FAILED -> "存储尚未就绪，请稍后重试"
+    WriteResult.Reason.NO_RUNNING_SESSION -> "当前没有进行中的专注"
+    WriteResult.Reason.INVALID_DURATION -> "专注时长需要大于 0 分钟"
+    else -> "操作失败，请重试"
 }
 
 /**

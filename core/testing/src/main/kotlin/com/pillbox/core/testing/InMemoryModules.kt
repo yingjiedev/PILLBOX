@@ -9,11 +9,9 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
-import com.pillbox.core.model.focus.FocusStatus
-import com.pillbox.core.model.focus.FocusTodaySummary
-import com.pillbox.core.model.focus.RunningSession
-import com.pillbox.core.model.focus.RunningState
+import com.pillbox.core.model.focus.FocusStore
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillboxRecords
@@ -33,6 +31,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.update
 
 
 /** 以合成数据初始化药盒业务；委托给真实 [PillboxService]，供跨模块联调。 */
@@ -82,180 +82,65 @@ class InMemoryPeriodModule private constructor(
 }
 
 /**
+ * 内存态专注存储。
+ *
+ * 模拟 `RoomFocusStore` 的快照语义，供界面测试与联调使用；
+ * 不涉及磁盘，进程内共享同一份会话列表。
+ */
+class InMemoryFocusStore(
+    sessions: List<FocusSession> = emptyList(),
+) : FocusStore {
+
+    private val state = MutableStateFlow(sessions)
+
+    override val sessions: StateFlow<List<FocusSession>> = state.asStateFlow()
+
+    override val isLoaded: Boolean = true
+
+    override suspend fun awaitLoaded() = Unit
+
+    override fun save(session: FocusSession) {
+        state.update { all ->
+            (all.filterNot { it.id == session.id } + session).sortedBy { it.startedAt }
+        }
+    }
+
+    override fun clear() {
+        state.value = emptyList()
+    }
+}
+
+/**
  * 内存态的专注模块。
  *
- * 运行中的计时由 [MonotonicTimer] 推进，不读系统墙钟；
- * 暂停时把已用秒数结算进 `activeSeconds`，恢复后从该值继续累加（契约 §1.5）。
+ * 委托给真实的 [FocusService] 与 [InMemoryFocusStore]，
+ * 保证测试替身与生产实现共用同一套计时、暂停与结算规则。
  */
 class InMemoryFocusModule(
-    private val clock: Clock,
+    clock: Clock,
     sessions: List<FocusSession> = listOf(SampleData.baseFocusSession()),
-    private val timer: MonotonicTimer = SystemMonotonicTimer(),
+    timer: MonotonicTimer = SystemMonotonicTimer(),
 ) : FocusModule, DataClearTarget {
 
-    private val sessionList = sessions.toMutableList()
+    private val service = FocusService(clock, InMemoryFocusStore(sessions), timer)
 
-    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
-    private val _version = MutableStateFlow(0)
-    override val version: StateFlow<Int> = _version.asStateFlow()
+    override val version: Flow<Int> = service.version
 
-    /** 运行中会话的标识；无会话时为 null。 */
-    private var runningId: String? = null
+    override fun todaySummary() = service.todaySummary()
 
-    /** 本次运行段的单调起点；暂停期间为 null。 */
-    private var runningSinceNanos: Long? = null
+    override fun sessionsOn(date: LocalDate): List<FocusSession> = service.sessionsOn(date)
 
-    init {
-        sessionList.firstOrNull { it.status == FocusStatus.RUNNING }?.let {
-            runningId = it.id
-            // 暂停中的会话恢复后仍停在暂停态，不自动继续计时。
-            runningSinceNanos = if (it.paused) null else timer.nowNanos()
-        }
-    }
+    override fun start(presetSeconds: Int): WriteResult<FocusSession> = service.start(presetSeconds)
 
-    override fun todaySummary(): FocusTodaySummary {
-        val today = clock.today()
-        val completed = sessionList.filter { it.date == today && it.status == FocusStatus.COMPLETED }
-        val running = currentSession()
-        val liveSeconds = liveSeconds()
+    override fun pause(): WriteResult<Unit> = service.pause()
 
-        // 归属昨天、结束于今天的会话：只读展示，不进入今天的合计。
-        val carryOver = sessionList
-            .filter {
-                val endedAt = it.endedAt
-                it.date == today.minusDays(1) &&
-                    it.status == FocusStatus.COMPLETED &&
-                    endedAt != null &&
-                    endedAt.atZone(clock.zone()).toLocalDate() == today
-            }
-            .maxByOrNull { it.endedAt!! }
+    override fun resume(): WriteResult<Unit> = service.resume()
 
-        return FocusTodaySummary(
-            totalSeconds = completed.sumOf { it.activeSeconds },
-            sessionCount = completed.size,
-            running = running?.let {
-                RunningSession(
-                    id = it.id,
-                    startedAt = it.startedAt,
-                    elapsedSeconds = it.activeSeconds + liveSeconds,
-                    state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
-                )
-            },
-            carryOver = carryOver,
-        )
-    }
+    override fun finish(): WriteResult<FocusSession> = service.finish()
 
-    override fun sessionsOn(date: LocalDate): List<FocusSession> =
-        sessionList.filter { it.date == date }
+    override fun cancel(): WriteResult<Unit> = service.cancel()
 
-    override fun start(presetSeconds: Int): WriteResult<FocusSession> {
-        // 已有一段落运行中时重复调用不新建会话，便于安全重试。
-        currentSession()?.let { return WriteResult.Ok(it) }
-
-        val now = clock.now()
-        val session = FocusSession(
-            id = com.pillbox.core.model.RecordId.newId(),
-            date = now.atZone(clock.zone()).toLocalDate(),
-            startedAt = now,
-            offsetMinutes = java.time.OffsetDateTime.ofInstant(now, clock.zone())
-                .offset.totalSeconds / 60,
-            activeSeconds = 0,
-            status = FocusStatus.RUNNING,
-        )
-        sessionList += session
-        _version.value += 1
-        runningId = session.id
-        runningSinceNanos = timer.nowNanos()
-        return WriteResult.Ok(session)
-    }
-
-    override fun pause(): WriteResult<Unit> {
-        val session = currentSession()
-            ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (runningSinceNanos == null && session.paused) return WriteResult.Ok(Unit)
-
-        // 把本次运行段结算进 activeSeconds，并落盘暂停标记。
-        val paused = settle(session).copy(paused = true)
-        replace(paused)
-        runningSinceNanos = null
-        return WriteResult.Ok(Unit)
-    }
-
-    override fun resume(): WriteResult<Unit> {
-        val session = currentSession()
-            ?: return WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        if (!session.paused && runningSinceNanos != null) return WriteResult.Ok(Unit)
-
-        if (session.paused) replace(session.copy(paused = false))
-        runningSinceNanos = timer.nowNanos()
-        return WriteResult.Ok(Unit)
-    }
-
-    override fun finish(): WriteResult<FocusSession> {
-        val running = currentSession()
-        if (running == null) {
-            // 重复提交结束返回最近一次已结算会话，不二次累加。
-            val settled = sessionList.lastOrNull { it.status == FocusStatus.COMPLETED }
-            return settled?.let { WriteResult.Ok(it) }
-                ?: WriteResult.Error(WriteResult.Reason.NO_RUNNING_SESSION)
-        }
-
-        val settled = settle(running).copy(
-            endedAt = clock.now(),
-            status = FocusStatus.COMPLETED,
-            paused = false,
-        )
-        replace(settled)
-        runningId = null
-        runningSinceNanos = null
-        return WriteResult.Ok(settled)
-    }
-
-    override fun cancel(): WriteResult<Unit> {
-        val running = currentSession()
-        if (running == null) {
-            // 无进行中会话时重复取消也返回成功，便于安全重试。
-            return WriteResult.Ok(Unit)
-        }
-
-        val cancelled = settle(running).copy(
-            endedAt = clock.now(),
-            status = FocusStatus.CANCELLED,
-            paused = false,
-        )
-        replace(cancelled)
-        runningId = null
-        runningSinceNanos = null
-        return WriteResult.Ok(Unit)
-    }
-
-    /** 把本次运行段的秒数结算进 `activeSeconds`，并重置单调起点。 */
-    private fun settle(session: FocusSession): FocusSession {
-        val updated = session.copy(activeSeconds = session.activeSeconds + liveSeconds())
-        replace(updated)
-        if (runningSinceNanos != null) runningSinceNanos = timer.nowNanos()
-        return updated
-    }
-
-    private fun liveSeconds(): Int =
-        runningSinceNanos?.let { (timer.elapsedSince(it).toMillis() / 1000).toInt() } ?: 0
-
-    private fun currentSession(): FocusSession? =
-        runningId?.let { id -> sessionList.firstOrNull { it.id == id && it.status == FocusStatus.RUNNING } }
-
-    private fun replace(session: FocusSession) {
-        val index = sessionList.indexOfFirst { it.id == session.id }
-        if (index >= 0) sessionList[index] = session
-        _version.value += 1
-    }
-
-    /** 回到「无记录、无运行中会话」状态。 */
-    override fun onDataCleared() {
-        sessionList.clear()
-        runningId = null
-        runningSinceNanos = null
-        _version.value += 1
-    }
+    override fun onDataCleared() = service.onDataCleared()
 }
 
 /**

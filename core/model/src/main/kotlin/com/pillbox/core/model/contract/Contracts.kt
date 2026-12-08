@@ -56,6 +56,9 @@ sealed interface WriteResult<out T> {
         /** 没有正在进行的会话。 */
         NO_RUNNING_SESSION,
 
+        /** 专注时长不是正数。 */
+        INVALID_DURATION,
+
         /** 区间结束日早于开始日。 */
         INVALID_RANGE,
 

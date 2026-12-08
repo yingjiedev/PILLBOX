@@ -27,7 +27,7 @@
 | 服药 | 标记时取「标记那一刻」的本地日期；补记与更正由调用方显式传入 `date` | `date`、`takenAt`、`offsetMinutes` |
 | 出血 | 用户选定的日历日期，不涉及时点 | `startDate`、`endDate`（含首尾，`null` 表示仍在进行） |
 | 症状 | 被编辑的那一天 | `date` + 四项各自可空 |
-| 专注 | 会话**开始**时刻所在的本地日期，整段归属，不拆分 | `date`、`startedAt`、`endedAt`、`activeSeconds` |
+| 专注 | 会话**开始**时刻所在的本地日期，整段归属，不拆分 | `date`、`startedAt`、`endedAt`、`activeSeconds`、`targetSeconds` |
 
 专注按开始日归属的理由：一次会话只结算一次；按天拆分会把一段 23:50–00:20 的会话写进两天合计，并让今日卡在午夜后自行改变数值。v0.2 的每周统计沿用同一口径（#12）。
 
@@ -48,9 +48,11 @@
 ### 1.5 系统时间调整与计时
 
 - 运行中的专注计时用单调时钟推进，不读系统墙钟，避免用户改时间造成负值或跳变。
-- 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次，恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
+- 运行中的会话以 `endedAt = null` 落盘：开始、暂停、结束各写一次；运行中由应用周期性与退到后台时刷新 `activeSeconds`，缩小进程被杀时的丢失窗口。恢复后从落盘的 `activeSeconds` 继续累加，不重算墙钟差。
 - 暂停时把 `paused = true` 与当前 `activeSeconds` 一起落盘；恢复时置回 `false`。进程重启后仍显示暂停态，不自动继续计时。
 - 结束结算写 `endedAt` 与 `activeSeconds`，`activeSeconds` 以单调累计为准。
+- `targetSeconds` 是用户选择的预设或自定义目标时长，只用于展示剩余时间；`null` 表示自由计时。
+  历史会话与未设目标的会话保留 `null`，不参与结算，也不影响 `activeSeconds`。
 - 若期间系统时间被往回调整，`endedAt` 可能早于 `startedAt`；会话不因此丢弃，按 `activeSeconds` 结算，展示时以 `startedAt + activeSeconds` 兜底。
 
 ## 2. 标识、幂等与缺省值

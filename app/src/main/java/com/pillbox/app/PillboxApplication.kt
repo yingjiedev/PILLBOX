@@ -6,9 +6,12 @@ import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderRescheduleWorker
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
+import com.pillbox.core.model.clock.SystemMonotonicTimer
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderCoordinator
@@ -61,6 +64,16 @@ class PillboxApplication : Application() {
         PillboxStorage.create(
             context = this,
             reminderScheduler = reminderScheduler,
+        )
+    }
+
+
+    /** 专注计时与会话；运行态从本地快照恢复，计时用单调时钟推进。 */
+    val focus: FocusService by lazy {
+        FocusService(
+            clock = medicationClock,
+            store = RoomFocusStore(storage.focusSessions),
+            timer = SystemMonotonicTimer(),
         )
     }
 

@@ -7,7 +7,7 @@
 ## 1. 数据库
 
 - Room 2.8.5，数据库文件 `pillbox.db`，位于应用内部存储。
-- 当前版本 1，schema 导出到 `core/data/schemas/com.pillbox.core.data.db.PillboxDatabase/` 并随代码提交。
+- 当前版本 2；1→2 为专注会话增加目标时长 `target_seconds`，历史行为 `NULL`。schema 导出到 `core/data/schemas/com.pillbox.core.data.db.PillboxDatabase/` 并随代码提交。
 - 所有表只存本机数据，不联网、不写日志、不进入分析事件。
 
 | 表 | 主键 / 唯一约束 | 说明 |
@@ -16,7 +16,7 @@
 | `medication_logs` | `id`；`(board_id, date)` 唯一 | 服药记录。外键指向 `boards`，删除药板受 `RESTRICT` 保护。 |
 | `bleeding_periods` | `id` | 出血区间。`end_date` 为 `NULL` 表示仍在进行。 |
 | `symptom_days` | `date` | 每日四项症状，各自可为 `NULL`（未填写）。 |
-| `focus_sessions` | `id` | 专注会话，含 `paused` 标记；索引 `date` 与 `status`，用于今日列表与运行中/暂停中恢复。 |
+| `focus_sessions` | `id` | 专注会话，含 `paused` 标记与目标时长 `target_seconds`（`NULL` = 自由计时）；索引 `date` 与 `status`，用于今日列表与运行中/暂停中恢复。 |
 | `app_settings` | `id = 0` 单行 | 当前板指针、提醒设置与隐私默认；行不存在时读取各自默认值。 |
 
 日期与时间编码：

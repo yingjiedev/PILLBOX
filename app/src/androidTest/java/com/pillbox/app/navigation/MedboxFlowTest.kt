@@ -14,10 +14,12 @@ import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.testing.InMemoryFocusStore
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -114,6 +116,7 @@ class MedboxFlowTest {
     private fun launchAt(instant: String, startingIndex: Int? = null) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
+        val focus = FocusService(clock, InMemoryFocusStore())
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         compose.setContent {
             PillboxTheme {
@@ -121,6 +124,7 @@ class MedboxFlowTest {
                     storage = app.storage,
                     pillbox = pillbox,
                     period = PeriodService(clock, InMemoryPeriodStore()),
+                    focus = focus,
                     medicationClock = clock,
                 )
             }

@@ -12,10 +12,12 @@ import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.testing.InMemoryFocusStore
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -126,6 +128,7 @@ class PeriodSymptomFlowTest {
                     storage = app.storage,
                     pillbox = PillboxService(clock, pillboxStore),
                     period = PeriodService(clock, periodStore),
+                    focus = FocusService(clock, InMemoryFocusStore()),
                     medicationClock = clock,
                 )
             }

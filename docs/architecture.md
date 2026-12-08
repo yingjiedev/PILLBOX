@@ -62,9 +62,9 @@
   深层导航在对应功能 Issue 中按需引入。
 - **骨架阶段直接用 `:core:testing` 提供数据**：`app` 主源码依赖
   内存态模块与合成数据，便于先跑通四栏。`:core:data` 已提供真实存储与清除数据，
-  药盒已通过 `RoomPillboxStore` 接入（#4），经期已通过 `RoomPeriodStore` 接入（#7）；
-  专注与今日动作仍用内存模块，待 #8 / #9 接入 Store 后替换，
-  届时把 `:core:testing` 依赖改为仅调试构建或移除，避免测试替身进入发布包。
+  药盒、经期与专注已分别通过 `RoomPillboxStore`、`RoomPeriodStore`、`RoomFocusStore`
+  接入（#4 / #7 / #8），今日页聚合三个真实模块的摘要。`:core:testing`
+  仅保留合成数据与测试替身，不再承担主源码的业务状态。
 
 ## 3. 关键能力的落地方式
 
@@ -82,6 +82,8 @@
 `RunningSession` 描述，包含 `startedAt`、已累计的 `activeSeconds` 与运行/暂停状态。
 计时用单调时钟推进；暂停时把已用秒数结算进 `activeSeconds`，
 恢复后从该值继续累加，进程重启后从存储读回同一份累计值。
+运行中由应用每 30 秒与退到后台时刷新一次 `activeSeconds`（不改变运行态），
+把进程被杀时的丢失窗口限制在最近一个刷新周期内。
 不按墙钟差重算 elapsed，因此用户改系统时间不会产生负值或跳变。
 系统时间被回拨导致 `endedAt` 早于 `startedAt` 时，
 按 `startedAt + activeSeconds` 兜底展示（见 `FocusSession.displayEndedAt`）。

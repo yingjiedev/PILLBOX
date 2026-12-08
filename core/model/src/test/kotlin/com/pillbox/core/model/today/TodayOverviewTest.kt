@@ -161,6 +161,7 @@ class TodayOverviewTest {
         val running = idle.copy(
             running = com.pillbox.core.model.focus.RunningSession(
                 id = "f_run",
+                date = LocalDate.of(2026, 12, 7),
                 startedAt = Instant.parse("2026-12-07T01:30:00Z"),
                 elapsedSeconds = 120,
                 state = com.pillbox.core.model.focus.RunningState.RUNNING,
