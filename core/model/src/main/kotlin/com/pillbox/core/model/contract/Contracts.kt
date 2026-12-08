@@ -8,7 +8,9 @@ import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
+import com.pillbox.core.model.reminder.ReminderSettings
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * 跨模块接口。
@@ -47,6 +49,8 @@ sealed interface WriteResult<out T> {
         BOARD_CHANGE_UNAVAILABLE,
         /** 服药日期或实际服用时点在未来。 */
         FUTURE_MEDICATION,
+        /** 开启提醒但没有可用的提醒时间。 */
+        INVALID_REMINDER_TIME,
 
         /** 没有正在进行的会话。 */
         NO_RUNNING_SESSION,
@@ -83,6 +87,21 @@ interface PillboxModule {
 
     /** 读取闭区间内当前板的提醒计划，跳过已服用的日期。 */
     fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?
+
+    /**
+     * 当前提醒设置。
+     *
+     * 未设置过时为 `enabled = false`、`time = null`。
+     */
+    fun reminderSettings(): ReminderSettings
+
+    /**
+     * 启停提醒并修改提醒时间。
+     *
+     * [time] 为 null 表示不改动时间；关闭提醒时保留上次设置的时间。
+     * 开启提醒但没有时间时返回 [WriteResult.Reason.INVALID_REMINDER_TIME]，不写入。
+     */
+    fun updateReminder(enabled: Boolean, time: LocalTime?): WriteResult<ReminderSettings>
 }
 
 /**

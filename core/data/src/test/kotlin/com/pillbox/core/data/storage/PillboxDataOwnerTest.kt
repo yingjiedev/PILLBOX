@@ -23,7 +23,10 @@ class PillboxDataOwnerTest {
             events += "cancel"
         }
 
-        override fun requestPermission(): PermissionState = PermissionState.GRANTED
+        override fun permissionState(): PermissionState = PermissionState.GRANTED
+
+        override fun requestPermission(callback: (PermissionState) -> Unit) =
+            callback(PermissionState.GRANTED)
     }
 
     private val cleaner = object : BusinessDataCleaner {

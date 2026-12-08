@@ -354,16 +354,28 @@ class InMemoryFocusModule(
  *
  * 记录 `schedule` / `cancelAll` 调用与最后一次 [ReminderPlan]。
  */
-class FakeReminderScheduler : ReminderScheduler {
+class FakeReminderScheduler(
+    /** 假实现返回的权限状态。 */
+    var permission: PermissionState = PermissionState.GRANTED,
+) : ReminderScheduler {
     /** 最后一次排期的计划。 */
     var lastPlan: ReminderPlan? = null
+        private set
+
+    /** 排期调用的次数。 */
+    var scheduleCount: Int = 0
         private set
 
     /** cancelAll 的调用次数。 */
     var cancelAllCount: Int = 0
         private set
 
+    /** 请求权限的次数。 */
+    var requestPermissionCount: Int = 0
+        private set
+
     override fun schedule(plan: ReminderPlan) {
+        scheduleCount++
         lastPlan = plan
     }
 
@@ -372,5 +384,10 @@ class FakeReminderScheduler : ReminderScheduler {
         lastPlan = null
     }
 
-    override fun requestPermission(): PermissionState = PermissionState.GRANTED
+    override fun permissionState(): PermissionState = permission
+
+    override fun requestPermission(callback: (PermissionState) -> Unit) {
+        requestPermissionCount++
+        callback(permission)
+    }
 }

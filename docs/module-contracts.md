@@ -227,6 +227,9 @@ PillboxModule
   undo(date: LocalDate): Result                 # 无记录时幂等成功
   refreshReminders()                            # 换板 / 改时间后由药盒调用
   reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?   # 供 #5 排程
+  reminderSettings(): ReminderSettings               # 未设置过时为 enabled = false、time = null
+  updateReminder(enabled: Boolean, time: LocalTime?): Result
+    # time = null 表示不改动时间；关闭时保留上次时间
 
 PillTodaySummary
   NotConfigured                                 # 未建立药板，界面显示设置入口
@@ -312,13 +315,20 @@ ReminderNotification               # 通知负载，#5 提供给深链
   localDate: LocalDate
   boardId:   BoardId
   # 不含药名、剂量、症状；锁屏文案为通用措辞，详情由用户开启后才带日期与粒序
+
+ReminderControl                    # 界面到提醒模块的入口，由 #5 组合 coordinators
+  settings() / update(enabled, time)      # 转发药盒的提醒设置
+  permissionState() / requestPermission() # 通知权限，结果经回调返回
+  exactAlarmAllowed() / requestExactAlarmPermission()
+  refresh()                               # 幂等重排，清除数据后也会调用
 ```
 
 - 点击通知 → `pillbox/date/{localDate}`。
 - 换板、修改时间、关闭提醒、清除数据后，#5 重新计算 `ReminderPlan` 并重排，避免重复通知（#5 验收）。
 - 锁屏文案由 `core:model` 的 `ReminderNotificationText` 按 `PrivacySettings` 生成：默认只输出「你有一条提醒」一类通用措辞，用户开启后才带日期与粒序。
-- `dates` 只覆盖未来一个窗口，不能一次排完整块药板：平台对待处理本地通知有数量上限，超出的会被丢弃。窗口大小由 #5 定，并在每次改设置、换板、打开 App 时补排。
+- `dates` 只覆盖未来一个窗口，不能一次排完整块药板：平台对待处理本地通知有数量上限，超出的会被丢弃。窗口大小由 #5 定，并在每次改设置、换板、打开 App 时补排。当前实现取「今天起 7 天」，跳过触发时刻已过的今天。
 - 已完成日期不再提醒；仍保留在 `dates` 中的日期必须能在药盒里定位。
+- `updateReminder(enabled, time)` 是提醒设置的唯一写入口：开启但没有可用的时间时返回 `Error(INVALID_REMINDER_TIME)` 且不写入，关闭时保留上次设置的时间，便于重新开启。写入成功后药盒照常回调 `refreshReminders()` 触发重排。
 - `PillboxModule.reminderPlan(from, through)` 按调用方指定的闭区间返回当前板计划，过滤已完成和已过去的日期。未启用提醒、缺少时间或未建板时返回 `null`，由提醒模块处理取消。使用者决定排程窗口和同日触发时点。
 
 ### 4.4 月历 → 症状面板
