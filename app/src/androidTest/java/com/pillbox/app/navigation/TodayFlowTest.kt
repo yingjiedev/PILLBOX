@@ -153,7 +153,11 @@ class TodayFlowTest {
                 PeriodRecords(periods = listOf(SampleData.ongoingBleedingSince(clock.today()))),
             ),
         )
-        val focus = FocusService(clock, InMemoryFocusStore())
+        // 专注同样喂入当日已完成的一段会话，供「今日累计」摘要断言。
+        val focus = FocusService(
+            clock,
+            InMemoryFocusStore(listOf(SampleData.completedFocusSessionOn(clock.today(), clock))),
+        )
         compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
     }
 
