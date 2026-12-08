@@ -22,8 +22,8 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
-import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.PeriodModule
+import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.medbox.PillTodaySummary
 
 /**
@@ -36,12 +36,11 @@ import com.pillbox.core.model.medbox.PillTodaySummary
 fun TodayScreen(
     pillSummary: PillTodaySummary,
     period: PeriodModule,
-    focus: FocusModule,
+    focusSummary: FocusTodaySummary,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val periodSummary = period.todaySummary()
-    val focusSummary = focus.todaySummary()
 
     Column(
         modifier = modifier

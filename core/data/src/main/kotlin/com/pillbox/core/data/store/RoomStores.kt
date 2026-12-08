@@ -97,6 +97,9 @@ class RoomFocusSessionStore(private val db: PillboxDatabase) : FocusSessionStore
     override suspend fun sessionsOn(date: LocalDate): List<FocusSession> =
         db.focusSessionDao().onDate(date).map { it.toDomain() }
 
+    override suspend fun allSessions(): List<FocusSession> =
+        db.focusSessionDao().all().map { it.toDomain() }
+
     override suspend fun runningSession(): FocusSession? =
         db.focusSessionDao().latestWithStatus(FocusStatus.RUNNING.name)?.toDomain()
 

@@ -11,6 +11,7 @@ import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusStore
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
@@ -27,6 +28,10 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 
 /** 以合成数据初始化药盒业务；委托给真实 [PillboxService]，供跨模块联调。 */
@@ -180,6 +185,35 @@ class InMemoryPeriodModule(
 }
 
 /**
+ * 内存态专注存储。
+ *
+ * 模拟 `RoomFocusStore` 的快照语义，供界面测试与联调使用；
+ * 不涉及磁盘，进程内共享同一份会话列表。
+ */
+class InMemoryFocusStore(
+    sessions: List<FocusSession> = emptyList(),
+) : FocusStore {
+
+    private val state = MutableStateFlow(sessions)
+
+    override val sessions: StateFlow<List<FocusSession>> = state.asStateFlow()
+
+    override val isLoaded: Boolean = true
+
+    override suspend fun awaitLoaded() = Unit
+
+    override fun save(session: FocusSession) {
+        state.update { all ->
+            (all.filterNot { it.id == session.id } + session).sortedBy { it.startedAt }
+        }
+    }
+
+    override fun clear() {
+        state.value = emptyList()
+    }
+}
+
+/**
  * 内存态的专注模块。
  *
  * 运行中的计时由 [MonotonicTimer] 推进，不读系统墙钟；
@@ -233,6 +267,7 @@ class InMemoryFocusModule(
                     startedAt = it.startedAt,
                     elapsedSeconds = it.activeSeconds + liveSeconds,
                     state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
+                    targetSeconds = it.targetSeconds,
                 )
             },
             carryOver = carryOver,
@@ -255,6 +290,7 @@ class InMemoryFocusModule(
                 .offset.totalSeconds / 60,
             activeSeconds = 0,
             status = FocusStatus.RUNNING,
+            targetSeconds = presetSeconds,
         )
         sessionList += session
         runningId = session.id

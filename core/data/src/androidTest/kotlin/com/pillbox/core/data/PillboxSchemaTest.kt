@@ -4,15 +4,18 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.core.data.db.PillboxDatabase
+import com.pillbox.core.data.db.PillboxMigrations
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 校验导出的 schema 与当前数据库结构一致。
+ * 校验导出的 schema 与迁移结果。
  *
  * 导出文件在 `core/data/schemas/`，随代码提交；
- * 后续升级时以旧版本 schema 编写迁移，并用 helper 跑 `runMigrationsAndValidate`。
+ * 升级时以旧版本 schema 编写迁移，并用 helper 跑 `runMigrationsAndValidate`。
  */
 @RunWith(AndroidJUnit4::class)
 class PillboxSchemaTest {
@@ -24,9 +27,34 @@ class PillboxSchemaTest {
     )
 
     @Test
-    fun exportedSchemaMatchesVersion1() {
+    fun exportedSchemaMatchesVersion2() {
         helper.createDatabase(TEST_DB, 1).close()
-        helper.runMigrationsAndValidate(TEST_DB, 1, true).close()
+        helper.runMigrationsAndValidate(TEST_DB, 2, true, *PillboxMigrations.ALL).close()
+    }
+
+    @Test
+    fun migrationKeepsExistingFocusSessions() {
+        val v1 = helper.createDatabase(TEST_DB, 1)
+        v1.execSQL(
+            """
+            INSERT INTO focus_sessions
+                (id, date, started_at, offset_minutes, ended_at, active_seconds, status, paused)
+            VALUES
+                ('f_old', '2026-12-07', 1765000000000, 480, 1765000600000, 600, 'COMPLETED', 0)
+            """.trimIndent(),
+        )
+        v1.close()
+
+        val v2 = helper.runMigrationsAndValidate(TEST_DB, 2, true, *PillboxMigrations.ALL)
+        v2.query(
+            "SELECT target_seconds, active_seconds, status FROM focus_sessions WHERE id = 'f_old'",
+        ).use { cursor ->
+            assertTrue("旧会话应保留", cursor.moveToFirst())
+            assertTrue("历史会话没有目标时长", cursor.isNull(0))
+            assertEquals(600, cursor.getInt(1))
+            assertEquals("COMPLETED", cursor.getString(2))
+        }
+        v2.close()
     }
 
     private companion object {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -32,10 +34,11 @@ import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.store.DataClearTarget
-import com.pillbox.core.testing.InMemoryFocusModule
 import com.pillbox.core.testing.InMemoryPeriodModule
 import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.FocusScreen
@@ -43,6 +46,7 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 /**
  * App 骨架。
@@ -50,13 +54,14 @@ import java.time.LocalDate
  * 四个 Tab 由 [PillboxTab] 定义，页面内容在各 feature 模块内实现。
  * 路由名与跨模块约定 §4.1 一致；药盒的 `pillbox/date/...` 由 #4 接入。
  *
- * 药盒使用真实 [PillboxService]；经期与专注仍由骨架的合成数据驱动，
- * 待各自接入真实 Store 后替换。设置页的清数据会复位这些内存模块。
+ * 药盒与专注使用真实模块；经期仍由骨架的合成数据驱动，
+ * 待接入真实 Store 后替换。设置页的清数据会复位这些模块。
  */
 @Composable
 fun PillboxApp(
     storage: PillboxStorage,
     pillbox: PillboxService,
+    focus: FocusService,
     medicationClock: Clock,
 ) {
     val navController = rememberNavController()
@@ -68,10 +73,9 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 经期与专注仍由骨架的合成数据驱动。
+    // 经期仍由骨架的合成数据驱动。
     val sampleClock = remember { SampleData.baseClock() }
     val period = remember { InMemoryPeriodModule(clock = sampleClock) }
-    val focus = remember { InMemoryFocusModule(clock = sampleClock) }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
@@ -118,10 +122,12 @@ fun PillboxApp(
                 key(dataGeneration.intValue) {
                     val summary by remember(pillbox, today) { pillbox.observeSummary(today) }
                         .collectAsState(initial = pillbox.summaryOn(today))
+                    val focusSummary by remember(focus, today) { focus.observeTodaySummary(today) }
+                        .collectAsState(initial = focus.todaySummary())
                     TodayScreen(
                         pillSummary = summary,
                         period = period,
-                        focus = focus,
+                        focusSummary = focusSummary,
                         onOpenSettings = {
                             navController.navigate(PillboxRoute.SETTINGS) {
                                 launchSingleTop = true
@@ -183,11 +189,7 @@ fun PillboxApp(
             }
             composable(PillboxRoute.FOCUS) {
                 key(dataGeneration.intValue) {
-                    val summary = focus.todaySummary()
-                    FocusScreen(
-                        sessions = focus.sessionsOn(SampleData.BASE_DATE),
-                        totalSeconds = summary.totalSeconds,
-                    )
+                    FocusDestination(focus, today)
                 }
             }
             composable(PillboxRoute.SETTINGS) {
@@ -199,6 +201,35 @@ fun PillboxApp(
             }
         }
     }
+}
+
+@Composable
+private fun FocusDestination(focus: FocusService, today: LocalDate) {
+    var tick by remember { mutableIntStateOf(0) }
+
+    val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
+        .collectAsState(initial = focus.sessionsOn(today))
+    val summary = remember(focus, today, tick, sessions) { focus.todaySummary() }
+
+    // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
+    LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
+        if (summary.running?.state == RunningState.RUNNING) {
+            while (true) {
+                delay(1_000)
+                tick++
+            }
+        }
+    }
+
+    FocusScreen(
+        summary = summary,
+        sessions = sessions,
+        onStart = { focus.start(it) },
+        onPause = { focus.pause() },
+        onResume = { focus.resume() },
+        onFinish = { focus.finish() },
+        onCancel = { focus.cancel() },
+    )
 }
 
 @Composable

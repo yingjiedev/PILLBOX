@@ -124,6 +124,9 @@ data class FocusSessionEntity(
     val status: FocusStatus,
     @ColumnInfo(name = "paused")
     val paused: Boolean = false,
+    /** 目标时长；`null` 表示自由计时。历史行升级后为 null。 */
+    @ColumnInfo(name = "target_seconds")
+    val targetSeconds: Int? = null,
 )
 
 /**

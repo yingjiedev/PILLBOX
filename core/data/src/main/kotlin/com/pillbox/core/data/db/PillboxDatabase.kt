@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * 本机健康记录数据库。
@@ -45,7 +46,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 1
+        const val VERSION: Int = 2
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -55,11 +56,22 @@ abstract class PillboxDatabase : RoomDatabase() {
 /**
  * 迁移注册表。
  *
- * 版本 1 为首个结构，暂无迁移。后续按
- * `MIGRATION_1_2`、`MIGRATION_2_3` 命名并追加到 [ALL]。
+ * 版本 1 为首个结构。后续按 `MIGRATION_1_2`、`MIGRATION_2_3` 命名并追加到 [ALL]。
  */
 object PillboxMigrations {
 
+    /**
+     * 1 → 2：专注会话增加目标时长。
+     *
+     * 历史会话没有目标，保留为 `NULL`，按自由计时展示；
+     * 不重写 `activeSeconds` 或 `endedAt`，结算口径不变。
+     */
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE focus_sessions ADD COLUMN target_seconds INTEGER")
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
-    val ALL: Array<Migration> = emptyArray()
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
 }

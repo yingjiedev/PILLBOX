@@ -119,6 +119,10 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions WHERE date = :date ORDER BY started_at")
     suspend fun onDate(date: LocalDate): List<FocusSessionEntity>
 
+    /** 全部会话，按开始时间升序；启动时用于恢复运行态与今日/跨日展示。 */
+    @Query("SELECT * FROM focus_sessions ORDER BY started_at")
+    suspend fun all(): List<FocusSessionEntity>
+
     /**
      * 运行中会话（含暂停中）可能开始于昨天，恢复时不能只查今天。
      *
