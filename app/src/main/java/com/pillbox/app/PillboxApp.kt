@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
+import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.testing.InMemoryFocusModule
@@ -64,6 +66,9 @@ fun PillboxApp(
     storage: PillboxStorage,
     pillbox: PillboxService,
     medicationClock: Clock,
+    reminder: ReminderControl? = null,
+    pendingDate: LocalDate? = null,
+    onDateHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -92,16 +97,25 @@ fun PillboxApp(
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
-    DisposableEffect(storage, pillbox, period, focus) {
+    DisposableEffect(storage, pillbox, period, focus, reminder) {
         val targets = listOf(
             DataClearTarget { pillbox.onDataCleared() },
             DataClearTarget { period.onDataCleared() },
             DataClearTarget { focus.onDataCleared() },
+            // 清除后重新排期：没有药板时应当取消全部提醒。
+            DataClearTarget { reminder?.refresh() },
             // 所有模块复位完成后统一触发一次重组。
             DataClearTarget { dataGeneration.intValue++ },
         )
         targets.forEach(storage.dataOwner::register)
         onDispose { targets.forEach(storage.dataOwner::unregister) }
+    }
+
+    // 通知点击：打开对应日期的服药页面。
+    LaunchedEffect(pendingDate) {
+        val date = pendingDate ?: return@LaunchedEffect
+        navController.navigate(PillboxRoute.pillboxDate(date))
+        onDateHandled()
     }
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
@@ -158,6 +172,7 @@ fun PillboxApp(
                         pillbox, medicationClock, today, date = null,
                         onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                         onOpenCurrentBoard = {},
+                        reminder = reminder,
                     )
                 }
             }
@@ -175,6 +190,7 @@ fun PillboxApp(
                                 navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
                             }
                         },
+                        reminder = reminder,
                     )
                 }
             }
@@ -286,10 +302,11 @@ private fun MedboxDestination(
     date: LocalDate?,
     onOpenDate: (LocalDate) -> Unit,
     onOpenCurrentBoard: () -> Unit,
+    reminder: ReminderControl?,
 ) {
     val view by remember(pillbox, date, today) { pillbox.observeBoard(date, today) }
         .collectAsState(initial = pillbox.boardView(date, today))
-    MedboxScreen(view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard)
+    MedboxScreen(view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard, reminder = reminder)
 }
 
 @Composable

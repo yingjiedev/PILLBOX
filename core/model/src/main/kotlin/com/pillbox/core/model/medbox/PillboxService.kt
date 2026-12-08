@@ -6,6 +6,7 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderPlan
+import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.DateTimeException
 import java.time.Instant
@@ -181,6 +182,33 @@ class PillboxService(
     }
 
     override fun refreshReminders() = onRemindersChanged()
+
+    override fun reminderSettings(): ReminderSettings = records.reminderSettings
+
+    /**
+     * 启停提醒并修改提醒时间。
+     *
+     * 关闭时保留上次设置的时间，方便重新开启；开启时必须已有时间，
+     * 否则不写入，避免出现「已开启但不知道什么时候提醒」的状态。
+     */
+    @Synchronized
+    override fun updateReminder(
+        enabled: Boolean,
+        time: java.time.LocalTime?,
+    ): WriteResult<ReminderSettings> {
+        val data = records
+        val current = data.reminderSettings
+        val targetTime = time ?: current.time
+        if (enabled && targetTime == null) {
+            return WriteResult.Error(Reason.INVALID_REMINDER_TIME)
+        }
+        val updated = ReminderSettings(enabled = enabled, time = targetTime)
+        if (updated == current) return WriteResult.Ok(current)
+        return commit(data.copy(reminderSettings = updated), updated)
+    }
+
+    /** 等待存储首次加载完成；真实存储异步加载时需要先等它，否则读到空快照。 */
+    suspend fun awaitLoaded() = store.awaitLoaded()
 
     /** 清除本机数据后复位为「未建药板」；通知由清除流程统一取消，这里不重复处理。 */
     override fun onDataCleared() {

@@ -1,5 +1,6 @@
 package com.pillbox.core.model.reminder
 
+import com.pillbox.core.model.contract.WriteResult
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -19,7 +20,9 @@ data class ReminderSettings(
  * @param enabled 关闭时 [schedule] 用于取消。
  * @param time 用户设置的时间。
  * @param boardId 所属药板。
- * @param dates 需要提醒的服药日期，已跳过已完成日期。
+ * @param dates 需要提醒的服药日期，已跳过已完成日期。包含今天：
+ *   今天的触发时刻可能已过，平台层跳过排闹钟，但仍把它算在计划内，
+ *   这样已经发出的当天通知不会被当成「计划被移除」而撤销。
  */
 data class ReminderPlan(
     val enabled: Boolean,
@@ -59,12 +62,74 @@ enum class PermissionState {
  * 由药盒声明，平台层实现。业务代码不直接调用系统通知 API。
  */
 interface ReminderScheduler {
+
     /** 排期或取消。 */
     fun schedule(plan: ReminderPlan)
 
     /** 取消全部已排期通知。 */
     fun cancelAll()
 
-    /** 请求通知权限。 */
-    fun requestPermission(): PermissionState
+    /**
+     * 当前通知权限状态。
+     *
+     * 只读查询，不弹系统对话框。
+     */
+    fun permissionState(): PermissionState
+
+    /**
+     * 请求通知权限。
+     *
+     * 系统对话框由平台层发起，结果通过回调返回；
+     * 无法弹窗时回调当前状态，调用方按未授权处理。
+     */
+    fun requestPermission(callback: (PermissionState) -> Unit)
+
+    /**
+     * 是否可以安排精确闹钟。
+     *
+     * 平台不支持或用户未授权精确闹钟时为 false，提醒可能被系统延迟。
+     */
+    fun exactAlarmAllowed(): Boolean = true
+
+    /** 打开系统设置让用户允许精确闹钟；平台不支持时为空操作。 */
+    fun requestExactAlarmPermission() = Unit
+}
+
+/**
+ * 提醒的界面入口。
+ *
+ * 设置归药盒模块所有，这里只做转发；权限与精确闹钟属于平台能力，
+ * 由实现方给出结论，界面据此提示用户。
+ */
+interface ReminderControl {
+
+    /** 当前提醒设置。 */
+    fun settings(): ReminderSettings
+
+    /**
+     * 启停提醒并修改提醒时间。
+     *
+     * [time] 为 null 表示不改动时间；关闭提醒时保留上次设置的时间。
+     * 开启提醒但没有时间时返回 [WriteResult.Reason.INVALID_REMINDER_TIME]。
+     */
+    fun update(enabled: Boolean, time: LocalTime?): WriteResult<ReminderSettings>
+
+    /** 当前通知权限状态。 */
+    fun permissionState(): PermissionState
+
+    /** 请求通知权限；结果通过回调返回。 */
+    fun requestPermission(callback: (PermissionState) -> Unit)
+
+    /**
+     * 是否可以安排精确闹钟。
+     *
+     * 平台不支持或用户未授权精确闹钟时为 false，提醒可能被系统延迟。
+     */
+    fun exactAlarmAllowed(): Boolean = true
+
+    /** 打开系统设置让用户允许精确闹钟；平台不支持时为空操作。 */
+    fun requestExactAlarmPermission() = Unit
+
+    /** 重新计算并排期提醒；幂等。 */
+    fun refresh()
 }

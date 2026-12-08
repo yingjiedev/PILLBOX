@@ -2,10 +2,13 @@ package com.pillbox.app
 
 import android.app.Application
 import com.pillbox.app.reminder.PlatformReminderScheduler
+import com.pillbox.app.reminder.ReminderNotifier
+import com.pillbox.app.reminder.ReminderRescheduleWorker
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.reminder.ReminderCoordinator
 
 /**
  * 应用入口。
@@ -15,6 +18,11 @@ import com.pillbox.core.model.medbox.PillboxService
  */
 class PillboxApplication : Application() {
     val medicationClock = SystemClock()
+
+    /** 平台通知调度：排期、取消与权限。 */
+    val reminderScheduler: PlatformReminderScheduler by lazy {
+        PlatformReminderScheduler(this, medicationClock)
+    }
 
     /** 药盒写入与读取；首次访问时打开数据库并在后台加载快照。 */
     val pillbox: PillboxService by lazy {
@@ -26,6 +34,8 @@ class PillboxApplication : Application() {
                 reminderSettings = storage.reminderSettings,
                 clearAll = { storage.clearBusinessData() },
             ),
+            // 换板、打卡、撤销或改提醒时间后重排，避免重复通知。
+            onRemindersChanged = { reminderCoordinator.refresh() },
         )
     }
 
@@ -33,7 +43,22 @@ class PillboxApplication : Application() {
     val storage: PillboxStorage by lazy {
         PillboxStorage.create(
             context = this,
-            reminderScheduler = PlatformReminderScheduler(this),
+            reminderScheduler = reminderScheduler,
         )
+    }
+
+    /** 提醒协调：把设置与药板计划换算成平台排期。 */
+    val reminderCoordinator: ReminderCoordinator by lazy {
+        ReminderCoordinator(
+            clock = medicationClock,
+            scheduler = reminderScheduler,
+            pillbox = pillbox,
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ReminderNotifier.ensureChannel(this)
+        ReminderRescheduleWorker.enqueue(this)
     }
 }

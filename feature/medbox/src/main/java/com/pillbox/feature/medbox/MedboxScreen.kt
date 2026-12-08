@@ -38,6 +38,7 @@ import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
+import com.pillbox.core.model.reminder.ReminderControl
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -53,6 +54,7 @@ fun MedboxScreen(
     onOpenDate: (LocalDate) -> Unit,
     onOpenCurrentBoard: () -> Unit,
     modifier: Modifier = Modifier,
+    reminder: ReminderControl? = null,
 ) {
     val board = view.board
     var selectedDate by rememberSaveable(requestedDate) { mutableStateOf(requestedDate?.toString()) }
@@ -117,6 +119,10 @@ fun MedboxScreen(
             }
         }
         Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceVariant)
+        // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
+        if (board != null) {
+            reminder?.let { ReminderCard(control = it) }
+        }
     }
 
     if (showBoardEditor) {
