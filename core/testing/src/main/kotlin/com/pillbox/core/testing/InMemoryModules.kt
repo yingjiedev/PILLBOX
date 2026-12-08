@@ -27,6 +27,9 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 
 /** 以合成数据初始化药盒业务；委托给真实 [PillboxService]，供跨模块联调。 */
@@ -62,6 +65,10 @@ class InMemoryPeriodModule(
 
     private val periodList = periods.toMutableList()
     private val symptomMap = symptoms.associateBy { it.date }.toMutableMap()
+
+    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
+    private val _version = MutableStateFlow(0)
+    override val version: StateFlow<Int> = _version.asStateFlow()
 
     override fun todaySummary(): PeriodTodaySummary {
         val today = clock.today()
@@ -99,6 +106,7 @@ class InMemoryPeriodModule(
             SymptomField.SLEEP -> current.copy(sleep = (value as? SymptomLevel.Sleep)?.level)
         }
         symptomMap[date] = updated
+        _version.value += 1
         return WriteResult.Ok(Unit)
     }
 
@@ -131,6 +139,7 @@ class InMemoryPeriodModule(
             endDate = null,
         )
         periodList += period
+        _version.value += 1
         return WriteResult.Ok(period)
     }
 
@@ -164,18 +173,21 @@ class InMemoryPeriodModule(
 
     override fun deletePeriod(id: String): WriteResult<Unit> {
         periodList.removeAll { it.id == id }
+        _version.value += 1
         return WriteResult.Ok(Unit)
     }
 
     private fun replacePeriod(period: BleedingPeriod) {
         val index = periodList.indexOfFirst { it.id == period.id }
         if (index >= 0) periodList[index] = period else periodList += period
+        _version.value += 1
     }
 
     /** 回到「无记录」状态。 */
     override fun onDataCleared() {
         periodList.clear()
         symptomMap.clear()
+        _version.value += 1
     }
 }
 
@@ -192,6 +204,10 @@ class InMemoryFocusModule(
 ) : FocusModule, DataClearTarget {
 
     private val sessionList = sessions.toMutableList()
+
+    /** 写入版本号；每次写入成功后自增，供界面判断是否需要重新读取摘要。 */
+    private val _version = MutableStateFlow(0)
+    override val version: StateFlow<Int> = _version.asStateFlow()
 
     /** 运行中会话的标识；无会话时为 null。 */
     private var runningId: String? = null
@@ -257,6 +273,7 @@ class InMemoryFocusModule(
             status = FocusStatus.RUNNING,
         )
         sessionList += session
+        _version.value += 1
         runningId = session.id
         runningSinceNanos = timer.nowNanos()
         return WriteResult.Ok(session)
@@ -339,6 +356,7 @@ class InMemoryFocusModule(
     private fun replace(session: FocusSession) {
         val index = sessionList.indexOfFirst { it.id == session.id }
         if (index >= 0) sessionList[index] = session
+        _version.value += 1
     }
 
     /** 回到「无记录、无运行中会话」状态。 */
@@ -346,6 +364,7 @@ class InMemoryFocusModule(
         sessionList.clear()
         runningId = null
         runningSinceNanos = null
+        _version.value += 1
     }
 }
 

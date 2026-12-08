@@ -1,0 +1,128 @@
+package com.pillbox.core.model.today
+
+import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.medbox.PillKind
+import com.pillbox.core.model.medbox.PillRecordState
+import com.pillbox.core.model.medbox.PillTodaySummary
+import com.pillbox.core.model.medbox.PillboxThumbnail
+import com.pillbox.core.model.period.PeriodTodaySummary
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * 今日页的派生视图模型。
+ *
+ * 今日页不拥有业务状态：这里只把三个模块的摘要与药板缩略图汇总成界面需要的结构，
+ * 并派生「现在能不能标记 / 能不能撤销 / 有没有可补记的昨天」这类规则，
+ * 让这些规则可以在普通 JVM 测试里验证，而不依赖界面（约定 §3.1）。
+ */
+data class TodayOverview(
+    val medication: MedicationOverview,
+    val period: PeriodTodaySummary,
+    val focus: FocusTodaySummary,
+    /** 药板缩略图；未建立药板时为 null。 */
+    val thumbnail: PillboxThumbnail?,
+) {
+
+    companion object {
+
+        /**
+         * 由三个模块的摘要与药板缩略图汇总出今日页视图模型。
+         *
+         * 摘要之外的输入只有药板缩略图：它提供今天粒序之外的
+         * 历史粒记录状态，用来判断有没有可以补记的昨天。
+         */
+        fun of(
+            medication: PillTodaySummary,
+            period: PeriodTodaySummary,
+            focus: FocusTodaySummary,
+            thumbnail: PillboxThumbnail?,
+        ): TodayOverview = TodayOverview(
+            medication = MedicationOverview.of(medication, thumbnail),
+            period = period,
+            focus = focus,
+            thumbnail = thumbnail,
+        )
+    }
+}
+
+/**
+ * 服药卡状态。
+ *
+ * 三种情况对应三种文案与操作：未建立药板、今天没有计划、今天有计划。
+ */
+sealed interface MedicationOverview {
+
+    /** 现在能否标记已服用。 */
+    val canMark: Boolean get() = false
+
+    /** 现在能否撤销今天的记录。 */
+    val canUndo: Boolean get() = false
+
+    /** 可以补记的最近一天；没有时为 null。 */
+    val backfillDate: LocalDate? get() = null
+
+    /** 尚未建立药板：显示设置入口。 */
+    data object NotConfigured : MedicationOverview
+
+    /** 已建立药板，但今天没有对应的粒序。 */
+    data object NoPlanToday : MedicationOverview
+
+    /**
+     * 今天有计划。
+     *
+     * @param pillIndex 粒序，1…28。
+     * @param pillKind 药片类型。
+     * @param planDate 计划日期，等于今天。
+     * @param reminderTime 每日提醒时间；未设置时为 null。
+     * @param record 今天的记录状态。
+     * @param canEdit 该日期是否还能写入；只读回看时为 false。
+     * @param backfillDate 可补记的最近一天；没有时为 null。
+     */
+    data class Scheduled(
+        val pillIndex: Int,
+        val pillKind: PillKind,
+        val planDate: LocalDate,
+        val reminderTime: LocalTime?,
+        val record: PillRecordState,
+        val canEdit: Boolean,
+        override val backfillDate: LocalDate?,
+    ) : MedicationOverview {
+
+        override val canMark: Boolean get() = canEdit && record is PillRecordState.NotRecorded
+
+        override val canUndo: Boolean get() = canEdit && record is PillRecordState.Taken
+
+        /** 今天的实际服用时点；未记录时为 null。 */
+        val takenAt: Instant? get() = (record as? PillRecordState.Taken)?.takenAt
+
+        /** 写入时的本地偏移，用于按当时钟点展示历史。 */
+        val offsetMinutes: Int get() = (record as? PillRecordState.Taken)?.offsetMinutes ?: 0
+    }
+
+    companion object {
+
+        fun of(summary: PillTodaySummary, thumbnail: PillboxThumbnail?): MedicationOverview =
+            when (summary) {
+                PillTodaySummary.NotConfigured -> NotConfigured
+                PillTodaySummary.NoPlanForToday -> NoPlanToday
+                is PillTodaySummary.Configured -> Scheduled(
+                    pillIndex = summary.state.pillIndex,
+                    pillKind = summary.state.pillKind,
+                    planDate = summary.state.planDate,
+                    reminderTime = summary.state.reminderTime,
+                    record = summary.state.record,
+                    canEdit = summary.state.canEditRecord,
+                    backfillDate = thumbnail?.latestMissingDateBefore(summary.state.planDate),
+                )
+            }
+    }
+}
+
+/**
+ * 专注卡是否可以开始计时。
+ *
+ * 已有运行中或暂停中的会话时不重复开始，由专注页负责暂停与结束。
+ */
+val FocusTodaySummary.canStart: Boolean get() = running == null
