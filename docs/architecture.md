@@ -62,9 +62,9 @@
   深层导航在对应功能 Issue 中按需引入。
 - **骨架阶段直接用 `:core:testing` 提供数据**：`app` 主源码依赖
   内存态模块与合成数据，便于先跑通四栏。`:core:data` 已提供真实存储与清除数据，
-  药盒已通过 `RoomPillboxStore` 接入（#4）；经期、专注与今日动作仍用内存模块，
-  待 #7 / #8 / #9 接入 Store 后替换，届时把 `:core:testing`
-  依赖改为仅调试构建或移除，避免测试替身进入发布包。
+  药盒已通过 `RoomPillboxStore` 接入（#4），经期已通过 `RoomPeriodStore` 接入（#7）；
+  专注与今日动作仍用内存模块，待 #8 / #9 接入 Store 后替换，
+  届时把 `:core:testing` 依赖改为仅调试构建或移除，避免测试替身进入发布包。
 
 ## 3. 关键能力的落地方式
 
@@ -125,7 +125,7 @@ PILLBOX/
 | 模块 | 接入文件 | 后续 Issue |
 | --- | --- | --- |
 | 药盒 | `feature/medbox/MedboxScreen.kt` | #4 #5 |
-| 经期 | `feature/period/PeriodScreen.kt` | #6 #7 |
+| 经期 | `feature/period/PeriodScreen.kt`、`SymptomPanel.kt` | #6 #7 |
 | 专注 | `feature/focus/FocusScreen.kt` | #8 |
 | 今日 | `feature/today/TodayScreen.kt` | #9 |
 | 持久化 | 新增 `:core:data` | #3 |
@@ -221,11 +221,11 @@ emulator -avd pillbox_api35
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
 | Gradle 构建 | 通过 | `./gradlew :app:assembleDebug` 成功 |
-| 单元测试 | 通过 | `:core:model` 46 项、`:core:testing` 39 项、`:core:data` 7 项，共 92 项（覆盖月历与经期场景、药板与服药记录、存储、清除与锁屏文案） |
+| 单元测试 | 通过 | `:core:model` 61 项、`:core:testing` 39 项、`:core:data` 13 项，共 113 项（覆盖月历与经期场景、快记合并与清除、药板与服药记录、存储、清除与锁屏文案） |
 | 本地存储 | 通过 | Room 2.8.5，schema v1 导出；仪器测试验证关闭重开后记录可读、自然键保留 id、暂停态恢复与 schema 一致 |
 | 清除数据 | 通过 | 设置页二次确认；仪器测试与模拟器流程验证取消通知、单事务清空、摘要回到 S0 |
 | 备份与隐私 | 通过（模拟器） | `BackupPolicyTest` 验证 `allowBackup = false` 且提取规则排除普通与设备保护存储全部目录；真机 E12 仍待 #10 验收 |
-| 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器；`:core:data` 8 项、`:app` 7 项仪器测试通过 |
+| 模拟器安装启动 | 通过 | Android 15 (API 35) x86_64 模拟器；`:core:data` 14 项、`:app` 14 项仪器测试通过 |
 | 四个 Tab 切换 | 通过 | 今日 / 药盒 / 经期 / 专注 均可进入 |
 | 底部栏图标 + 文字 | 通过 | 截图中四个标签文字可见 |
 | 选中态形状与文字提示 | 通过 | 指示条 + 加粗标签 |
