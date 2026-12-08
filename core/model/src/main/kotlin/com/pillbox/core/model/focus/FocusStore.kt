@@ -23,6 +23,13 @@ interface FocusStore {
     /** 按 `id` upsert；内存快照立即更新，落库在串行队列中执行。 */
     fun save(session: FocusSession)
 
+    /**
+     * 按 `id` 删除一条会话。
+     *
+     * 内存快照立即移除，落库在串行队列中执行；删除不存在的 `id` 是幂等的。
+     */
+    fun delete(id: String)
+
     /** 清空内存快照；数据库由清除数据流程统一处理，这里不再删行。 */
     fun clear()
 }

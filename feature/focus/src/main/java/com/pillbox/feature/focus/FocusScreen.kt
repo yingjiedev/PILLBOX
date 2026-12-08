@@ -35,6 +35,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
 import java.time.LocalDate
@@ -50,11 +51,21 @@ fun FocusScreen(
     summary: FocusTodaySummary,
     sessions: List<FocusSession>,
     today: LocalDate,
+    week: FocusWeekSummary,
+    canGoNextWeek: Boolean,
+    historyDates: List<LocalDate>,
+    historyDate: LocalDate,
+    historySessions: List<FocusSession>,
     onStart: (Int) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
     onCancel: () -> Unit,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onSelectHistoryDate: (LocalDate) -> Unit,
+    onEditSession: (FocusSession) -> Unit,
+    onDeleteSession: (FocusSession) -> Unit,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
 ) {
@@ -126,6 +137,22 @@ fun FocusScreen(
                 }
             }
         }
+
+        FocusWeekCard(
+            week = week,
+            canGoNextWeek = canGoNextWeek,
+            onPreviousWeek = onPreviousWeek,
+            onNextWeek = onNextWeek,
+        )
+
+        FocusHistoryCard(
+            dates = historyDates,
+            selectedDate = historyDate,
+            sessions = historySessions,
+            onSelectDate = onSelectHistoryDate,
+            onEdit = onEditSession,
+            onDelete = onDeleteSession,
+        )
 
         PillboxCard {
             Column(
@@ -353,7 +380,7 @@ private fun SessionRow(session: FocusSession) {
     }
 }
 
-private fun statusText(session: FocusSession): String = when (session.status) {
+internal fun statusText(session: FocusSession): String = when (session.status) {
     FocusStatus.COMPLETED -> "已完成"
     FocusStatus.CANCELLED -> "已取消"
     FocusStatus.RUNNING -> "进行中"
@@ -364,7 +391,7 @@ private fun statusText(session: FocusSession): String = when (session.status) {
  *
  * 时区变化后仍显示当时的钟点，而不是换算后的时间。
  */
-private fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
+internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
     val time = java.time.OffsetDateTime.ofInstant(
         instant,
         java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60),
@@ -387,7 +414,7 @@ private fun formatClockTime(seconds: Int): String {
 }
 
 /** 把秒数格式化为「小时 分钟」或「分钟」。 */
-private fun formatDuration(seconds: Int): String {
+internal fun formatDuration(seconds: Int): String {
     val totalMinutes = seconds / 60
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60

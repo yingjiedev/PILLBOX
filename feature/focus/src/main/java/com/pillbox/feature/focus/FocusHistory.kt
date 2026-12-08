@@ -1,0 +1,275 @@
+package com.pillbox.feature.focus
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxStatusChip
+import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusSessionEdit
+import java.time.LocalDate
+
+/**
+ * 历史会话卡。
+ *
+ * 上半部分列出有记录的日期，选中后展示该日的会话明细：
+ * 开始与结束时间、时长与状态。明细支持更正归属日与时长，也可以删除整段会话。
+ */
+@Composable
+internal fun FocusHistoryCard(
+    dates: List<LocalDate>,
+    selectedDate: LocalDate,
+    sessions: List<FocusSession>,
+    onSelectDate: (LocalDate) -> Unit,
+    onEdit: (FocusSession) -> Unit,
+    onDelete: (FocusSession) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PillboxCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PillboxHeader(
+                title = "历史会话",
+                subtitle = if (dates.isEmpty()) "还没有历史记录" else "共 " + dates.size.toString() + " 天有记录",
+            )
+            if (dates.isEmpty()) {
+                Text(
+                    text = "完成一段专注后，这里会按日期列出历史记录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            } else {
+                // 日期多时横向滚动，不把卡片撑成一长列。
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dates.take(MAX_DATE_CHIPS).forEach { date ->
+                        FilterChip(
+                            selected = date == selectedDate,
+                            onClick = { onSelectDate(date) },
+                            label = { Text(date.monthValue.toString() + "/" + date.dayOfMonth.toString()) },
+                        )
+                    }
+                }
+                if (dates.size > MAX_DATE_CHIPS) {
+                    Text(
+                        text = "只显示最近 " + MAX_DATE_CHIPS.toString() + " 天。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PillboxColor.OnSurfaceMuted,
+                    )
+                }
+                HorizontalDivider(color = PillboxColor.Divider)
+                if (sessions.isEmpty()) {
+                    Text(
+                        text = "这一天还没有会话。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                } else {
+                    sessions.forEach { session ->
+                        HistorySessionRow(
+                            session = session,
+                            onEdit = { onEdit(session) },
+                            onDelete = { onDelete(session) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 历史会话的一行：时间、时长、状态，以及更正与删除入口。 */
+@Composable
+private fun HistorySessionRow(
+    session: FocusSession,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = formatClock(session.startedAt, session.offsetMinutes) + " – " +
+                        formatClockEnd(session),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurface,
+                )
+                Text(
+                    text = if (session.status == FocusStatus.CANCELLED) {
+                        "取消前 " + formatDuration(session.activeSeconds)
+                    } else {
+                        formatDuration(session.activeSeconds) +
+                            (session.targetSeconds?.let { " · 目标 " + formatDuration(it) } ?: "")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
+            PillboxStatusChip(
+                text = statusText(session),
+                containerColor = when (session.status) {
+                    FocusStatus.COMPLETED -> PillboxColor.FocusContainer
+                    FocusStatus.CANCELLED -> PillboxColor.Background
+                    FocusStatus.RUNNING -> PillboxColor.AccentContainer
+                },
+                contentColor = when (session.status) {
+                    FocusStatus.COMPLETED -> PillboxColor.Focus
+                    FocusStatus.CANCELLED -> PillboxColor.OnSurfaceMuted
+                    FocusStatus.RUNNING -> PillboxColor.OnAccentContainer
+                },
+            )
+        }
+        if (session.status == FocusStatus.COMPLETED) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onEdit) { Text("更正") }
+                TextButton(onClick = onDelete) { Text("删除") }
+            }
+        }
+    }
+}
+
+/**
+ * 更正会话的对话框。
+ *
+ * 只开放归属日与累计时长两项；运行中与已取消的会话没有更正入口。
+ */
+@Composable
+fun SessionEditorDialog(
+    session: FocusSession,
+    maxDate: LocalDate,
+    onClose: () -> Unit,
+    onSave: (FocusSessionEdit) -> Unit,
+) {
+    var dateText by rememberSaveable(session.id) { mutableStateOf(session.date.toString()) }
+    var minutesText by rememberSaveable(session.id) {
+        mutableStateOf((session.activeSeconds / 60).toString())
+    }
+    var error by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    val date = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+    val minutes = minutesText.toIntOrNull()
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("更正会话") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("归属日与时长会影响今日与本周合计，改完立即重算。")
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = {
+                        dateText = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("归属日期") },
+                    supportingText = { Text("YYYY-MM-DD · 不晚于 " + maxDate) },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = {
+                        minutesText = it.filter { ch -> ch.isDigit() }.take(4)
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("实际时长") },
+                    suffix = { Text("分钟") },
+                    supportingText = { Text("1–" + MAX_EDIT_MINUTES + " 分钟") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                error = when {
+                    date == null -> "请输入有效日期，格式为 YYYY-MM-DD。"
+                    date > maxDate -> "归属日期不能晚于今天。"
+                    minutes == null || minutes !in 1..MAX_EDIT_MINUTES ->
+                        "请输入 1 至 " + MAX_EDIT_MINUTES + " 之间的时长。"
+                    else -> null
+                }
+                if (error == null) {
+                    onSave(
+                        FocusSessionEdit(
+                            id = session.id,
+                            date = date!!,
+                            activeSeconds = minutes!! * 60,
+                        ),
+                    )
+                }
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("取消") } },
+    )
+}
+
+/** 删除会话的确认对话框。删除后该段不再计入今日与本周合计。 */
+@Composable
+fun DeleteSessionDialog(
+    session: FocusSession,
+    onClose: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("删除这段会话") },
+        text = {
+            Text("删除后这段会话不再计入今日与本周合计，且无法撤销。")
+        },
+        confirmButton = {
+            // 确认按钮与列表里的「删除」入口用不同文案，避免读屏与点击时混淆。
+            TextButton(onClick = {
+                onConfirm()
+                onClose()
+            }) { Text("确认删除") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("取消") } },
+    )
+}
+
+/** 结束时刻文案；没有结束点时按开始点加累计时长兜底。 */
+private fun formatClockEnd(session: FocusSession): String {
+    val ended = session.displayEndedAt ?: return "—"
+    return formatClock(ended, session.offsetMinutes)
+}
+
+private const val MAX_DATE_CHIPS = 14
+private const val MAX_EDIT_MINUTES = 1440

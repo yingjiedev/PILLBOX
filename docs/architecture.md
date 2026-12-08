@@ -76,6 +76,17 @@
 | 后台计时 | 计时状态以绝对时点持久化，运行时从存储恢复而非依赖内存计时器 | #8 |
 | 真机调试 | `adb install` + `adb shell am start`，USB 调试与无线调试均可 | 本 Issue |
 
+### 周统计与历史会话
+
+周统计的规则放在 `core/model/focus/FocusWeek.kt`，是纯 Kotlin 的计算：
+周从周一开始，会话按开始日整段归属，只计已完成的会话。
+规则独立于界面与存储，因此跨午夜、跨月、跨年与闰日都能用普通 JVM 测试覆盖。
+
+专注页的周统计卡与历史会话卡在 `feature/focus/` 下：
+周统计卡显示所在周的合计、段数与口径说明；
+历史会话卡列出有记录的日期，选中后展示该日的会话明细，并支持更正归属日与时长、删除会话。
+更正与删除都写回同一份持久化记录，今日页与周统计一起重算。
+
 ### 后台计时的关键约束
 
 专注计时不依赖 `Handler` 或 `Timer` 保持存活。运行态由
@@ -137,7 +148,7 @@ PILLBOX/
 | --- | --- | --- |
 | 药盒 | `feature/medbox/MedboxScreen.kt` | #4 #5 |
 | 经期 | `feature/period/PeriodScreen.kt`、`SymptomPanel.kt` | #6 #7 |
-| 专注 | `feature/focus/FocusScreen.kt` | #8 |
+| 专注 | `feature/focus/FocusScreen.kt`、`FocusStats.kt`、`FocusHistory.kt` | #8 #12 |
 | 今日 | `feature/today/TodayScreen.kt` | #9 |
 | 持久化 | 新增 `:core:data` | #3 |
 

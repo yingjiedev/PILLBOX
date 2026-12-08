@@ -291,8 +291,14 @@ PeriodTodaySummary
 ```text
 FocusModule
   todaySummary(): FocusTodaySummary
+  sessionsOn(date): List<FocusSession>          # 指定日期的会话，只读
+  sessionsIn(from, to): List<FocusSession>      # 闭区间内的会话，只读
+  sessionDates(): List<LocalDate>               # 有记录的日期，倒序，只读
+  weekSummary(date): FocusWeekSummary           # date 所在周的统计，只读
   start(presetSeconds: Int): Result<FocusSession>
   pause() / resume() / finish() / cancel()
+  updateSession(edit): Result<FocusSession>     # 更正归属日与时长
+  deleteSession(id): Result<Unit>              # 删除一段会话
 
 FocusTodaySummary
   totalSeconds: Int                # 归属日为今天、status = completed 的会话合计
@@ -301,9 +307,39 @@ FocusTodaySummary
   carryOver: FocusSession?         # 归属日为昨天、结束于今天的会话，只读
 RunningSession
   id, startedAt: Instant, elapsedSeconds: Int, state: Running | Paused
+FocusWeekSummary
+  weekStart: LocalDate             # 本周的周一
+  weekEnd: LocalDate               # 本周的周日
+  totalSeconds: Int                # 本周已完成会话的合计秒数
+  sessionCount: Int                # 本周已完成会话的段数
+  days: List<FocusDayStat>         # 周一到周日七天的每日合计
+  isEmpty: Boolean                 # 本周没有已完成会话
 ```
 
 跨午夜会话结束后归属的是昨天，次日的今日合计为 0。为让用户看到刚完成的会话，`carryOver` 只带最近一条这类会话，展示为一行只读记录并标注「已计入昨日」；它不进入今天的合计，也不构成历史列表（历史会话在 #12）。超过一天后不再返回，避免 `todaySummary` 变成查询接口。
+
+#### 4.2.1 周统计口径（#12）
+
+- 周从**周一**开始，到周日结束，共七天。统计落在 `FocusWeek.startOf(date)` 所在的周。
+- 只计 `status = completed` 的会话；已取消与进行中的会话既不计入时长，也不计入段数。
+- 会话按归属日（开始日）整段归属，跨午夜会话不在周界拆分：
+  周日 23:40 开始、跨到周一 00:20 结束的一段，整段计入周日的那个周，下一周不含它。
+- 没有记录时 `totalSeconds` 与 `sessionCount` 都是 0，同时 `isEmpty` 为真；
+  界面显示「本周还没有记录」，不把 0 分钟当成一个统计结果。
+- 今日页与专注页读同一份记录：会话被更正或删除后，两处的今日合计与本周合计同步重算。
+
+#### 4.2.2 会话的更正与删除（#12）
+
+- `updateSession(edit)` 只开放两项：归属日与累计时长。
+  - 改归属日时整段会话平移到该日期，开始钟点不变，
+    因此「归属日 = 开始时刻所在的本地日期」仍然成立。
+  - 改累计时长时结束时刻按「开始 + 新时长」重算；暂停时间不单独还原。
+  - 归属日不得晚于今天，否则返回 `Error(FutureSession)`。
+  - 运行中的会话返回 `Error(SessionRunning)`；已取消的会话返回 `Error(SessionNotEditable)`。
+  - 会话不存在时返回 `Error(SessionNotFound)`。
+- `deleteSession(id)` 删除一段会话；删除不存在的会话幂等成功。
+  运行中的会话不能删除，返回 `Error(SessionRunning)`。
+- 两种操作都写回同一份持久化记录，写后今日页与周统计一起重算，不留派生缓存。
 
 提供方与调用方：
 
@@ -314,7 +350,10 @@ RunningSession
 | `PillboxModule.markTaken` / `undo` | 药盒 | 今日页、药盒 | 写；幂等；调用后刷新提醒 |
 | `PeriodModule.todaySummary` | 经期 | 今日页 | 只读 |
 | `FocusModule.todaySummary` | 专注 | 今日页 | 只读 |
+| `FocusModule.weekSummary` | 专注 | 今日页、专注页 | 只读 |
+| `FocusModule.sessionsOn/sessionsIn/sessionDates` | 专注 | 专注页 | 只读 |
 | `FocusModule.start/pause/resume/finish/cancel` | 专注 | 今日页、专注页 | 写 |
+| `FocusModule.updateSession/deleteSession` | 专注 | 专注页 | 写；幂等 |
 
 ### 4.3 写入信号与今日页刷新
 
@@ -324,7 +363,9 @@ ChangeSignal
 ```
 
 - 药盒、经期、专注三个模块都实现 `ChangeSignal`；写入成功后发出新的计数。
-- 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调：药盒模块跟随存储快照（首次异步加载也会发出），经期与专注模块用持久计数。
+- 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调：药盒与专注模块跟随存储快照（首次异步加载也会发出），经期模块用持久计数。
+- 专注的周统计与今日合计都从同一份快照派生，因此会话被更正或删除后，
+  专注页与今日页会在同一次刷新里一起更新。
 - 今日页把三个写入信号合并为一个刷新信号，任一模块写入后都重新读取摘要，
   回到同一份持久化记录，不缓存可变状态（约定 §3.1）。
 - 今日页不缓存摘要：每次渲染都调用三个模块的 `todaySummary()`，

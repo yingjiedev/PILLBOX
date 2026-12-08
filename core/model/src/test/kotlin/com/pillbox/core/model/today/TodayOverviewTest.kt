@@ -1,6 +1,7 @@
 package com.pillbox.core.model.today
 
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeeklyStats
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillRecordState
 import com.pillbox.core.model.medbox.PillTodaySummary
@@ -33,6 +34,7 @@ class TodayOverviewTest {
             period = PeriodTodaySummary.NoRecord,
             focus = emptyFocus(),
             thumbnail = null,
+            focusWeek = emptyWeek(),
         )
 
         assertEquals(MedicationOverview.NotConfigured, overview.medication)
@@ -49,6 +51,7 @@ class TodayOverviewTest {
             period = PeriodTodaySummary.NoRecord,
             focus = emptyFocus(),
             thumbnail = null,
+            focusWeek = emptyWeek(),
         )
 
         assertEquals(MedicationOverview.NoPlanToday, overview.medication)
@@ -189,6 +192,7 @@ class TodayOverviewTest {
         period = PeriodTodaySummary.NoRecord,
         focus = emptyFocus(),
         thumbnail = thumbnail,
+        focusWeek = emptyWeek(),
     )
 
     private fun thumbnail(
@@ -226,4 +230,7 @@ class TodayOverviewTest {
         running = null,
         carryOver = null,
     )
+
+    /** 没有任何会话的一周。 */
+    private fun emptyWeek() = FocusWeeklyStats.summarize(emptyList(), today)
 }

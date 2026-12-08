@@ -4,10 +4,6 @@ import com.pillbox.core.model.clock.FakeMonotonicTimer
 import com.pillbox.core.model.clock.MutableClock
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -282,28 +278,5 @@ class FocusServiceTest {
         )
 
         assertEquals("f_newer", service.todaySummary().running?.id)
-    }
-}
-
-/** 内存态专注存储，模拟真实实现的快照语义。 */
-private class FakeFocusStore(
-    initial: List<FocusSession> = emptyList(),
-    override var isLoaded: Boolean = true,
-) : FocusStore {
-
-    private val state = MutableStateFlow(initial)
-
-    override val sessions: StateFlow<List<FocusSession>> = state.asStateFlow()
-
-    override suspend fun awaitLoaded() = Unit
-
-    override fun save(session: FocusSession) {
-        state.update { all ->
-            (all.filterNot { it.id == session.id } + session).sortedBy { it.startedAt }
-        }
-    }
-
-    override fun clear() {
-        state.value = emptyList()
     }
 }
