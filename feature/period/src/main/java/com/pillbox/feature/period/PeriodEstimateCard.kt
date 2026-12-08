@@ -27,7 +27,7 @@ import java.time.LocalDate
  * 估算与实际记录分开表达：
  * - 卡片标题写明「估算」，读屏用户不会把它当成已记录的事实。
  * - 正文说明参考了哪些历史记录、周期长度是多少、估算有多不确定。
- * - 服药期间以实际记录为主，估算只作参考。
+ * - 服药期间不给范围，只说明以实际记录为主。
  *
  * 估算只基于用户自己的出血记录，不推断排卵期或生育窗口。
  *
@@ -59,7 +59,7 @@ fun PeriodEstimateCard(
                 EstimateCondition.SUFFICIENT -> SufficientEstimateBody(estimate)
                 EstimateCondition.HIGHLY_VARIABLE -> VariableEstimateBody(estimate)
                 EstimateCondition.INSUFFICIENT_HISTORY -> InsufficientEstimateBody(estimate)
-                EstimateCondition.ON_MEDICATION -> MedicationEstimateBody(estimate)
+                EstimateCondition.ON_MEDICATION -> MedicationEstimateBody()
             }
         }
     }
@@ -128,58 +128,45 @@ private fun InsufficientEstimateBody(estimate: PeriodEstimate) {
         text = if (tooOld) {
             "补录或更新最近的出血记录后会重新计算。"
         } else {
-            "需要至少 " + estimate.requiredSamples + " 次完整周期记录，现在有 " +
-                estimate.sampleCount + " 次。继续记录出血起止日期即可。"
+            "需要至少 " + estimate.requiredSamples + " 个完整周期样本（相邻两次出血开始日之间的间隔），" +
+                "现在有 " + estimate.sampleCount + " 个。继续记录出血起止日期即可。"
         },
         style = MaterialTheme.typography.bodyMedium,
         color = PillboxColor.OnSurfaceVariant,
     )
 }
 
-/** 服药期间：以实际记录为主，估算只作参考。 */
+/** 服药期间：以实际记录为主，不给估算范围。 */
 @Composable
-private fun MedicationEstimateBody(estimate: PeriodEstimate) {
-    val range = estimate.range
-    val basis = estimate.basis
-
+private fun MedicationEstimateBody() {
     Text(
-        text = if (range != null) {
-            "服药期间，预计下次出血：" + formatRange(range.start, range.end)
-        } else {
-            "服药期间暂不估算。"
-        },
+        text = "服药期间暂不估算。",
         style = MaterialTheme.typography.titleMedium,
         color = PillboxColor.OnSurface,
         modifier = Modifier.semantics {
-            contentDescription = if (range != null) {
-                "服药期间的估算参考：" + rangeDescription(range)
-            } else {
-                "服药期间暂不提供估算"
-            }
+            contentDescription = "服药期间暂不提供估算"
         },
     )
-    if (basis != null) {
-        BasisText(basis)
-    }
     Text(
-        text = "服药期间以实际记录为准，估算只作参考，不代表用药效果或避孕结论。",
+        text = "服药期间以实际记录为准，不再显示估算范围，也不代表用药效果或避孕结论。",
         style = MaterialTheme.typography.bodySmall,
         color = PillboxColor.OnSurfaceVariant,
     )
 }
 
-/** 依据行：列出参考了哪些历史记录与周期长度。 */
+/** 依据行：逐个周期列出参考的起止日与周期长度。 */
 @Composable
 private fun BasisText(basis: EstimateBasis) {
-    val dates = basis.referenceStarts.joinToString("、") { formatDay(it) }
-    val cycles = basis.referenceStarts.size - 1
+    val cycles = basis.samples.joinToString("、") { sample ->
+        formatDay(sample.start) + "→" + formatDay(sample.nextStart)
+    }
     Text(
-        text = "参考 " + cycles + " 次周期：" + dates + "；周期长度 " +
+        text = "参考 " + basis.samples.size + " 个周期：" + cycles + "；周期长度 " +
             basis.shortestCycle + "–" + basis.longestCycle + " 天。",
         style = MaterialTheme.typography.bodyMedium,
         color = PillboxColor.OnSurfaceVariant,
         modifier = Modifier.semantics {
-            contentDescription = "估算依据：参考 " + cycles + " 次周期，周期长度 " +
+            contentDescription = "估算依据：参考 " + basis.samples.size + " 个周期，周期长度 " +
                 basis.shortestCycle + " 到 " + basis.longestCycle + " 天"
         },
     )

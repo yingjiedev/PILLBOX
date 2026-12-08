@@ -69,7 +69,7 @@ class PeriodEstimateServiceTest {
 
         val before = service.estimate(today)
         assertEquals(EstimateCondition.SUFFICIENT, before.condition)
-        assertEquals(LocalDate.of(2026, 12, 22), before.range!!.start)
+        assertEquals(LocalDate.of(2026, 12, 21), before.range!!.start)
 
         // 补录一次更早的出血：周期样本变多，锚点不变，区间按新的最短与最长周期收敛。
         service.upsertPeriod(
@@ -78,7 +78,7 @@ class PeriodEstimateServiceTest {
 
         val after = service.estimate(today)
         assertEquals(4, after.sampleCount)
-        assertEquals(LocalDate.of(2026, 12, 22), after.range!!.start)
+        assertEquals(LocalDate.of(2026, 12, 21), after.range!!.start)
     }
 
     @Test
@@ -103,14 +103,13 @@ class PeriodEstimateServiceTest {
 
         assertEquals(EstimateCondition.SUFFICIENT, service.estimate(today).condition)
 
-        // 建立药板后进入服药期间：条件变为以实际记录为主。
+        // 建立药板后进入服药期间：条件变为以实际记录为主，不再给日期范围。
         medication.change(onMedication = true)
 
         val during = service.estimate(today)
         assertEquals(EstimateCondition.ON_MEDICATION, during.condition)
-        // 服药期间仍保留参考范围，但依据不变。
-        assertNotNull(during.range)
-        assertEquals(LocalDate.of(2026, 12, 22), during.range!!.start)
+        assertNull(during.range)
+        assertNotNull(during.basis)
 
         // 停用服药计划后回到足够记录的条件。
         medication.change(onMedication = false)
@@ -126,9 +125,9 @@ class PeriodEstimateServiceTest {
 
         val estimate = service.estimate(today)
 
-        // 估算只给出出血开始日期范围，不含任何排卵或生育信息。
+        // 估算只给出出血开始日期范围，不含任何排卵或生育信息；服药期间不给范围。
         assertEquals(EstimateCondition.ON_MEDICATION, estimate.condition)
-        assertNotNull(estimate.range)
+        assertNull(estimate.range)
         assertNull(estimate.basis?.referenceStarts?.firstOrNull { it.isAfter(today) })
     }
 

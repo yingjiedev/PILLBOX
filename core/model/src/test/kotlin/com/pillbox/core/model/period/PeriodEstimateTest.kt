@@ -12,7 +12,7 @@ import org.junit.Test
  *
  * 对应 Issue #11 的验收条件：
  * 为足够记录、历史不足、记录变化较大和服药期间分别定义显示条件；
- * 以日期范围展示估算并说明依据与不确定性。
+ * 以日期范围展示估算并说明依据与不确定性，不承诺某一个确定的日期。
  */
 class PeriodEstimateTest {
 
@@ -37,9 +37,10 @@ class PeriodEstimateTest {
         assertEquals(EstimateCondition.SUFFICIENT, estimate.condition)
         val range = estimate.range
         assertNotNull(range)
-        // 锚点是 11-24，周期 28 天：下次预计从 12-22 开始，到 12-22 结束。
-        assertEquals(LocalDate.of(2026, 12, 22), range!!.start)
-        assertEquals(LocalDate.of(2026, 12, 22), range.end)
+        // 锚点是 11-24，周期稳定在 28 天：区间仍至少 3 天，不收敛成单日。
+        assertEquals(LocalDate.of(2026, 12, 21), range!!.start)
+        assertEquals(LocalDate.of(2026, 12, 23), range.end)
+        assertEquals(PeriodEstimator.MIN_RANGE_DAYS, range.days)
     }
 
     @Test
@@ -81,6 +82,19 @@ class PeriodEstimateTest {
     }
 
     @Test
+    fun `只有一段记录时不给出范围`() {
+        val history = listOf(
+            period("bl_1", LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 28)),
+        )
+
+        val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
+
+        assertEquals(EstimateCondition.INSUFFICIENT_HISTORY, estimate.condition)
+        assertEquals(0, estimate.sampleCount)
+        assertNull(estimate.range)
+    }
+
+    @Test
     fun `完全没有记录时不算估算`() {
         val estimate = PeriodEstimator.estimate(emptyList(), today, onMedication = false)
 
@@ -108,12 +122,29 @@ class PeriodEstimateTest {
     }
 
     @Test
-    fun `服药期间标记为以实际记录为主`() {
+    fun `周期跨度正好七天时不标记为变化较大`() {
+        val history = listOf(
+            period("bl_1", LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 5)),
+            period("bl_2", LocalDate.of(2026, 9, 29), LocalDate.of(2026, 10, 3)),
+            period("bl_3", LocalDate.of(2026, 11, 3), LocalDate.of(2026, 11, 7)),
+            period("bl_4", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 5)),
+        )
+
+        val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
+
+        // 周期 28、35、28 天，跨度正好 7 天：仍按稳定处理。
+        assertEquals(7, estimate.basis!!.spreadDays)
+        assertEquals(EstimateCondition.SUFFICIENT, estimate.condition)
+    }
+
+    @Test
+    fun `服药期间不给估算范围`() {
         val estimate = PeriodEstimator.estimate(stableHistory(), today, onMedication = true)
 
         assertEquals(EstimateCondition.ON_MEDICATION, estimate.condition)
-        // 服药期间仍给出参考范围，但条件单独标明。
-        assertNotNull(estimate.range)
+        // 服药期间以实际记录为主，不给出日期范围。
+        assertNull(estimate.range)
+        assertNotNull(estimate.basis)
     }
 
     @Test
@@ -136,6 +167,45 @@ class PeriodEstimateTest {
     }
 
     @Test
+    fun `估算区间结束日正好是今天时不算过时`() {
+        val history = listOf(
+            period("bl_1", LocalDate.of(2026, 8, 17), LocalDate.of(2026, 8, 21)),
+            period("bl_2", LocalDate.of(2026, 9, 14), LocalDate.of(2026, 9, 18)),
+            period("bl_3", LocalDate.of(2026, 10, 12), LocalDate.of(2026, 10, 16)),
+            period("bl_4", LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 13)),
+        )
+
+        val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
+
+        // 锚点 11-09 + 28 天正好是今天：窗口还没过去，仍给范围。
+        assertEquals(EstimateCondition.SUFFICIENT, estimate.condition)
+        assertEquals(today, estimate.range!!.start)
+        assertTrue(estimate.range!!.days >= PeriodEstimator.MIN_RANGE_DAYS)
+    }
+
+    @Test
+    fun `区间起点早于今天时只给出剩下的日期`() {
+        val history = listOf(
+            period("bl_1", LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 5)),
+            period("bl_2", LocalDate.of(2026, 8, 15), LocalDate.of(2026, 8, 19)),
+            period("bl_3", LocalDate.of(2026, 9, 9), LocalDate.of(2026, 9, 13)),
+            period("bl_4", LocalDate.of(2026, 10, 20), LocalDate.of(2026, 10, 24)),
+        )
+
+        // 周期 45、25、41 天；今天 11-25 已进入 11-14 到 12-04 的窗口。
+        val estimate = PeriodEstimator.estimate(
+            history,
+            LocalDate.of(2026, 11, 25),
+            onMedication = false,
+        )
+
+        assertEquals(EstimateCondition.HIGHLY_VARIABLE, estimate.condition)
+        // 起点不早于今天，不会给已经过去的日期标估算。
+        assertEquals(LocalDate.of(2026, 11, 25), estimate.range!!.start)
+        assertEquals(LocalDate.of(2026, 12, 4), estimate.range!!.end)
+    }
+
+    @Test
     fun `估算依据列出参考的记录与周期长度`() {
         val estimate = PeriodEstimator.estimate(stableHistory(), today, onMedication = false)
 
@@ -145,6 +215,7 @@ class PeriodEstimateTest {
         assertEquals(4, basis!!.referenceStarts.size)
         assertEquals(listOf(28, 28, 28), basis.cycleLengths)
         assertEquals(LocalDate.of(2026, 11, 24), basis.lastStart)
+        assertNotNull(basis.samples.firstOrNull { it.start == LocalDate.of(2026, 9, 29) })
     }
 
     @Test
@@ -163,18 +234,54 @@ class PeriodEstimateTest {
     }
 
     @Test
-    fun `跨度大的历史不会被算成两个周期`() {
-        // 同一天的两段出血不构成一次周期。
-        val history = listOf(
-            period("bl_1", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 5)),
-            period("bl_1b", LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 4)),
-            period("bl_2", LocalDate.of(2026, 10, 29), LocalDate.of(2026, 11, 2)),
+    fun `进行中的区间不会吞掉之后的历史记录`() {
+        // 补录一段没有结束日的出血：它不能与之后已结束的区间合并成一段。
+        val history = stableHistory() + BleedingPeriod(
+            id = "bl_open",
+            startDate = LocalDate.of(2026, 8, 4),
+            endDate = null,
         )
 
         val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
 
-        // 只有 28 天这一段算作周期样本。
-        assertEquals(1, estimate.sampleCount)
+        assertEquals(4, estimate.sampleCount)
+        assertEquals(listOf(28, 28, 28, 28), estimate.basis!!.cycleLengths)
+        assertEquals(LocalDate.of(2026, 11, 24), estimate.basis!!.lastStart)
+    }
+
+    @Test
+    fun `重叠的出血记录不会把锚点往后推`() {
+        // 同一次出血被记成两段：11-24 起的一段与 11-26 起的重叠段。
+        val history = stableHistory() + period(
+            "bl_overlap",
+            LocalDate.of(2026, 11, 26),
+            LocalDate.of(2026, 11, 30),
+        )
+
+        val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
+
+        // 合并后锚点仍是 11-24，周期样本不受重叠段影响。
+        assertEquals(LocalDate.of(2026, 11, 24), estimate.basis!!.lastStart)
+        assertEquals(listOf(28, 28, 28), estimate.basis!!.cycleLengths)
+        assertEquals(LocalDate.of(2026, 12, 21), estimate.range!!.start)
+    }
+
+    @Test
+    fun `重叠记录不会被算成两个周期`() {
+        val history = listOf(
+            period("bl_1", LocalDate.of(2026, 9, 3), LocalDate.of(2026, 9, 7)),
+            period("bl_2", LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 5)),
+            period("bl_2b", LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 4)),
+            period("bl_3", LocalDate.of(2026, 10, 29), LocalDate.of(2026, 11, 2)),
+            period("bl_4", LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 30)),
+        )
+
+        val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
+
+        // 10-02 的重叠段并入 10-01 起的同一段，周期仍是 28 / 28 / 28 天。
+        assertEquals(listOf(28, 28, 28), estimate.basis!!.cycleLengths)
+        assertEquals(LocalDate.of(2026, 11, 26), estimate.basis!!.lastStart)
+        assertEquals(3, estimate.sampleCount)
     }
 
     @Test
@@ -190,7 +297,8 @@ class PeriodEstimateTest {
 
         assertEquals(EstimateCondition.SUFFICIENT, estimate.condition)
         assertEquals(listOf(28, 28, 28), estimate.basis!!.cycleLengths)
-        assertEquals(LocalDate.of(2027, 2, 9), estimate.range!!.start)
+        assertEquals(LocalDate.of(2027, 2, 8), estimate.range!!.start)
+        assertEquals(LocalDate.of(2027, 2, 10), estimate.range!!.end)
     }
 
     @Test
@@ -233,9 +341,10 @@ class PeriodEstimateTest {
 
         val estimate = PeriodEstimator.estimate(history, today, onMedication = false)
 
-        // 锚点是 12-05，下次预计从 2027-01-02 开始。
+        // 锚点是 12-05，下次预计从 2027-01-02 前后开始。
         assertEquals(LocalDate.of(2026, 12, 5), estimate.basis!!.lastStart)
-        assertEquals(LocalDate.of(2027, 1, 2), estimate.range!!.start)
+        assertEquals(LocalDate.of(2027, 1, 1), estimate.range!!.start)
+        assertEquals(LocalDate.of(2027, 1, 3), estimate.range!!.end)
     }
 
     @Test

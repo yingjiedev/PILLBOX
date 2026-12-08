@@ -66,8 +66,8 @@ class PeriodEstimateFlowTest {
 
         // 估算以日期范围展示，并说明参考了哪些历史记录。
         compose.onNodeWithText("下次出血估算").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("预计下次出血：12 月 22 日").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("估算依据：参考 3 次周期，周期长度 28 到 28 天")
+        compose.onNodeWithText("预计下次出血：12 月 21 日 – 12 月 23 日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("估算依据：参考 3 个周期，周期长度 28 到 28 天")
             .performScrollTo()
             .assertIsDisplayed()
     }
@@ -94,14 +94,14 @@ class PeriodEstimateFlowTest {
         launch(stableHistory())
         openTab(PillboxTab.PERIOD)
 
-        compose.onNodeWithText("预计下次出血：12 月 22 日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("预计下次出血：12 月 21 日 – 12 月 23 日").performScrollTo().assertIsDisplayed()
 
         // 补录一次更早的出血：周期样本变多，依据随之改变。
         repeat(4) { previousMonth() }
         tapDay("2026 年 8 月 4 日，周二")
         tap("记录 8 月 4 日开始出血")
 
-        compose.onNodeWithContentDescription("估算依据：参考 4 次周期，周期长度 28 到 28 天")
+        compose.onNodeWithContentDescription("估算依据：参考 4 个周期，周期长度 28 到 28 天")
             .performScrollTo()
             .assertIsDisplayed()
     }
@@ -126,9 +126,9 @@ class PeriodEstimateFlowTest {
         launch(stableHistory())
         openTab(PillboxTab.PERIOD)
 
-        compose.onNodeWithText("预计下次出血：12 月 22 日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("预计下次出血：12 月 21 日 – 12 月 23 日").performScrollTo().assertIsDisplayed()
 
-        // 建立药板后进入服药期间：说明方式改为以实际记录为主。
+        // 建立药板后进入服药期间：不再给日期范围，只说明以实际记录为主。
         pillboxStore.save(
             PillboxRecords(
                 boards = listOf(
@@ -142,10 +142,13 @@ class PeriodEstimateFlowTest {
             ),
         )
 
-        compose.onNodeWithText("服药期间，预计下次出血：12 月 22 日").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("服药期间以实际记录为准，估算只作参考，不代表用药效果或避孕结论。")
+        compose.onNodeWithText("服药期间暂不估算。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("服药期间以实际记录为准，不再显示估算范围，也不代表用药效果或避孕结论。")
             .performScrollTo()
             .assertIsDisplayed()
+        // 月历上不再出现估算标记。
+        compose.onNodeWithContentDescription("2026 年 12 月 22 日，周二，估算可能开始出血")
+            .assertDoesNotExist()
     }
 
     /** 启动应用；经期与药盒都用内存态存储。 */

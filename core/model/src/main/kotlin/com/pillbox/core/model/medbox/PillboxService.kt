@@ -70,12 +70,6 @@ class PillboxService(
     override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
 
     /**
-     * 当前药板在 [today] 这一天的缩略图。
-     *
-     * 今天落在刚换下的上一块板时优先显示那一块，
-     * 与今日摘要里的粒序保持一致；没有药板时返回 null。
-     */
-    /**
      * 该日期是否落在服药计划内。
      *
      * 药板覆盖该日期即视为服药期间，包含药板内的安慰剂日：
@@ -85,6 +79,12 @@ class PillboxService(
     override fun isOnMedication(date: LocalDate): Boolean =
         records.boardOn(date) != null
 
+    /**
+     * 当前药板在 [today] 这一天的缩略图。
+     *
+     * 今天落在刚换下的上一块板时优先显示那一块，
+     * 与今日摘要里的粒序保持一致；没有药板时返回 null。
+     */
     override fun thumbnail(today: LocalDate): PillboxThumbnail? {
         val data = records
         val board = data.boardOn(today) ?: data.currentBoard() ?: return null

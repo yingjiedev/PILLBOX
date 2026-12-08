@@ -190,7 +190,7 @@ fun PeriodScreen(
                     estimatedDates = estimatedDates,
                     onSelect = { selected = it },
                 )
-                CalendarLegend()
+                CalendarLegend(showEstimate = estimate.hasRange)
             }
         }
 
@@ -475,11 +475,12 @@ private fun CalendarCell(
     }
 }
 
-/** 图例：形状与位置说明，避免只靠颜色识别。 */
+/** 图例：形状与位置说明，避免只靠颜色识别。没有估算范围时不说明空心圈。 */
 @Composable
-private fun CalendarLegend() {
+private fun CalendarLegend(showEstimate: Boolean) {
+    val estimate = if (showEstimate) "　底部空心圈：估算范围" else ""
     Text(
-        text = "顶部圆点：今天　底部实心圆点：已记录出血　底部空心圈：估算范围　圆环：选中",
+        text = "顶部圆点：今天　底部实心圆点：已记录出血" + estimate + "　圆环：选中",
         style = MaterialTheme.typography.bodySmall,
         color = PillboxColor.OnSurfaceVariant,
     )

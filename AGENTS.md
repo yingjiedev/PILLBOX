@@ -4,7 +4,7 @@
 
 - PILLBOX 是一款中文移动 App。首版采用离线优先与免登录设计，底部入口为「今日、药盒、经期、专注」。
 - 以 [README](README.md) 了解项目范围，以 [GitHub 路线图](https://github.com/yingjiedev/PILLBOX/issues/1) 和相关 Issue 的验收条件为实现依据。首发平台、技术栈、目录布局和开发命令随 [初始化 Issue](https://github.com/yingjiedev/PILLBOX/issues/2) 落地后更新到仓库文档。
-- 按首版 Issue 实现用户设置的优思悦 28 粒药板、服药提醒与记录、经期和症状记录、专注计时。日期估算和每周专注统计安排在 v0.2。
+- 按首版 Issue 实现用户设置的优思悦 28 粒药板、服药提醒与记录、经期和症状记录、专注计时，以及基于个人出血记录的日期估算。每周专注统计安排在 v0.2。
 
 ## 模块边界与状态
 
