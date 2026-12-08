@@ -31,6 +31,12 @@ import com.pillbox.core.model.focus.FocusStatus
 fun FocusScreen(
     sessions: List<FocusSession>,
     totalSeconds: Int,
+    /**
+     * 模块的写入版本号。
+     *
+     * 页面在别处写入（例如今日页）后重新读取会话列表。
+     */
+    revision: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     Column(

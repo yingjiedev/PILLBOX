@@ -32,9 +32,14 @@ import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.FocusModule
+import com.pillbox.core.model.contract.PeriodModule
+import com.pillbox.core.model.contract.PillboxModule
+import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.testing.InMemoryFocusModule
 import com.pillbox.core.testing.InMemoryPeriodModule
 import com.pillbox.core.testing.SampleData
@@ -43,6 +48,7 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import kotlinx.coroutines.flow.combine
 
 /**
  * App 骨架。
@@ -68,10 +74,21 @@ fun PillboxApp(
     } ?: PillboxTab.TODAY
 
     val today by observeLocalDate(medicationClock)
-    // 经期与专注仍由骨架的合成数据驱动。
-    val sampleClock = remember { SampleData.baseClock() }
-    val period = remember { InMemoryPeriodModule(clock = sampleClock) }
-    val focus = remember { InMemoryFocusModule(clock = sampleClock) }
+    // 经期与专注仍由骨架的合成数据驱动，待各自接入真实 Store 后替换。
+    val sampleClock = medicationClock
+    val period = remember {
+        InMemoryPeriodModule(
+            clock = sampleClock,
+            periods = listOf(SampleData.ongoingBleedingSince(sampleClock.today())),
+            symptoms = listOf(SampleData.symptomOn(sampleClock.today())),
+        )
+    }
+    val focus = remember {
+        InMemoryFocusModule(
+            clock = sampleClock,
+            sessions = listOf(SampleData.completedFocusSessionOn(sampleClock.today(), sampleClock)),
+        )
+    }
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
@@ -116,12 +133,17 @@ fun PillboxApp(
         ) {
             composable(PillboxRoute.TODAY) {
                 key(dataGeneration.intValue) {
-                    val summary by remember(pillbox, today) { pillbox.observeSummary(today) }
-                        .collectAsState(initial = pillbox.summaryOn(today))
-                    TodayScreen(
-                        pillSummary = summary,
+                    TodayDestination(
+                        pillbox = pillbox,
                         period = period,
                         focus = focus,
+                        today = today,
+                        onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
+                        onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
+                        onOpenSymptom = { date ->
+                            navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
+                        },
+                        onOpenFocus = { navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true } },
                         onOpenSettings = {
                             navController.navigate(PillboxRoute.SETTINGS) {
                                 launchSingleTop = true
@@ -158,9 +180,12 @@ fun PillboxApp(
             }
             composable(PillboxRoute.PERIOD) {
                 key(dataGeneration.intValue) {
+                    // 写入后让页面重新读取区间，避免显示旧数据。
+                    val revision by remember(period) { period.version }.collectAsState(0)
                     PeriodScreen(
                         period = period,
                         today = sampleClock.today(),
+                        externalRevision = revision,
                     )
                 }
             }
@@ -174,19 +199,23 @@ fun PillboxApp(
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     ?: sampleClock.today()
                 key(dataGeneration.intValue) {
+                    val revision by remember(period) { period.version }.collectAsState(0)
                     PeriodScreen(
                         period = period,
                         today = sampleClock.today(),
                         initialDate = initialDate,
+                        externalRevision = revision,
                     )
                 }
             }
             composable(PillboxRoute.FOCUS) {
                 key(dataGeneration.intValue) {
+                    val revision by remember(focus) { focus.version }.collectAsState(0)
                     val summary = focus.todaySummary()
                     FocusScreen(
-                        sessions = focus.sessionsOn(SampleData.BASE_DATE),
+                        sessions = focus.sessionsOn(sampleClock.today()),
                         totalSeconds = summary.totalSeconds,
+                        revision = revision,
                     )
                 }
             }
@@ -199,6 +228,53 @@ fun PillboxApp(
             }
         }
     }
+}
+
+/**
+ * 今日页的装配。
+ *
+ * 今日页每次渲染都从三个模块读摘要，不缓存可变状态；
+ * 三个模块的写入信号合并为一个刷新信号，
+ * 任一模块写入后首页都回到同一份记录（约定 §3.1）。
+ */
+@Composable
+private fun TodayDestination(
+    pillbox: PillboxModule,
+    period: PeriodModule,
+    focus: FocusModule,
+    today: LocalDate,
+    onOpenMedbox: () -> Unit,
+    onOpenPeriod: () -> Unit,
+    onOpenSymptom: (LocalDate) -> Unit,
+    onOpenFocus: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    // 三个模块的版本号合并：任一模块写入后重新读取摘要。
+    val revision by remember(pillbox, period, focus) {
+        combine(pillbox.version, period.version, focus.version) { p, s, f -> p + s + f }
+    }.collectAsState(0)
+
+    val overview = remember(revision, today) {
+        TodayOverview.of(
+            medication = pillbox.summaryOn(today),
+            period = period.todaySummary(),
+            focus = focus.todaySummary(),
+            thumbnail = pillbox.thumbnail(today),
+        )
+    }
+
+    TodayScreen(
+        overview = overview,
+        today = today,
+        onMarkTaken = { pillbox.markTaken(today) },
+        onUndo = { pillbox.undo(today) },
+        onStartFocus = { focus.start(FocusPreset.QUICK_START_SECONDS) },
+        onOpenMedbox = onOpenMedbox,
+        onOpenPeriod = onOpenPeriod,
+        onOpenSymptom = onOpenSymptom,
+        onOpenFocus = onOpenFocus,
+        onOpenSettings = onOpenSettings,
+    )
 }
 
 @Composable
