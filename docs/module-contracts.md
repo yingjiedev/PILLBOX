@@ -356,7 +356,7 @@ PeriodModule.symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
 - 字段与取值类型不匹配时返回 `INVALID_SYMPTOM_VALUE`，不写入。
 - 字段、取值与标签的映射集中在 `core:model` 的 `SymptomFields.kt`，界面与业务模块共用一份。
 
-### 4.5 与其他模块的确认项
+### 4.6 与其他模块的确认项
 
 | 事项 | 确认方 |
 | --- | --- |

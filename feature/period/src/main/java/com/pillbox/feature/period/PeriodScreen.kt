@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +87,9 @@ fun PeriodScreen(
     var editing by remember { mutableStateOf<BleedingPeriod?>(null) }
     var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+
+    // 换了日期或月份，上一条写入错误就不再适用于当前选中日。
+    LaunchedEffect(selected, month) { message = null }
 
     // 记录变化后从同一份持久化记录重算界面，不再依赖本地修订号。
     val records by remember(period) { period.observeRecords() }

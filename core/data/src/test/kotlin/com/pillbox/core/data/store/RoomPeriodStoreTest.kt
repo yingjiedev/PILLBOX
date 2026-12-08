@@ -1,6 +1,8 @@
 package com.pillbox.core.data.store
 
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.MoodLevel
+import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.store.BleedingPeriodStore
@@ -8,6 +10,7 @@ import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -109,6 +112,63 @@ class RoomPeriodStoreTest {
     }
 
     @Test
+    fun writeBeforeLoadKeepsExistingRowsAndMergesFields() = runTest {
+        val periods = FakePeriodStore(listOf(period))
+        // 库里 12-07 已有「无痛经」。
+        val symptoms = FakeSymptomStore(listOf(symptom))
+        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+
+        // 首次加载还没完成就写入：同一天只填情绪，另加一条新日期。
+        store.save(
+            PeriodRecords(
+                symptoms = listOf(
+                    SymptomDay(date = symptom.date, mood = MoodLevel.CALM),
+                    SymptomDay(date = LocalDate.of(2026, 12, 8), pain = PainLevel.MILD),
+                ),
+            ),
+        )
+        store.awaitPendingWrites()
+
+        // 同一天：内存里的情绪生效，库里的痛经不被清掉。
+        assertEquals(
+            SymptomDay(date = symptom.date, pain = PainLevel.NONE, mood = MoodLevel.CALM),
+            symptoms.symptomOn(symptom.date),
+        )
+        // 新日期落库；库里既有的区间没有被误删。
+        assertNotNull(symptoms.symptomOn(LocalDate.of(2026, 12, 8)))
+        assertEquals(listOf(period), periods.periods)
+        // 会话内的快照同时含已载记录与这次改动。
+        assertEquals(2, store.records.value.symptoms.size)
+        assertEquals(1, store.records.value.periods.size)
+    }
+
+    @Test
+    fun clearBeforeLoadDoesNotResurrectRows() = runTest {
+        val periods = FakePeriodStore(listOf(period))
+        val symptoms = FakeSymptomStore(listOf(symptom))
+        var cleared = 0
+        val store = RoomPeriodStore(
+            periods = periods,
+            symptoms = symptoms,
+            clearAll = {
+                cleared++
+                periods.periods.clear()
+                symptoms.symptoms.clear()
+            },
+            scope = backgroundScope,
+        )
+
+        // 加载未完成就清除：已载数据不能被回填，否则界面上会重新出现刚删掉的记录。
+        store.clear()
+        store.awaitPendingWrites()
+
+        assertEquals(1, cleared)
+        assertEquals(PeriodRecords(), store.records.value)
+        assertTrue(periods.periods.isEmpty())
+        assertTrue(symptoms.symptoms.isEmpty())
+    }
+
+    @Test
     fun clearDropsQueuedWritesAndResetsSnapshot() = runTest {
         val periods = FakePeriodStore(listOf(period))
         val symptoms = FakeSymptomStore(listOf(symptom))
@@ -125,6 +185,10 @@ class RoomPeriodStoreTest {
         )
         store.awaitLoaded()
 
+        // 先排一次写入，再清除：队列里的旧提交必须被 generation 令牌丢弃。
+        store.save(
+            PeriodRecords(symptoms = listOf(symptom.copy(pain = PainLevel.SEVERE))),
+        )
         store.clear()
         store.awaitPendingWrites()
 
@@ -132,12 +196,19 @@ class RoomPeriodStoreTest {
         assertEquals(PeriodRecords(), store.records.value)
         assertTrue(periods.periods.isEmpty())
         assertTrue(symptoms.symptoms.isEmpty())
+        // 队列里的旧提交被 generation 令牌丢弃：没有跑差集删除，数据只由 clearAll 处理。
+        assertEquals(0, periods.deletes)
+        assertEquals(0, symptoms.deletes)
     }
 
     private class FakePeriodStore(
         initial: List<BleedingPeriod> = emptyList(),
     ) : BleedingPeriodStore {
         val periods: MutableList<BleedingPeriod> = initial.toMutableList()
+
+        /** 落库时的删除次数：用来确认清除后排队的旧提交没有继续做差集删除。 */
+        var deletes: Int = 0
+            private set
 
         override suspend fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
             periods.filter { it.startDate <= to && (it.endDate ?: LocalDate.MAX) >= from }
@@ -148,6 +219,7 @@ class RoomPeriodStoreTest {
         }
 
         override suspend fun deletePeriod(id: String) {
+            deletes++
             periods.removeAll { it.id == id }
         }
     }
@@ -156,6 +228,10 @@ class RoomPeriodStoreTest {
         initial: List<SymptomDay> = emptyList(),
     ) : SymptomDayStore {
         val symptoms: MutableList<SymptomDay> = initial.toMutableList()
+
+        /** 落库时的删除次数：用来确认清除后排队的旧提交没有继续做差集删除。 */
+        var deletes: Int = 0
+            private set
 
         override suspend fun symptomOn(date: LocalDate): SymptomDay? =
             symptoms.firstOrNull { it.date == date }
@@ -169,6 +245,7 @@ class RoomPeriodStoreTest {
         }
 
         override suspend fun deleteSymptom(date: LocalDate) {
+            deletes++
             symptoms.removeAll { it.date == date }
         }
     }
