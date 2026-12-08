@@ -228,7 +228,7 @@ PillboxModule
   undo(date: LocalDate): Result                 # 无记录时幂等成功
   refreshReminders()                            # 换板 / 改时间后由药盒调用
   reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?   # 供 #5 排程
-  thumbnail(today: LocalDate): PillboardThumbnail?   # 药板缩略图；未建板时为 null
+  thumbnail(today: LocalDate): PillboxThumbnail?    # 药板缩略图；未建板时为 null
 
 PillTodaySummary
   NotConfigured                                 # 未建立药板，界面显示设置入口
@@ -244,18 +244,19 @@ PillState
   reminderTime: LocalTime?         # 未设置提醒时为 null
   canEditRecord: Boolean           # 今天落在可写药板时为 true（含换板当天的上一板）
 
-PillboardThumbnail                              # 药板缩略图，只读
+PillboxThumbnail                               # 药板缩略图，只读
   boardId, startDate, endDate, pillCount, activeCount
   todayIndex: Int?                              # 今天对应的粒序；今天不在本板内时为 null
-  slots: List<ThumbnailSlot(index, date, kind, state)>
-  ThumbnailSlot.state: Taken | NotRecorded | Planned
+  slots: List<PillboxThumbnailSlot(index, date, kind, state, writable)>
+  PillboxThumbnailSlot.state: TAKEN | NOT_RECORDED | PLANNED
+  PillboxThumbnailSlot.writable: Boolean       # 该粒此刻是否还能写入；换板后仅刚换下那块板的最后一天可写
 ```
 
 - `markTaken(date)`：`date` 不属于任何药板时返回 `Error(NoBoardForDate)`，不写记录；属于当前板的过去日期允许补记；所属板已结束时一般只读回看，但换板当天仍可补记上一板最后一粒。
 - `undo(date)` 删除该日记录；无记录时也返回成功，便于重复点击。已结束板上无记录时同样幂等成功。
 - 药盒的 `recordTaken(date, actual)` 接收归属日与带偏移的实际服用时点，用于补记和更正。归属日与实际事件时点允许跨过午夜；未来日期和未来实际时点不可保存。换板后旧板只读，例外是换板当天仍可补记上一板最后一粒；当前板过了最后一个计划日也只读。
 - #4 的建板日期对应用户输入的粒序，第 1 粒的计划日期由该日期向前推算。当前板最后一个计划日开始可以确认下一板，下一板第 1 粒的计划日期须在当前板结束之后。
-- `thumbnail(today)` 的粒状态与药盒页一致：已服用为 `Taken`，计划日期已到但没有记录为 `NotRecorded`，未来计划日为 `Planned`。今日页用它显示药板概览，并据此找出最近一天可补记的记录；该图只含粒序、日期、类型与状态，不含服用时点等明细。
+- `thumbnail(today)` 的粒状态与药盒页一致：已服用为 `TAKEN`，计划日期已到但没有记录为 `NOT_RECORDED`，未来计划日为 `PLANNED`。每粒还带 `writable`：该粒此刻是否还能写入，换板后只有刚换下那块板的最后一天可写。今日页用它显示药板概览，并据此找出最近一天「仍可写入且未记录」的日期作为补记入口，避免提示可以补记而实际写入被拒；该图只含粒序、日期、类型、状态与可写性，不含服用时点等明细。
 - `summaryOn(date)` 与 `todaySummary()` 的区别只在于归属日：界面在跨过午夜或时区切换后用同一份日期取初值，避免与流错开一天（约定 §1.3）。
 
 ```text
@@ -314,11 +315,12 @@ RunningSession
 
 ```text
 ChangeSignal
-  version: Flow<Int>       # 数据变化后自增；首次收集时立即发出当前版本
+  version: Flow<Int>       # 写入信号：数据变化后发出新计数；首次收集时立即发出当前计数
 ```
 
-- 药盒、经期、专注三个模块都实现 `ChangeSignal`；写入成功后版本号自增。
-- 今日页把三个版本号合并为一个刷新信号，任一模块写入后都重新读取摘要，
+- 药盒、经期、专注三个模块都实现 `ChangeSignal`；写入成功后发出新的计数。
+- 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调：药盒模块跟随存储快照（首次异步加载也会发出），经期与专注模块用持久计数。
+- 今日页把三个写入信号合并为一个刷新信号，任一模块写入后都重新读取摘要，
   回到同一份持久化记录，不缓存可变状态（约定 §3.1）。
 - 今日页不缓存摘要：每次渲染都调用三个模块的 `todaySummary()`，
   派生出的「能不能标记 / 能不能撤销 / 有没有可补记的昨天」等规则

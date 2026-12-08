@@ -1,6 +1,9 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +24,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +83,28 @@ class TodayFlowTest {
         tap("2026-11-25 至 2026-12-22 · 点按进入药盒")
         // 缩略图进入药盒页：药盒页显示当前药板与区间。
         compose.onNodeWithText("当前药板").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theThumbnailPaintsPlannedPillsSoTheyAreNotBlank() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+
+        // 缩略图整体读屏描述：整块一次性朗读，不逐格重复。
+        compose.onNodeWithContentDescription("计划中 15 粒", substring = true).assertExists()
+
+        // 「计划中」的格子必须真的画出来：找出缩略图里强调色容器的像素。
+        val thumbnail = compose.onNodeWithContentDescription("药板缩略图", substring = true)
+            .performScrollTo()
+        val bitmap = thumbnail.captureToImage().asAndroidBitmap()
+        var plannedPixels = 0
+        for (x in 0 until bitmap.width) {
+            for (y in 0 until bitmap.height) {
+                if (bitmap.getPixel(x, y) == 0xFFFBE9DC.toInt()) plannedPixels++
+            }
+        }
+        // 15 个方块各约 27×27 像素；这里只要求明显大于 0，防止整排计划格不可见。
+        assertTrue("计划中的格子应当可见，实际像素数：$plannedPixels", plannedPixels > 200)
     }
 
     @Test

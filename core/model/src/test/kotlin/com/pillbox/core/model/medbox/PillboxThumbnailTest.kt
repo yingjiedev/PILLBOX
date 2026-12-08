@@ -1,6 +1,10 @@
 package com.pillbox.core.model.medbox
 
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.period.PeriodTodaySummary
+import com.pillbox.core.model.today.MedicationOverview
+import com.pillbox.core.model.today.TodayOverview
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -8,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,6 +69,55 @@ class PillboxThumbnailTest {
     }
 
     @Test
+    fun pastSlotsStayWritableWhileTheCurrentBoardIsOpen() {
+        service.createBoard(clock.today(), 13).value()
+
+        val thumbnail = checkNotNull(service.thumbnail(clock.today()))
+        // 12-06 早于今天且仍在当前板上，可以补记。
+        assertTrue(thumbnail.slots[11].writable)
+        // 未来的计划日还没到，不能写入。
+        assertFalse(thumbnail.slots[13].writable)
+    }
+
+    @Test
+    fun afterSwitchingBoardsOnlyTheLastDayOfThePreviousBoardStaysWritable() {
+        val first = service.createBoard(clock.today(), 13).value()
+        // 第一块板的最后一天是 2026-12-22；当天换板后旧板转为只读。
+        clock.instant = Instant.parse("2026-12-22T02:00:00Z")
+        service.startNextBoard(first.id, LocalDate.parse("2026-12-23")).value()
+
+        val thumbnail = checkNotNull(service.thumbnail(clock.today()))
+        assertEquals(first.id, thumbnail.boardId)
+        // 12-21 已经不能写入，12-22 当天仍可补记。
+        assertFalse(thumbnail.slots[26].writable)
+        assertTrue(thumbnail.slots[27].writable)
+    }
+
+    @Test
+    fun thePreviousBoardOffersNoBackfillCandidateAfterSwitching() {
+        val first = service.createBoard(clock.today(), 13).value()
+        clock.instant = Instant.parse("2026-12-22T02:00:00Z")
+        service.startNextBoard(first.id, LocalDate.parse("2026-12-23")).value()
+
+        val today = clock.today()
+        val overview = TodayOverview.of(
+            medication = service.summaryOn(today),
+            period = PeriodTodaySummary.NoRecord,
+            focus = FocusTodaySummary(
+                totalSeconds = 0,
+                sessionCount = 0,
+                running = null,
+                carryOver = null,
+            ),
+            thumbnail = service.thumbnail(today),
+        )
+
+        val medication = overview.medication as MedicationOverview.Scheduled
+        // 旧板上更早的漏记日已经不能写入，不给出补记提示。
+        assertNull(medication.backfillDate)
+    }
+
+    @Test
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun theVersionSignalFollowsStoreChanges() = runTest {
         val versions = mutableListOf<Int>()
@@ -78,8 +132,6 @@ class PillboxThumbnailTest {
         assertTrue("版本号应随写入递增：$versions", versions.size >= 3)
         assertEquals(versions.sorted(), versions)
     }
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 
     private fun <T> com.pillbox.core.model.contract.WriteResult<T>.value() =
         (this as com.pillbox.core.model.contract.WriteResult.Ok).value

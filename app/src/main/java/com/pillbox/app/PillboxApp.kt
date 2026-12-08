@@ -209,13 +209,14 @@ fun PillboxApp(
                 }
             }
             composable(PillboxRoute.FOCUS) {
-                key(dataGeneration.intValue) {
-                    val revision by remember(focus) { focus.version }.collectAsState(0)
+                // 专注模块写入后重新读取会话列表与今日累计：
+                // 读取版本号即建立重组依赖，版本变化时重新装配这一段。
+                val revision by remember(focus) { focus.version }.collectAsState(0)
+                key(dataGeneration.intValue, revision) {
                     val summary = focus.todaySummary()
                     FocusScreen(
                         sessions = focus.sessionsOn(sampleClock.today()),
                         totalSeconds = summary.totalSeconds,
-                        revision = revision,
                     )
                 }
             }

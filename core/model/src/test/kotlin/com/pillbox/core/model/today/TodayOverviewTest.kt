@@ -1,8 +1,5 @@
 package com.pillbox.core.model.today
 
-import com.pillbox.core.model.clock.Clock
-import com.pillbox.core.model.focus.FocusSession
-import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillRecordState
@@ -14,7 +11,6 @@ import com.pillbox.core.model.period.PeriodTodaySummary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -113,6 +109,38 @@ class TodayOverviewTest {
     }
 
     @Test
+    fun aMissingDateThatCannotBeWrittenIsNotOfferedForBackfill() {
+        val medication = scheduled(
+            record = PillRecordState.NotRecorded,
+            thumbnail = thumbnail(
+                takenDates = emptySet(),
+                notRecordedDates = setOf(
+                    LocalDate.parse("2026-12-04"),
+                    LocalDate.parse("2026-12-06"),
+                ),
+                notWritableDates = setOf(LocalDate.parse("2026-12-06")),
+            ),
+        ).medication as MedicationOverview.Scheduled
+
+        // 12-06 已经不能写入（换板后旧板只读），只能退回到 12-04。
+        assertEquals(LocalDate.parse("2026-12-04"), medication.backfillDate)
+    }
+
+    @Test
+    fun nothingIsOfferedForBackfillWhenEveryMissingDateIsReadOnly() {
+        val medication = scheduled(
+            record = PillRecordState.NotRecorded,
+            thumbnail = thumbnail(
+                takenDates = emptySet(),
+                notRecordedDates = setOf(LocalDate.parse("2026-12-06")),
+                notWritableDates = setOf(LocalDate.parse("2026-12-06")),
+            ),
+        ).medication as MedicationOverview.Scheduled
+
+        assertNull(medication.backfillDate)
+    }
+
+    @Test
     fun todayIsNeverOfferedForBackfill() {
         val medication = scheduled(
             record = PillRecordState.NotRecorded,
@@ -165,6 +193,7 @@ class TodayOverviewTest {
     private fun thumbnail(
         takenDates: Set<LocalDate>,
         notRecordedDates: Set<LocalDate>,
+        notWritableDates: Set<LocalDate> = emptySet(),
     ): PillboxThumbnail {
         val slots = (notRecordedDates + takenDates).map { date ->
             PillboxThumbnailSlot(
@@ -176,6 +205,7 @@ class TodayOverviewTest {
                 } else {
                     PillboxThumbnailState.NOT_RECORDED
                 },
+                writable = date !in notWritableDates,
             )
         }
         return PillboxThumbnail(

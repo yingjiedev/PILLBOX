@@ -5,7 +5,6 @@ import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillRecordState
 import com.pillbox.core.model.medbox.PillTodaySummary
 import com.pillbox.core.model.medbox.PillboxThumbnail
-import com.pillbox.core.model.medbox.PillboxThumbnailState
 import com.pillbox.core.model.period.PeriodTodaySummary
 import java.time.Instant
 import java.time.LocalDate
@@ -115,24 +114,11 @@ sealed interface MedicationOverview {
                     reminderTime = summary.state.reminderTime,
                     record = summary.state.record,
                     canEdit = summary.state.canEditRecord,
-                    backfillDate = thumbnail.missingDateBefore(summary.state.planDate),
+                    backfillDate = thumbnail?.latestMissingDateBefore(summary.state.planDate),
                 )
             }
     }
 }
-
-/**
- * 最近的、计划日期早于 [date] 且没有记录的一天。
- *
- * 用于「跨日补记」：昨天或更早漏记时，今日页给出补记入口。
- * 未来日期与已记录日期都不算；已结束的板子上不可写，
- * 由 [PillTodaySummary.Configured] 的 `canEditRecord` 再判断。
- */
-private fun PillboxThumbnail?.missingDateBefore(date: LocalDate): LocalDate? =
-    this?.slots
-        ?.filter { it.date.isBefore(date) && it.state == PillboxThumbnailState.NOT_RECORDED }
-        ?.maxByOrNull { it.date }
-        ?.date
 
 /**
  * 专注卡是否可以开始计时。

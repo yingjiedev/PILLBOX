@@ -47,10 +47,13 @@ class PillboxService(
     private val records get() = store.records.value
 
     /**
-     * 写入版本号。
+     * 写入信号：每次读到新的存储快照后计数加一。
      *
      * 直接跟随存储快照：换板、撤销与清除数据都会改变快照，
      * 首次异步加载完成时也会发出，界面据此重新读取摘要。
+     *
+     * 计数只用于判断「有没有变过」，不承诺跨收集者可比或严格单调
+     * （约定 §4.3 的写入信号语义）。
      */
     override val version: Flow<Int> = store.records.scan(0) { acc, _ -> acc + 1 }
 
@@ -86,6 +89,7 @@ class PillboxService(
                     planDate.isAfter(today) -> PillboxThumbnailState.PLANNED
                     else -> PillboxThumbnailState.NOT_RECORDED
                 },
+                writable = data.isWritable(board, planDate, today),
             )
         }
         return PillboxThumbnail(

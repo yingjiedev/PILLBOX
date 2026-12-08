@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -338,8 +339,7 @@ private fun PillboardThumbnail(
             .fillMaxWidth()
             .clickable(onClick = onOpenMedbox)
             .semantics(mergeDescendants = true) {
-                contentDescription = "药板缩略图，${thumbnail.startDate} 至 ${thumbnail.endDate}，" +
-                    "第 1 至 ${thumbnail.pillCount} 粒，点按进入药盒"
+                contentDescription = thumbnailDescription(thumbnail)
             },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -376,38 +376,28 @@ private fun ThumbnailCell(
     isToday: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val description = buildString {
-        append("第 ${slot.index} 粒，${slot.date}")
-        append("，${slot.kind.label}")
-        append(
-            when (slot.state) {
-                PillboxThumbnailState.TAKEN -> "，已服用"
-                PillboxThumbnailState.NOT_RECORDED -> "，未记录"
-                PillboxThumbnailState.PLANNED -> "，计划中"
-            },
-        )
-        if (isToday) append("，今天")
-    }
-
     val shape = if (slot.state == PillboxThumbnailState.PLANNED) {
         RoundedCornerShape(2.dp)
     } else {
         CircleShape
     }
-    val background = when {
-        slot.state == PillboxThumbnailState.TAKEN -> PillboxColor.Accent
-        else -> Color.Transparent
+    // 颜色只作辅助识别：形状与描边共同区分「已服用 / 未记录 / 计划中」。
+    val background = when (slot.state) {
+        PillboxThumbnailState.TAKEN -> PillboxColor.Accent
+        PillboxThumbnailState.PLANNED -> PillboxColor.AccentContainer
+        PillboxThumbnailState.NOT_RECORDED -> Color.Transparent
     }
     val border = when {
         isToday -> BorderStroke(2.dp, PillboxColor.Accent)
-        slot.state == PillboxThumbnailState.NOT_RECORDED -> BorderStroke(1.dp, PillboxColor.OnSurfaceMuted)
-        else -> BorderStroke(1.dp, PillboxColor.Divider)
+        slot.state == PillboxThumbnailState.TAKEN -> null
+        else -> BorderStroke(1.dp, PillboxColor.OnSurfaceMuted)
     }
 
     Box(
         modifier = modifier
             .heightIn(min = 18.dp)
-            .semantics { contentDescription = description },
+            // 整块缩略图由父级一次性朗读，逐格不再重复，避免一次读出 28 条描述。
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -415,15 +405,24 @@ private fun ThumbnailCell(
                 .size(10.dp)
                 .clip(shape)
                 .background(background)
-                .then(
-                    if (slot.state == PillboxThumbnailState.NOT_RECORDED || isToday) {
-                        Modifier.border(border, shape)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .then(border?.let { Modifier.border(it, shape) } ?: Modifier),
         )
     }
+}
+
+/**
+ * 缩略图的读屏描述。
+ *
+ * 整块缩略图一次性朗读：日期范围、药片类型构成与各状态的粒数；
+ * 不逐格朗读，避免一次读出 28 条描述。
+ */
+private fun thumbnailDescription(thumbnail: PillboxThumbnail): String {
+    val taken = thumbnail.slots.count { it.state == PillboxThumbnailState.TAKEN }
+    val missing = thumbnail.slots.count { it.state == PillboxThumbnailState.NOT_RECORDED }
+    val planned = thumbnail.slots.count { it.state == PillboxThumbnailState.PLANNED }
+    return "药板缩略图，${thumbnail.startDate} 至 ${thumbnail.endDate}，" +
+        "共 ${thumbnail.pillCount} 粒，活性片 ${thumbnail.activeCount} 粒、安慰剂 ${thumbnail.placeboCount} 粒；" +
+        "已服用 $taken 粒，未记录 $missing 粒，计划中 $planned 粒；点按进入药盒"
 }
 
 /** 缩略图图例：形状说明，避免只靠颜色识别。 */
@@ -569,11 +568,14 @@ fun formatDuration(seconds: Int): String {
  *
  * 时区变化后仍显示当时的钟点，而不是换算后的时间（约定 §1.4）。
  */
-internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String =
-    java.time.OffsetDateTime.ofInstant(
+internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
+    val time = java.time.OffsetDateTime.ofInstant(
         instant,
         java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60),
-    ).toLocalTime().toString()
+    ).toLocalTime()
+    // 只显示到分钟：提醒时间也是 HH:mm，不出现秒与毫秒。
+    return "%02d:%02d".format(time.hour, time.minute)
+}
 
 /** 今天的日期文案。 */
 internal fun formatToday(today: LocalDate): String =

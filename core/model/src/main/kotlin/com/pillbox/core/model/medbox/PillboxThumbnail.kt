@@ -9,12 +9,14 @@ import java.time.LocalDate
  * @param date 该粒的计划日期。
  * @param kind 药片类型。
  * @param state 该粒当前的记录状态。
+ * @param writable 该粒此刻是否还能写入记录；换板后只有刚换下那块板的最后一天还能补记。
  */
 data class PillboxThumbnailSlot(
     val index: Int,
     val date: LocalDate,
     val kind: PillKind,
     val state: PillboxThumbnailState,
+    val writable: Boolean = true,
 )
 
 /**
@@ -60,4 +62,17 @@ data class PillboxThumbnail(
 
     /** 安慰剂数量。 */
     val placeboCount: Int get() = pillCount - activeCount
+
+    /**
+     * 最近的、计划日期早于 [date] 且仍可写入的一天。
+     *
+     * 用于「跨日补记」：昨天或更早漏记时，今日页给出补记入口。
+     * 未来日期、已记录日期与已经不能写入的日期都不算，
+     * 避免界面提示可以补记、实际写入却被拒绝。
+     */
+    fun latestMissingDateBefore(date: LocalDate): LocalDate? =
+        slots
+            .filter { it.date.isBefore(date) && it.state == PillboxThumbnailState.NOT_RECORDED && it.writable }
+            .maxByOrNull { it.date }
+            ?.date
 }
