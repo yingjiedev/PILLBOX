@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
@@ -66,22 +69,19 @@ internal fun FocusHistoryCard(
                     color = PillboxColor.OnSurfaceVariant,
                 )
             } else {
-                // 日期多时横向滚动，不把卡片撑成一长列。
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dates.take(MAX_DATE_CHIPS).forEach { date ->
+                // 日期多时横向滚动：只组合可见的日期，卡片高度不随记录天数增长；
+                // 全部有记录的日期都在列表里，避免更早的记录被截断后无法查看。
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag(HISTORY_DATES_TAG),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(dates, key = { it.toEpochDay() }) { date ->
                         FilterChip(
                             selected = date == selectedDate,
                             onClick = { onSelectDate(date) },
                             label = { Text(date.monthValue.toString() + "/" + date.dayOfMonth.toString()) },
                         )
                     }
-                }
-                if (dates.size > MAX_DATE_CHIPS) {
-                    Text(
-                        text = "只显示最近 " + MAX_DATE_CHIPS.toString() + " 天。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceMuted,
-                    )
                 }
                 HorizontalDivider(color = PillboxColor.Divider)
                 if (sessions.isEmpty()) {
@@ -152,9 +152,12 @@ private fun HistorySessionRow(
                 },
             )
         }
-        if (session.status == FocusStatus.COMPLETED) {
+        // 已完成的会话可更正也可删除；已取消的会话不能更正，但仍可删除。
+        if (session.status != FocusStatus.RUNNING) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onEdit) { Text("更正") }
+                if (session.status == FocusStatus.COMPLETED) {
+                    TextButton(onClick = onEdit) { Text("更正") }
+                }
                 TextButton(onClick = onDelete) { Text("删除") }
             }
         }
@@ -174,8 +177,10 @@ fun SessionEditorDialog(
     onSave: (FocusSessionEdit) -> Unit,
 ) {
     var dateText by rememberSaveable(session.id) { mutableStateOf(session.date.toString()) }
+    // 时长按分钟取整显示；用户没改这一项时保留原有秒数，不把不足一分钟的余数抹掉。
+    val originalMinutes = session.activeSeconds / 60
     var minutesText by rememberSaveable(session.id) {
-        mutableStateOf((session.activeSeconds / 60).toString())
+        mutableStateOf(originalMinutes.toString())
     }
     var error by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
     val date = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
@@ -222,7 +227,10 @@ fun SessionEditorDialog(
                 error = when {
                     date == null -> "请输入有效日期，格式为 YYYY-MM-DD。"
                     date > maxDate -> "归属日期不能晚于今天。"
-                    minutes == null || minutes !in 1..MAX_EDIT_MINUTES ->
+                    // 未改动时长时保留原值，不足一分钟的会话也能只改归属日。
+                    minutes == null -> "请输入 1 至 " + MAX_EDIT_MINUTES + " 之间的时长。"
+                    minutes == originalMinutes -> null
+                    minutes !in 1..MAX_EDIT_MINUTES ->
                         "请输入 1 至 " + MAX_EDIT_MINUTES + " 之间的时长。"
                     else -> null
                 }
@@ -231,7 +239,11 @@ fun SessionEditorDialog(
                         FocusSessionEdit(
                             id = session.id,
                             date = date!!,
-                            activeSeconds = minutes!! * 60,
+                            activeSeconds = if (minutes == originalMinutes) {
+                                session.activeSeconds
+                            } else {
+                                minutes!! * 60
+                            },
                         ),
                     )
                 }
@@ -271,5 +283,7 @@ private fun formatClockEnd(session: FocusSession): String {
     return formatClock(ended, session.offsetMinutes)
 }
 
-private const val MAX_DATE_CHIPS = 14
+/** 历史日期列表的测试标记；测试要靠它横向滚动到不在首屏的日期。 */
+private const val HISTORY_DATES_TAG = "focus-history-dates"
+
 private const val MAX_EDIT_MINUTES = 1440

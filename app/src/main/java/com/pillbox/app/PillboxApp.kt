@@ -237,8 +237,10 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // 周统计与历史跟随当前浏览的周与日期；改动会话后由同一份快照重算。
-    var weekAnchor by remember { mutableStateOf(today) }
-    var historyDate by remember { mutableStateOf(today) }
+    // 跨过午夜后「今天」变了，浏览的周也回到新的一周，避免停留在昨天那一周。
+    var weekAnchor by remember(today) { mutableStateOf(today) }
+    // 用户选中的历史日期；选中的那天没有记录时回退到最近一个有记录的日期。
+    var selectedHistoryDate by remember { mutableStateOf<LocalDate?>(null) }
     var editing by remember { mutableStateOf<FocusSession?>(null) }
     var deleting by remember { mutableStateOf<FocusSession?>(null) }
 
@@ -248,6 +250,10 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         .collectAsState(initial = focus.weekSummary(weekAnchor))
     val historyDates by remember(focus) { focus.observeSessionDates() }
         .collectAsState(initial = focus.sessionDates())
+    // 选中的那天若已没有记录（例如刚被删空），回退到最近一个有记录的日期。
+    val historyDate = selectedHistoryDate?.takeIf { historyDates.contains(it) }
+        ?: historyDates.firstOrNull()
+        ?: today
     val historySessions by remember(focus, historyDate) { focus.observeSessionsOn(historyDate) }
         .collectAsState(initial = focus.sessionsOn(historyDate))
     val summary = remember(focus, today, tick, sessions) { focus.todaySummary() }
@@ -286,7 +292,7 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         onCancel = { handle(focus.cancel()) },
         onPreviousWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).minusWeeks(1) },
         onNextWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).plusWeeks(1) },
-        onSelectHistoryDate = { historyDate = it },
+        onSelectHistoryDate = { selectedHistoryDate = it },
         onEditSession = { editing = it },
         onDeleteSession = { deleting = it },
         errorMessage = errorMessage,

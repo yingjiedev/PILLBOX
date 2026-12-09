@@ -1,11 +1,14 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -84,11 +87,12 @@ class FocusHistoryFlowTest {
 
         compose.onNodeWithText("历史会话").performScrollTo().assertIsDisplayed()
         // 有记录的日期按倒序列出。
-        compose.onNodeWithText("12/9").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("12/7").performScrollTo().assertIsDisplayed()
+        scrollToHistoryDates()
+        compose.onNodeWithText("12/9").assertIsDisplayed()
+        compose.onNodeWithText("12/7").assertIsDisplayed()
 
         // 选到 12-07 那天，会话详情给出起止时间与时长。
-        compose.onNodeWithText("12/7").performScrollTo().performClick()
+        selectHistoryDate("12/7")
         compose.onNodeWithText("09:00 – 09:15").performScrollTo().assertIsDisplayed()
     }
 
@@ -100,7 +104,7 @@ class FocusHistoryFlowTest {
         compose.onNodeWithText("本周累计 1 小时 5 分钟").performScrollTo().assertIsDisplayed()
 
         // 选到 12-07 那天，删掉那一段（15 分钟）。
-        compose.onNodeWithText("12/7").performScrollTo().performClick()
+        selectHistoryDate("12/7")
         compose.onNodeWithText("删除").performScrollTo().performClick()
         compose.onNodeWithText("确认删除").performClick()
 
@@ -114,7 +118,7 @@ class FocusHistoryFlowTest {
         openFocusTab()
 
         // 选到 12-07 那天（15 分钟），把它更正成 45 分钟。
-        compose.onNodeWithText("12/7").performScrollTo().performClick()
+        selectHistoryDate("12/7")
         compose.onNodeWithText("更正").performScrollTo().performClick()
         compose.onNodeWithText("15").performScrollTo().performTextReplacement("45")
         compose.onNodeWithText("保存").performClick()
@@ -132,7 +136,7 @@ class FocusHistoryFlowTest {
 
         // 在专注页删掉一段后回到今日页，合计同步更新。
         openFocusTab()
-        compose.onNodeWithText("12/7").performScrollTo().performClick()
+        selectHistoryDate("12/7")
         compose.onNodeWithText("删除").performScrollTo().performClick()
         compose.onNodeWithText("确认删除").performClick()
 
@@ -141,25 +145,105 @@ class FocusHistoryFlowTest {
         compose.onNodeWithText("本周累计 50 分钟 · 2 段").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun allRecordedDatesStayReachable() {
+        // 20 个有记录的日期都在同一条横向列表里，较早的日期不能被截断掉。
+        val sessions = (0 until 20).map { index ->
+            session(
+                "f_old_$index",
+                LocalDate.of(2026, 1, 1).plusDays(index.toLong()),
+                9,
+                0,
+                15 * 60,
+            )
+        }
+        launchAt(sessions)
+        openFocusTab()
+
+        // 最早的那个日期也在列表里：先滚到卡片，再在横向列表里滚到它，说明它没有被截断掉。
+        // 用精确匹配，避免与 1/10、1/11 等同月日期混淆。
+        compose.onNodeWithTag("focus-history-dates")
+            .performScrollTo()
+            .performScrollToNode(hasText("1/1", substring = false))
+        // 选中后能看到那一段会话的明细。
+        compose.onNodeWithText("1/1", substring = false).assertIsDisplayed().performClick()
+        compose.onNodeWithText("09:00 – 09:15").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aCancelledSessionCanBeDeleted() {
+        // 已取消的会话不能更正，但可以删除：界面上要有删除入口。
+        val cancelled = session("f_c", LocalDate.of(2026, 12, 7), 9, 0, 10 * 60)
+            .copy(status = FocusStatus.CANCELLED)
+        launchWith(listOf(cancelled))
+        openFocusTab()
+
+        selectHistoryDate("12/7")
+        // 没有「更正」入口，但有「删除」。
+        compose.onNodeWithText("更正").assertDoesNotExist()
+        compose.onNodeWithText("删除").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("删除").performScrollTo().performClick()
+        compose.onNodeWithText("确认删除").performClick()
+
+        // 删掉后没有记录了，历史卡回到空状态。
+        compose.onNodeWithText("完成一段专注后，这里会按日期列出历史记录。")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun editingOnlyTheDateKeepsAShortSession() {
+        // 不足一分钟的会话：只改归属日时保留原时长，不能被整分钟截断或卡住保存。
+        val short = session("f_s", LocalDate.of(2026, 12, 7), 9, 0, 45)
+        launchWith(listOf(short))
+        openFocusTab()
+
+        compose.onNodeWithText("12/7").performScrollTo().performClick()
+        compose.onNodeWithText("更正").performScrollTo().performClick()
+        compose.onNodeWithText("2026-12-07").performTextReplacement("2026-12-08")
+        compose.onNodeWithText("保存").performClick()
+
+        // 保存成功：会话移到 12/8，仍然列在那里。
+        compose.onNodeWithText("12/8").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("这一天还没有会话。").assertDoesNotExist()
+    }
+
+    /** 把历史日期列表滚到页面可见区域内；横向列表自己不会替页面向下滚动。 */
+    private fun scrollToHistoryDates() {
+        compose.onNodeWithTag("focus-history-dates").performScrollTo()
+    }
+
+    /** 选历史日期：先把列表滚到可见处，再在列表里滚到该日期并点选。 */
+    private fun selectHistoryDate(label: String) {
+        scrollToHistoryDates()
+        compose.onNodeWithTag("focus-history-dates")
+            .performScrollToNode(hasText(label, substring = false))
+        compose.onNodeWithText(label, substring = false).performClick()
+    }
+
     /** 切到专注页：底部栏的「专注」入口。 */
     private fun openFocusTab() {
         compose.onNodeWithContentDescription("专注，专注页，查看计时与今日累计").performClick()
     }
 
-    private fun launchAt() {
+    private fun launchAt(extraSessions: List<FocusSession> = emptyList()) {
         // 2026-12-09（周三）：本周为 12-07 至 12-13。
+        // 本周一 12-07 一段 15 分钟、今天两段 25 分钟：共 65 分钟、3 段。
+        launchWith(
+            listOf(
+                session("f_1", LocalDate.of(2026, 12, 7), 9, 0, 15 * 60),
+                session("f_2", LocalDate.of(2026, 12, 9), 9, 0, 25 * 60),
+                session("f_3", LocalDate.of(2026, 12, 9), 14, 0, 25 * 60),
+            ) + extraSessions,
+        )
+    }
+
+    /** 用给定的会话集合启动；集合里只有这些会话。 */
+    private fun launchWith(sessions: List<FocusSession>) {
         val clock = FixedClock(Instant.parse("2026-12-09T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
-        val today = clock.today()
         val pillbox = PillboxService(clock, store)
         val period = PeriodService(
             clock = clock,
             store = InMemoryPeriodStore(PeriodRecords()),
-        )
-        // 本周一 12-07 一段 15 分钟、今天两段 25 分钟：共 65 分钟、3 段。
-        val sessions = listOf(
-            session("f_1", today.minusDays(2), 9, 0, 15 * 60),
-            session("f_2", today, 9, 0, 25 * 60),
-            session("f_3", today, 14, 0, 25 * 60),
         )
         val focus = FocusService(clock, InMemoryFocusStore(sessions))
         compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
