@@ -68,9 +68,9 @@ class TodayFlowTest {
     fun marksAndUndoesTodaysPillFromTheTodayPage() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        compose.onNodeWithText("第 13 粒 · 活性片").assertIsDisplayed()
+        compose.onNodeWithText("第 13 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录").assertIsDisplayed()
-        compose.onNodeWithText("提醒时间 21:00").assertIsDisplayed()
+        compose.onNodeWithText("活性片 · 21:00 提醒").assertIsDisplayed()
 
         tap("标记已服用")
         compose.onNodeWithText("已服用").assertIsDisplayed()
@@ -106,10 +106,10 @@ class TodayFlowTest {
         var plannedPixels = 0
         for (x in 0 until bitmap.width) {
             for (y in 0 until bitmap.height) {
-                if (bitmap.getPixel(x, y) == 0xFFFBE9DC.toInt()) plannedPixels++
+                if (bitmap.getPixel(x, y) == 0xFFFBDDD9.toInt()) plannedPixels++
             }
         }
-        // 15 个方块各约 27×27 像素；这里只要求明显大于 0，防止整排计划格不可见。
+        // 15 个圆点各约 26dp；这里只要求明显大于 0，防止整排计划格不可见。
         assertTrue("计划中的格子应当可见，实际像素数：$plannedPixels", plannedPixels > 200)
     }
 
@@ -127,10 +127,11 @@ class TodayFlowTest {
     fun showsPeriodAndFocusSummaries() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        // 经期卡：昨天开始出血，今天是第 2 天。
-        compose.onNodeWithText("第 2 天 · 自 2026-12-06").performScrollTo().assertIsDisplayed()
-        // 专注卡：当日累计时长。
-        compose.onNodeWithText("今日累计 25 分钟").performScrollTo().assertIsDisplayed()
+        // 经期瓦片：昨天开始出血，今天是第 2 天。
+        compose.onNodeWithText("第 2 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
+        // 专注瓦片：当日累计时长。
+        compose.onNodeWithText("25 分钟").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已完成 1 段会话").performScrollTo().assertIsDisplayed()
     }
 

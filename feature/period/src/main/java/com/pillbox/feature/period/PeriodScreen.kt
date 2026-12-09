@@ -7,14 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -42,11 +42,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
@@ -69,6 +76,7 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * 经期页。
@@ -150,15 +158,22 @@ fun PeriodScreen(
         selected = if (target == YearMonth.from(today)) today else target.atDay(1)
     }
 
+    var tab by remember { mutableStateOf(0) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val calendarRequester = remember { BringIntoViewRequester() }
+    val symptomRequester = remember { BringIntoViewRequester() }
+    val trendRequester = remember { BringIntoViewRequester() }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PillboxHeader(
-            title = "经期",
+        PillboxPageHeader(
+            title = "经期与周期",
             subtitle = "记录与回看实际出血",
             trailing = {
                 PillboxStatusChip(
@@ -169,7 +184,21 @@ fun PeriodScreen(
             },
         )
 
-        PillboxCard {
+        PeriodTabs(
+            selected = tab,
+            onSelect = { index ->
+                tab = index
+                scope.launch {
+                    when (index) {
+                        0 -> calendarRequester.bringIntoView()
+                        1 -> symptomRequester.bringIntoView()
+                        else -> trendRequester.bringIntoView()
+                    }
+                }
+            },
+        )
+
+        PillboxCard(modifier = Modifier.bringIntoViewRequester(calendarRequester)) {
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,19 +236,41 @@ fun PeriodScreen(
         )
 
         // 快记面板只读写选中日期：切换日期时重新读取，不沿用上一天的编辑态。
-        SymptomPanel(
-            date = selected,
-            symptom = selectedSymptom,
-            onSelect = { field, value ->
-                refresh(period.setSymptom(selected, field, value))
-            },
-        )
+        Box(Modifier.bringIntoViewRequester(symptomRequester)) {
+            SymptomPanel(
+                date = selected,
+                symptom = selectedSymptom,
+                onSelect = { field, value ->
+                    refresh(period.setSymptom(selected, field, value))
+                },
+            )
+        }
 
         SymptomHistory(
             days = recordedDays,
             selected = selected,
             onSelect = { date -> selected = date },
         )
+
+        Box(Modifier.bringIntoViewRequester(trendRequester)) {
+            PillboxCard {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "激素趋势",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PillboxColor.OnSurface,
+                    )
+                    Text(
+                        text = "激素趋势与周期推断还在评估中，首版不提供，也不据此给出任何建议。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
+            }
+        }
 
         message?.let {
             Text(
@@ -269,6 +320,44 @@ fun PeriodScreen(
     }
 }
 
+/** 页面页签：周期日历、症状记录与激素趋势占位。 */
+@Composable
+private fun PeriodTabs(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        PERIOD_TABS.forEachIndexed { index, label ->
+            val active = index == selected
+            Column(
+                modifier = Modifier
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) PillboxColor.OnSurface else PillboxColor.OnSurfaceMuted,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(if (active) PillboxColor.Accent else Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
 /** 切月与回到今天。 */
 @Composable
 private fun MonthNavigation(
@@ -291,7 +380,7 @@ private fun MonthNavigation(
             }
             Text(
                 text = "${month.year} 年 ${month.monthValue} 月",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = PillboxColor.OnSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
@@ -398,6 +487,14 @@ private fun CalendarCell(
         }
     }
 
+    val dayColor = when {
+        isBleeding -> Color.White
+        isSelected -> PillboxColor.OnSurface
+        isEstimated -> PillboxColor.PeriodOnContainer
+        else -> PillboxColor.OnSurface
+    }
+    val dayWeight = if (isBleeding || isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -407,12 +504,12 @@ private fun CalendarCell(
     ) {
         Box(
             modifier = Modifier
-                .defaultMinSize(minWidth = 32.dp, minHeight = 32.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(
                     when {
-                        isBleeding -> PillboxColor.PeriodContainer
-                        isSelected -> PillboxColor.AccentContainer
+                        isBleeding -> PillboxColor.Period
+                        isSelected -> Color.White
                         else -> Color.Transparent
                     },
                 )
@@ -423,67 +520,82 @@ private fun CalendarCell(
                         Modifier
                     },
                 )
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                // 估算区间用虚线圆圈表示，与实际出血的实心圆区分开；
+                // 形状与读屏说明都不依赖颜色。
+                .then(
+                    if (isEstimated && !isBleeding) {
+                        Modifier.drawBehind {
+                            drawCircle(
+                                color = PillboxColor.Period,
+                                radius = size.minDimension / 2 - 1.dp.toPx(),
+                                style = Stroke(
+                                    width = 1.5.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f)),
+                                ),
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = when {
-                    isBleeding -> PillboxColor.PeriodOnContainer
-                    isSelected -> PillboxColor.OnAccentContainer
-                    else -> PillboxColor.OnSurface
-                },
+                fontWeight = dayWeight,
+                color = dayColor,
                 textAlign = TextAlign.Center,
-            )
-        }
-
-        // 估算区间用空心圈表示，与实际出血的实心圆点区分开；
-        // 位置、形状与读屏说明都不依赖颜色。
-        if (isEstimated && !isBleeding) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = (-2).dp)
-                    .size(6.dp)
-                    .border(BorderStroke(1.dp, PillboxColor.Period), CircleShape),
-            )
-        }
-
-        // 今天用顶部圆点，出血用底部圆点；位置与读屏说明都不依赖颜色。
-        if (isToday) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = 2.dp)
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(PillboxColor.Accent),
-            )
-        }
-        if (isBleeding) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = (-2).dp)
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(PillboxColor.Period),
             )
         }
     }
 }
 
-/** 图例：形状与位置说明，避免只靠颜色识别。没有估算范围时不说明空心圈。 */
+/** 图例：实心圆点表示已记录的出血，虚线圆圈表示估算。 */
 @Composable
 private fun CalendarLegend(showEstimate: Boolean) {
-    val estimate = if (showEstimate) "　底部空心圈：估算范围" else ""
-    Text(
-        text = "顶部圆点：今天　底部实心圆点：已记录出血" + estimate + "　圆环：选中",
-        style = MaterialTheme.typography.bodySmall,
-        color = PillboxColor.OnSurfaceVariant,
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(PillboxColor.Period),
+            )
+            Text(
+                text = "　经期",
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+        }
+        if (showEstimate) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .drawBehind {
+                            drawCircle(
+                                color = PillboxColor.Period,
+                                radius = size.minDimension / 2 - 1.dp.toPx(),
+                                style = Stroke(
+                                    width = 1.5.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)),
+                                ),
+                            )
+                        },
+                )
+                Text(
+                    text = "　预测经期",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 /** 选中日期的出血详情与操作。 */
@@ -742,3 +854,5 @@ private fun LocalDate.toUtcMillis(): Long =
 
 private fun millisToUtcDate(millis: Long): LocalDate =
     Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+private val PERIOD_TABS = listOf("周期日历", "症状记录", "激素趋势")

@@ -1,46 +1,66 @@
 package com.pillbox.feature.medbox
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxPageHeader
+import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.PillboxSegmented
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillBoard
+import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 internal const val MEDICATION_GUIDANCE = MedicationGuidance.TEXT
 
@@ -59,6 +79,10 @@ fun MedboxScreen(
     val board = view.board
     var selectedDate by rememberSaveable(requestedDate) { mutableStateOf(requestedDate?.toString()) }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
+    var showGuidance by remember { mutableStateOf(false) }
+    var segment by remember { mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     // 今天的那一粒可能属于刚换下的上一块板；它不在当前板网格里，但「今天」按钮仍能定位并补记。
     val todaySlot = view.todaySlot
@@ -66,59 +90,171 @@ fun MedboxScreen(
         ?: todaySlot?.takeIf { it.date.toString() == selectedDate }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PillboxHeader(title = "药盒", subtitle = board.subtitle())
+        PillboxPageHeader(
+            title = "优思悦药盒",
+            subtitle = board.subtitle(),
+            trailing = {
+                IconButton(onClick = { showBoardEditor = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = if (board == null) "建立药板" else "确认下一板",
+                        tint = PillboxColor.OnSurface,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            },
+        )
+
         if (requestedDate != null && !view.hasRequestedDate) {
-            Text("$requestedDate 没有服药计划", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = "$requestedDate 没有服药计划",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
         }
+
         if (board == null) {
             PillboxCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("还没有设置药板", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { showBoardEditor = true }) { Text("建立药板") }
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        text = "还没有设置药板",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = PillboxColor.OnSurface,
+                    )
+                    Text(
+                        text = "建立药板后，这里会按 28 粒显示每一粒的日期与记录状态。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                    PillboxPrimaryButton(
+                        text = "建立药板",
+                        onClick = { showBoardEditor = true },
+                    )
                 }
             }
         } else {
+            PillboxSegmented(
+                options = listOf("第 ${maxOf(view.history.size, 1)} 盒（当前）", "历史记录"),
+                selectedIndex = segment,
+                onSelect = { index ->
+                    segment = index
+                    scope.launch {
+                        val target = if (index == 0) 0 else scrollState.maxValue
+                        scrollState.animateScrollTo(target)
+                    }
+                },
+            )
+
             PillboxCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        if (view.isCurrent) "当前药板" else "已结束的药板",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text("${board.startDate} 至 ${board.endDate}", style = MaterialTheme.typography.bodyMedium)
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (view.isCurrent) "当前药板" else "已结束的药板",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PillboxColor.OnSurface,
+                        )
+                        Text(
+                            text = "${board.startDate} 至 ${board.endDate}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PillboxColor.OnSurfaceVariant,
+                        )
+                    }
+
                     if (view.isCurrent) {
                         if (todaySlot != null) {
-                            Button(onClick = { selectedDate = todaySlot.date.toString() }) {
-                                Text("今天 · 第 ${todaySlot.index} 粒 · ${todaySlot.status(today)}")
-                            }
+                            TodaySlotChip(
+                                text = "今天 · 第 ${todaySlot.index} 粒 · ${todaySlot.status(today)}",
+                                onClick = { selectedDate = todaySlot.date.toString() },
+                            )
                         } else {
-                            Text("当前药板今天没有计划", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "当前药板今天没有计划",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PillboxColor.OnSurfaceVariant,
+                            )
                         }
                     } else {
                         TextButton(onClick = onOpenCurrentBoard) { Text("返回当前药板") }
                     }
+
                     PillGrid(view.slots, today, selectedSlot?.date) { selectedDate = it.toString() }
+
                     if (view.canStartNextBoard) {
-                        Button(onClick = { showBoardEditor = true }) { Text("确认下一板") }
+                        PillboxPrimaryButton(
+                            text = "确认下一板",
+                            onClick = { showBoardEditor = true },
+                        )
                     }
                 }
             }
+
+            BoardStatsCard(
+                slots = view.slots,
+                reminder = reminder,
+                onShowGuidance = { showGuidance = true },
+            )
+
             if (view.history.any { it.id != board.id }) {
+                val historyBoards = view.history.filterNot { it.id == board.id }
                 PillboxCard {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("历史药板", style = MaterialTheme.typography.titleMedium)
-                        view.history.filterNot { it.id == board.id }.forEach { historyBoard ->
-                            TextButton(onClick = { onOpenDate(historyBoard.startDate) }) {
-                                Text("${historyBoard.startDate} 至 ${historyBoard.endDate}")
+                    Column(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "历史药板",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PillboxColor.OnSurface,
+                        )
+                        historyBoards.forEach { historyBoard ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { onOpenDate(historyBoard.startDate) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${historyBoard.startDate} 至 ${historyBoard.endDate}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PillboxColor.OnSurface,
+                                )
+                                Text(
+                                    text = "查看",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PillboxColor.Accent,
+                                )
                             }
                         }
                     }
                 }
             }
         }
-        Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceVariant)
+
+        Text(
+            text = MEDICATION_GUIDANCE,
+            style = MaterialTheme.typography.bodySmall,
+            color = PillboxColor.OnSurfaceMuted,
+        )
+
         // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
         if (board != null) {
             reminder?.let { ReminderCard(control = it) }
@@ -148,6 +284,17 @@ fun MedboxScreen(
             onClose = { selectedDate = null },
         )
     }
+
+    if (showGuidance) {
+        AlertDialog(
+            onDismissRequest = { showGuidance = false },
+            title = { Text("漏服补救指南") },
+            text = { Text(MEDICATION_GUIDANCE) },
+            confirmButton = {
+                TextButton(onClick = { showGuidance = false }) { Text("知道了") }
+            },
+        )
+    }
 }
 
 /** 按药板实际粒数描述药板，避免文案与模型脱节。 */
@@ -157,6 +304,31 @@ private fun PillBoard?.subtitle(): String {
     return "优思悦 · ${board.pillCount} 粒装 · ${board.activeCount} 粒活性片和 $placebo 粒安慰剂"
 }
 
+/** 今日那一粒的快捷入口。 */
+@Composable
+private fun TodaySlotChip(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(PillboxColor.AccentContainer)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = PillboxColor.OnAccentContainer,
+        )
+    }
+}
+
+/**
+ * 28 粒点阵。
+ *
+ * 每行 6 粒，左侧标出周次；今天那一粒带外环。
+ */
 @Composable
 private fun PillGrid(
     slots: List<PillSlot>,
@@ -164,48 +336,239 @@ private fun PillGrid(
     selectedDate: LocalDate?,
     onSelect: (LocalDate) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val preferredWidth = 78.dp * LocalDensity.current.fontScale
-        val columns = (maxWidth / preferredWidth).toInt().coerceIn(1, 4)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            slots.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { slot ->
-                        PillCell(slot, today, selectedDate == slot.date, { onSelect(slot.date) }, Modifier.weight(1f))
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        slots.chunked(PILL_COLUMNS).forEachIndexed { rowIndex, row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = weekLabel(rowIndex),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PillboxColor.OnSurfaceMuted,
+                    modifier = Modifier.width(44.dp),
+                )
+                row.forEach { slot ->
+                    PillDot(
+                        slot = slot,
+                        today = today,
+                        selected = slot.date == selectedDate,
+                        onClick = { onSelect(slot.date) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(PILL_COLUMNS - row.size) {
+                    Box(Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
+/** 周次标签：28 粒按 6 粒一行，末行只有 4 粒。 */
+private fun weekLabel(rowIndex: Int): String = when (rowIndex) {
+    0 -> "第一周"
+    1 -> "第二周"
+    2 -> "第三周"
+    else -> "第四周"
+}
+
+/**
+ * 一粒药。
+ *
+ * 已服用为填色圆点带勾，未记录为空心圆，计划中为浅色填空圆；
+ * 今天与选中态用外环区分。读屏一次性读出粒序、日期、类型与状态。
+ */
 @Composable
-private fun PillCell(slot: PillSlot, today: LocalDate, selected: Boolean, onSelect: () -> Unit, modifier: Modifier) {
+private fun PillDot(
+    slot: PillSlot,
+    today: LocalDate,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val isToday = slot.date == today
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) colors.primaryContainer else colors.surface,
-        border = if (isToday || selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant),
+    val status = slot.status(today)
+    val taken = slot.log != null
+    val planned = slot.date > today
+    val ring = isToday || selected
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "第 ${slot.index} 粒，${slot.date}，${slot.kind.label}，$status"
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.selectable(selected = selected, onClick = onSelect).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .then(
+                    if (ring) {
+                        Modifier.background(PillboxColor.AccentContainer.copy(alpha = 0.55f))
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Text("第 ${slot.index} 粒", style = MaterialTheme.typography.labelLarge)
-            Text(
-                text = "${slot.date.monthValue}/${slot.date.dayOfMonth}" + if (isToday) " 今天" else "",
-                modifier = Modifier.clearAndSetSemantics {
-                    contentDescription = if (isToday) "今天，${slot.date}" else slot.date.toString()
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(slot.kind.label, style = MaterialTheme.typography.bodySmall)
-            Text(slot.status(today), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            taken -> PillboxColor.Accent
+                            planned -> PillboxColor.AccentContainer
+                            ring -> Color.White
+                            else -> Color.Transparent
+                        },
+                    )
+                    .then(
+                        if (!taken && !planned) {
+                            Modifier.border(
+                                width = if (ring) 2.dp else 1.dp,
+                                color = if (ring) {
+                                    PillboxColor.Accent
+                                } else {
+                                    PillboxColor.OnSurfaceMuted.copy(alpha = 0.45f)
+                                },
+                                shape = CircleShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (taken) {
+                    Text(
+                        text = "✓",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
+}
+
+/** 药板统计：活性片、安慰剂与提醒时间。 */
+@Composable
+private fun BoardStatsCard(
+    slots: List<PillSlot>,
+    reminder: ReminderControl?,
+    onShowGuidance: () -> Unit,
+) {
+    val activeTotal = slots.count { it.kind == PillKind.ACTIVE }
+    val activeTaken = slots.count { it.kind == PillKind.ACTIVE && it.log != null }
+    val placeboTotal = slots.count { it.kind == PillKind.PLACEBO }
+    val placeboTaken = slots.count { it.kind == PillKind.PLACEBO && it.log != null }
+    val settings = reminder?.settings()
+    val reminderTime = settings?.time?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "—"
+
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatColumn(
+                    label = "活性粉片",
+                    value = "$activeTaken",
+                    total = activeTotal,
+                    modifier = Modifier.weight(1f),
+                )
+                VerticalRule()
+                StatColumn(
+                    label = "安慰白片",
+                    value = "$placeboTaken",
+                    total = placeboTotal,
+                    modifier = Modifier.weight(1f),
+                )
+                VerticalRule()
+                StatColumn(
+                    label = "每日提醒",
+                    value = reminderTime,
+                    total = null,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .background(PillboxColor.AccentContainer.copy(alpha = 0.55f))
+                    .clickable(onClick = onShowGuidance)
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "漏服补救指南",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PillboxColor.OnAccentContainer,
+                )
+            }
+        }
+    }
+}
+
+/** 统计栏的一列：大号数值与总数。 */
+@Composable
+private fun StatColumn(
+    label: String,
+    value: String,
+    total: Int?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = PillboxColor.OnSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                color = PillboxColor.OnSurface,
+            )
+            if (total != null) {
+                Text(
+                    text = "/$total",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceMuted,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 统计栏之间的竖线。 */
+@Composable
+private fun VerticalRule() {
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .width(1.dp)
+            .background(PillboxColor.Divider),
+    )
 }
 
 @Composable
@@ -230,7 +593,10 @@ private fun PillDetails(
         onDismissRequest = onClose,
         title = { Text("第 ${slot.index} 粒 · ${slot.kind.label}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("计划日期 ${slot.date}")
                 Text(slot.status(today))
                 if (log != null) {
@@ -271,3 +637,5 @@ private fun PillSlot.status(today: LocalDate): String = when {
     date > today -> "计划中"
     else -> "未记录"
 }
+
+private const val PILL_COLUMNS = 6

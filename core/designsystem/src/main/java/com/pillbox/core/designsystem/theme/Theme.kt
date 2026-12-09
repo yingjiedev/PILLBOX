@@ -12,13 +12,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 圆角卡片形状。 */
+/** 圆角卡片形状：设计稿以 28dp 大圆角为主。 */
 val PillboxShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 /**
@@ -26,14 +26,32 @@ val PillboxShapes = Shapes(
  * 不使用固定高度包裹文字，避免大字号时截断。
  */
 val PillboxTypography = Typography(
+    // 计时读数：设计稿里最大的元素。
+    displayLarge = TextStyle(
+        fontSize = 60.sp,
+        lineHeight = 64.sp,
+        fontWeight = FontWeight.Light,
+    ),
+    // 药片粒序等强调数字。
+    displayMedium = TextStyle(
+        fontSize = 44.sp,
+        lineHeight = 48.sp,
+        fontWeight = FontWeight.Bold,
+    ),
     displaySmall = TextStyle(
-        fontSize = 32.sp,
+        fontSize = 34.sp,
         lineHeight = 40.sp,
         fontWeight = FontWeight.SemiBold,
     ),
+    // 页面大标题。
+    headlineLarge = TextStyle(
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.Bold,
+    ),
     headlineMedium = TextStyle(
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
+        fontSize = 22.sp,
+        lineHeight = 30.sp,
         fontWeight = FontWeight.SemiBold,
     ),
     titleLarge = TextStyle(
@@ -44,7 +62,7 @@ val PillboxTypography = Typography(
     titleMedium = TextStyle(
         fontSize = 17.sp,
         lineHeight = 24.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
@@ -54,14 +72,22 @@ val PillboxTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
+    bodySmall = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+    ),
     labelLarge = TextStyle(
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
     ),
 )
 

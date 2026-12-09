@@ -1,15 +1,19 @@
 package com.pillbox.feature.period
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,12 +22,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
@@ -54,13 +60,21 @@ fun SymptomPanel(
 ) {
     PillboxCard(modifier = modifier) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            PillboxHeader(
-                title = "状态快记",
-                subtitle = "${formatDay(date)} 的四项状态，每项可单独填写",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "今日状态快记",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PillboxColor.OnSurface,
+                )
+                Text(
+                    text = "${formatDay(date)} 的四项状态，每项可单独填写",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
 
             SymptomField.entries.forEach { field ->
                 SymptomFieldRow(
@@ -73,13 +87,13 @@ fun SymptomPanel(
             Text(
                 text = "「未填写」表示没有记录；「无痛经」等是你主动选择的状态，两者不会互相替代。",
                 style = MaterialTheme.typography.bodySmall,
-                color = PillboxColor.OnSurfaceVariant,
+                color = PillboxColor.OnSurfaceMuted,
             )
         }
     }
 }
 
-/** 一项快记：标题、当前取值与可选值。 */
+/** 一项快记：彩色瓦片标题、当前取值与可选值。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SymptomFieldRow(
@@ -87,25 +101,56 @@ private fun SymptomFieldRow(
     current: SymptomLevel?,
     onSelect: (SymptomLevel?) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(field.tileColor())
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = field.emoji(), style = MaterialTheme.typography.bodyMedium)
+            }
             Text(
-                text = field.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = PillboxColor.OnSurface,
+                text = "${field.label} · ",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
             )
             // 当前取值用文字说明，未填写时明确写「未填写」。
             Text(
                 text = current?.label ?: "未填写",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (current == null) PillboxColor.OnSurfaceMuted else PillboxColor.Period,
-                modifier = Modifier.semantics {
-                    contentDescription = "${field.label}当前取值：${current?.label ?: "未填写"}"
-                },            )
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (current == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = "${field.label}当前取值：${current?.label ?: "未填写"}"
+                    },
+            )
+            if (current != null) {
+                TextButton(
+                    onClick = { onSelect(null) },
+                    modifier = Modifier.semantics {
+                        contentDescription = "清除${field.label}"
+                    },
+                ) {
+                    Text(
+                        text = "清除${field.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
+            }
         }
 
         FlowRow(
@@ -126,18 +171,22 @@ private fun SymptomFieldRow(
                 )
             }
         }
-
-        if (current != null) {
-            TextButton(
-                onClick = { onSelect(null) },
-                modifier = Modifier.semantics {
-                    contentDescription = "清除${field.label}"
-                },
-            ) {
-                Text("清除${field.label}")
-            }
-        }
     }
+}
+
+/** 字段对应的浅色瓦片。 */
+private fun SymptomField.tileColor(): Color = when (this) {
+    SymptomField.PAIN -> PillboxColor.TileRose
+    SymptomField.MOOD -> PillboxColor.TileSand
+    SymptomField.ENERGY -> PillboxColor.TileMint
+    SymptomField.SLEEP -> PillboxColor.TileLilac
+}
+
+private fun SymptomField.emoji(): String = when (this) {
+    SymptomField.PAIN -> "🩹"
+    SymptomField.MOOD -> "😊"
+    SymptomField.ENERGY -> "💡"
+    SymptomField.SLEEP -> "🌙"
 }
 
 /**
@@ -151,7 +200,7 @@ private fun SymptomChoice(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = CircleShape
     Surface(
         modifier = Modifier
             .selectable(
@@ -173,7 +222,7 @@ private fun SymptomChoice(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
 }

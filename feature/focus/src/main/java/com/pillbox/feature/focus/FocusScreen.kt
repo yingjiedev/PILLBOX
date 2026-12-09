@@ -1,36 +1,52 @@
 package com.pillbox.feature.focus
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxPageHeader
+import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.PillboxSegmented
+import com.pillbox.core.designsystem.component.PillboxStatTile
 import com.pillbox.core.designsystem.component.PillboxStatusChip
+import com.pillbox.core.designsystem.component.PillboxTimerRing
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -83,12 +99,12 @@ fun FocusScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PillboxHeader(
-            title = "专注",
-            subtitle = "今日累计 ${formatDuration(summary.totalSeconds)}",
+        PillboxPageHeader(
+            title = "专注时间",
+            subtitle = "让心流如花般绽放 🌸",
             trailing = {
                 PillboxStatusChip(
                     text = when {
@@ -97,12 +113,12 @@ fun FocusScreen(
                         else -> "进行中"
                     },
                     containerColor = if (running == null) {
-                        PillboxColor.Background
+                        PillboxColor.AccentContainer.copy(alpha = 0.6f)
                     } else {
                         PillboxColor.FocusContainer
                     },
                     contentColor = if (running == null) {
-                        PillboxColor.OnSurfaceVariant
+                        PillboxColor.OnAccentContainer
                     } else {
                         PillboxColor.Focus
                     },
@@ -110,32 +126,50 @@ fun FocusScreen(
             },
         )
 
-        PillboxCard {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                errorMessage?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (running == null) {
-                    IdleControls(onStart = onStart)
-                } else {
-                    RunningControls(
-                        running = running,
-                        today = today,
-                        remainingSeconds = remaining,
-                        onPause = onPause,
-                        onResume = onResume,
-                        onFinish = onFinish,
-                        onCancel = onCancel,
-                    )
-                }
-            }
+        errorMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (running == null) {
+            TimerCardIdle(
+                summary = summary,
+                onStart = onStart,
+            )
+        } else {
+            TimerCardRunning(
+                running = running,
+                today = today,
+                remainingSeconds = remaining,
+                onPause = onPause,
+                onResume = onResume,
+                onFinish = onFinish,
+                onCancel = onCancel,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PillboxStatTile(
+                label = "今日专注",
+                value = formatDuration(summary.totalSeconds),
+                footnote = "${summary.sessionCount} 段已完成",
+                modifier = Modifier.weight(1f),
+                dotColor = PillboxColor.FocusContainer,
+            )
+            // 环境音尚未接入，这里按设计稿保留占位。
+            PillboxStatTile(
+                label = "环境音",
+                value = "林间雨声",
+                footnote = "占位，暂未接入",
+                modifier = Modifier.weight(1f),
+                dotColor = PillboxColor.FocusContainer.copy(alpha = 0.5f),
+            )
         }
 
         FocusWeekCard(
@@ -154,102 +188,148 @@ fun FocusScreen(
             onDelete = onDeleteSession,
         )
 
-        PillboxCard {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "今日会话",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PillboxColor.OnSurface,
-                )
-                if (sessions.isEmpty()) {
-                    Text(
-                        text = "今天还没有会话。完成一段后会显示在这里。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                } else {
-                    sessions.forEach { session -> SessionRow(session) }
-                }
-                summary.carryOver?.let { carryOver ->
-                    Text(
-                        text = "上一段 ${formatDuration(carryOver.activeSeconds)} 开始于昨天，已计入昨日。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceMuted,
-                    )
-                }
-                if (sessions.any { it.status == FocusStatus.CANCELLED }) {
-                    Text(
-                        text = "已取消的会话不计入合计。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceMuted,
-                    )
-                }
-            }
-        }
+        TodaySessionsCard(
+            sessions = sessions,
+            summary = summary,
+        )
     }
 }
 
-/** 未开始时的时长选择。 */
+/** 未开始：模式切换、时长选择与开始按钮。 */
 @Composable
-private fun IdleControls(onStart: (Int) -> Unit) {
+private fun TimerCardIdle(
+    summary: FocusTodaySummary,
+    onStart: (Int) -> Unit,
+) {
+    var mode by rememberSaveable { mutableIntStateOf(0) }
     var minutesInput by rememberSaveable { mutableStateOf(DEFAULT_MINUTES.toString()) }
     val minutes = minutesInput.toIntOrNull()
     val valid = minutes != null && minutes in MIN_MINUTES..MAX_MINUTES
+    val previewSeconds = (minutes ?: DEFAULT_MINUTES) * 60
 
-    Text(
-        text = "选择时长",
-        style = MaterialTheme.typography.titleMedium,
-        color = PillboxColor.OnSurface,
-    )
-    // 两行两列，窄屏与放大字号下都不会挤出卡片。
-    PRESET_MINUTES.chunked(2).forEach { rowPresets ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            rowPresets.forEach { preset ->
-                FilterChip(
-                    selected = minutesInput == preset.toString(),
-                    onClick = { minutesInput = preset.toString() },
-                    label = { Text("$preset 分钟") },
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PillboxSegmented(
+                options = listOf("番茄专注", "自由计时"),
+                selectedIndex = mode,
+                onSelect = { mode = it },
+            )
+
+            Text(
+                text = "卵泡期推荐 · 深度心流 ✨",
+                style = MaterialTheme.typography.labelMedium,
+                color = PillboxColor.OnAccentContainer,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(PillboxColor.AccentContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                PillboxTimerRing(progress = IDLE_RING_PROGRESS) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = formatClockTime(previewSeconds),
+                            style = MaterialTheme.typography.displayLarge,
+                            color = PillboxColor.Focus,
+                        )
+                        Text(
+                            text = "深度专注 · 心流状态",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PillboxColor.OnSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (mode == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PRESET_MINUTES.forEach { preset ->
+                        MinutePill(
+                            minutes = preset,
+                            selected = minutesInput == preset.toString(),
+                            onClick = { minutesInput = preset.toString() },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = minutesInput,
+                    onValueChange = { input ->
+                        minutesInput = input.filter { it.isDigit() }.take(3)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("自定义分钟") },
+                    suffix = { Text("分钟") },
+                    singleLine = true,
+                    isError = !valid,
+                    supportingText = {
+                        if (!valid) {
+                            Text("请输入 $MIN_MINUTES–$MAX_MINUTES 分钟")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             }
+
+            PillboxPrimaryButton(
+                text = "开始专注",
+                onClick = { minutes?.let { onStart(it * 60) } },
+                enabled = valid,
+            )
+
+            Text(
+                text = "结束后计入今日合计；中途取消不计入。今日已完成 ${summary.sessionCount} 段。",
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceMuted,
+            )
         }
     }
-    OutlinedTextField(
-        value = minutesInput,
-        onValueChange = { input ->
-            minutesInput = input.filter { it.isDigit() }.take(3)
-        },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("自定义分钟") },
-        suffix = { Text("分钟") },
-        singleLine = true,
-        isError = !valid,
-        supportingText = {
-            if (!valid) {
-                Text("请输入 $MIN_MINUTES–$MAX_MINUTES 分钟")
-            }
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-    )
-    Button(
-        onClick = { minutes?.let { onStart(it * 60) } },
-        enabled = valid,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("开始专注")
-    }
-    Text(
-        text = "结束后计入今日合计；中途取消不计入。",
-        style = MaterialTheme.typography.bodySmall,
-        color = PillboxColor.OnSurfaceMuted,
-    )
 }
 
-/** 运行中或暂停中的计时与操作。 */
+/** 一个时长选项。 */
 @Composable
-private fun RunningControls(
+private fun MinutePill(
+    minutes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(CircleShape)
+            .background(if (selected) PillboxColor.FocusContainer else PillboxColor.Background)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "$minutes 分钟",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) PillboxColor.Focus else PillboxColor.OnSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 运行中：圆环进度、计时与暂停、结束操作。 */
+@Composable
+private fun TimerCardRunning(
     running: RunningSession,
     today: LocalDate,
     remainingSeconds: Int?,
@@ -259,85 +339,138 @@ private fun RunningControls(
     onCancel: () -> Unit,
 ) {
     val paused = running.state == RunningState.PAUSED
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = when {
-                    paused -> "已暂停"
-                    remainingSeconds != null -> "剩余"
-                    else -> "已专注"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-            Text(
-                text = formatClockTime(
-                    if (remainingSeconds != null) remainingSeconds else running.elapsedSeconds,
-                ),
-                style = MaterialTheme.typography.displaySmall,
-                fontFamily = FontFamily.Monospace,
-                color = PillboxColor.Focus,
-            )
-        }
-        PillboxStatusChip(
-            text = if (paused) "已暂停" else "进行中",
-            containerColor = PillboxColor.FocusContainer,
-            contentColor = PillboxColor.Focus,
-        )
-    }
-
     val target = running.targetSeconds
-    if (target != null) {
-        LinearProgressIndicator(
-            progress = {
-                (running.elapsedSeconds.toFloat() / target).coerceIn(0f, 1f)
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = "目标 ${formatDuration(target)} · 已累计 ${formatDuration(running.elapsedSeconds)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = PillboxColor.OnSurfaceVariant,
-        )
+    val progress = if (target != null) {
+        running.elapsedSeconds.toFloat() / target
+    } else {
+        0.6f
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (paused) {
-            Button(onClick = onResume, modifier = Modifier.weight(1f)) {
-                Text("继续")
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                PillboxTimerRing(progress = progress) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = formatClockTime(remainingSeconds ?: running.elapsedSeconds),
+                            style = MaterialTheme.typography.displayLarge,
+                            color = PillboxColor.Focus,
+                        )
+                        Text(
+                            text = if (paused) "已暂停 · 心流状态" else "深度专注 · 心流状态",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PillboxColor.OnSurfaceVariant,
+                        )
+                    }
+                }
             }
-        } else {
-            OutlinedButton(onClick = onPause, modifier = Modifier.weight(1f)) {
-                Text("暂停")
+
+            if (target != null) {
+                Text(
+                    text = "目标 ${formatDuration(target)} · 已累计 ${formatDuration(running.elapsedSeconds)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PillboxPrimaryButton(
+                    text = if (paused) "继续" else "暂停",
+                    onClick = if (paused) onResume else onPause,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .clip(CircleShape)
+                        .background(PillboxColor.Background)
+                        .clickable(onClick = onFinish),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "提前结束",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = PillboxColor.OnAccentContainer,
+                    )
+                }
+            }
+
+            if (running.date != today) {
+                Text(
+                    text = "开始于 ${running.date.monthValue} 月 ${running.date.dayOfMonth} 日，" +
+                        "跨午夜会话仍按开始日归属。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceMuted,
+                )
+            }
+
+            TextButton(onClick = onCancel) {
+                Text(
+                    text = "取消本次",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                text = "结束会计入今日合计；取消不记录时长。",
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceMuted,
+            )
+        }
+    }
+}
+
+/** 今日会话列表。 */
+@Composable
+private fun TodaySessionsCard(
+    sessions: List<FocusSession>,
+    summary: FocusTodaySummary,
+) {
+    PillboxCard {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "今日会话",
+                style = MaterialTheme.typography.titleLarge,
+                color = PillboxColor.OnSurface,
+            )
+            if (sessions.isEmpty()) {
+                Text(
+                    text = "今天还没有会话。完成一段后会显示在这里。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            } else {
+                sessions.forEach { session -> SessionRow(session) }
+            }
+            summary.carryOver?.let { carryOver ->
+                Text(
+                    text = "上一段 ${formatDuration(carryOver.activeSeconds)} 开始于昨天，已计入昨日。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceMuted,
+                )
+            }
+            if (sessions.any { it.status == FocusStatus.CANCELLED }) {
+                Text(
+                    text = "已取消的会话不计入合计。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceMuted,
+                )
             }
         }
-        OutlinedButton(onClick = onFinish, modifier = Modifier.weight(1f)) {
-            Text("提前结束")
-        }
     }
-    if (running.date != today) {
-        Text(
-            text = "开始于 ${running.date.monthValue} 月 ${running.date.dayOfMonth} 日，" +
-                "跨午夜会话仍按开始日归属。",
-            style = MaterialTheme.typography.bodySmall,
-            color = PillboxColor.OnSurfaceMuted,
-        )
-    }
-    TextButton(onClick = onCancel) {
-        Text(
-            text = "取消本次",
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
-    Text(
-        text = "结束会计入今日合计；取消不记录时长。",
-        style = MaterialTheme.typography.bodySmall,
-        color = PillboxColor.OnSurfaceMuted,
-    )
 }
 
 /** 一条会话记录。 */
@@ -424,6 +557,9 @@ internal fun formatDuration(seconds: Int): String {
         else -> "$minutes 分钟"
     }
 }
+
+/** 未开始时圆环的装饰进度：按设计稿保持接近满圈。 */
+private const val IDLE_RING_PROGRESS = 0.72f
 
 private const val DEFAULT_MINUTES = 25
 private const val MIN_MINUTES = 1
