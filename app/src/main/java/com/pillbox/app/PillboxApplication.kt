@@ -56,6 +56,8 @@ class PillboxApplication : Application() {
                 clearAll = { storage.clearPeriodData() },
                 onWriteError = { Log.e(TAG, "经期记录写入本地库失败", it) },
             ),
+            // 只读服药状态：服药期间以实际记录为主，估算只作参考。
+            medication = pillbox,
         )
     }
 

@@ -70,6 +70,16 @@ class PillboxService(
     override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
 
     /**
+     * 该日期是否落在服药计划内。
+     *
+     * 药板覆盖该日期即视为服药期间，包含药板内的安慰剂日：
+     * 安慰剂日仍在服用包装内的药片，出血规律受整个包装影响。
+     * 没有药板覆盖该日期时为 false。
+     */
+    override fun isOnMedication(date: LocalDate): Boolean =
+        records.boardOn(date) != null
+
+    /**
      * 当前药板在 [today] 这一天的缩略图。
      *
      * 今天落在刚换下的上一块板时优先显示那一块，

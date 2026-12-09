@@ -2,6 +2,7 @@ package com.pillbox.core.model.period
 
 import com.pillbox.core.model.RecordId
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.contract.MedicationStatus
 import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
@@ -12,6 +13,8 @@ import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 
@@ -27,6 +30,14 @@ import kotlinx.coroutines.flow.scan
 class PeriodService(
     private val clock: Clock,
     private val store: PeriodStore,
+    /**
+     * 服药状态的只读端口。
+     *
+     * 经期模块只读取它，不写入药盒数据：
+     * 服药期间以实际记录为主，估算只作参考。
+     * 未提供时按「不在服药期间」处理。
+     */
+    private val medication: MedicationStatus? = null,
 ) : PeriodModule, DataClearTarget {
 
     private val records: PeriodRecords get() = store.records.value
@@ -159,6 +170,38 @@ class PeriodService(
 
     /** 观察整个快照；界面据此重算月历与摘要。 */
     fun observeRecords(): Flow<PeriodRecords> = store.records
+
+    /**
+     * 基于历史出血记录的日期估算。
+     *
+     * 只读：结果完全由当前记录与服药状态决定，
+     * 补录、删除记录或服药计划变化后重新调用即可得到新的估算。
+     *
+     * @param today 估算的参考日期，默认取时钟的今天。
+     */
+    fun estimate(today: LocalDate = clock.today()): PeriodEstimate =
+        PeriodEstimator.estimate(
+            periods = records.periods,
+            today = today,
+            onMedication = medication?.isOnMedication(today) == true,
+        )
+
+    /**
+     * 观察估算结果。
+     *
+     * 记录变化或服药计划变化时都会重新计算，
+     * 界面不需要自己判断何时重算。
+     */
+    fun observeEstimate(today: LocalDate = clock.today()): Flow<PeriodEstimate> {
+        val medicationVersion = medication?.version ?: flowOf(0)
+        return combine(store.records, medicationVersion) { snapshot, _ ->
+            PeriodEstimator.estimate(
+                periods = snapshot.periods,
+                today = today,
+                onMedication = medication?.isOnMedication(today) == true,
+            )
+        }
+    }
 
     /** 观察闭区间内的出血区间。 */
     fun observePeriods(from: LocalDate, to: LocalDate): Flow<List<BleedingPeriod>> =

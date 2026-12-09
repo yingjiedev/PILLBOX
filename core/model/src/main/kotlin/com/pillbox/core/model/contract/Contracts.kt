@@ -88,11 +88,29 @@ sealed interface WriteResult<out T> {
 }
 
 /**
+ * 服药状态的只读端口。
+ *
+ * 提供方：药盒。调用方：经期（判断是否处于服药期间）。
+ *
+ * 只读，不参与写入：经期模块据此调整估算的说明方式，
+ * 服药期间以实际记录为主，不做日历推断。
+ */
+interface MedicationStatus : ChangeSignal {
+
+    /**
+     * [date] 是否落在服药计划内。
+     *
+     * 药板覆盖该日期即视为服药期间，包括药板内的安慰剂日。
+     */
+    fun isOnMedication(date: LocalDate): Boolean
+}
+
+/**
  * 药盒模块。
  *
  * 提供方：药盒。调用方：今日页、药盒页。
  */
-interface PillboxModule : ChangeSignal {
+interface PillboxModule : MedicationStatus {
     /** 今日摘要，只读。 */
     fun todaySummary(): PillTodaySummary
 

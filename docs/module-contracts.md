@@ -439,7 +439,46 @@ PeriodModule.symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
 - 字段与取值类型不匹配时返回 `INVALID_SYMPTOM_VALUE`，不写入。
 - 字段、取值与标签的映射集中在 `core:model` 的 `SymptomFields.kt`，界面与业务模块共用一份。
 
-### 4.6 与其他模块的确认项
+### 4.6 经期日期估算（#11）
+
+```text
+PeriodEstimator.estimate(periods, today, onMedication) -> PeriodEstimate
+
+PeriodEstimate
+  condition: SUFFICIENT | HIGHLY_VARIABLE | INSUFFICIENT_HISTORY | ON_MEDICATION
+  range:     DateRange?        # 可能的开始日期范围；历史不足时为 null
+  basis:     EstimateBasis?    # 参考了哪些历史记录与不确定性
+  sampleCount / requiredSamples
+
+DateRange(start, end)          # 闭区间，至少 3 天
+CycleSample(start, nextStart, length)
+EstimateBasis
+  samples:        List<CycleSample> # 参与计算的周期样本
+  referenceStarts: List<LocalDate>   # 派生：样本涉及的全部开始日
+  cycleLengths:   List<Int>         # 派生：相邻两次开始日之间的天数
+  spreadDays:     Int               # 最短与最长周期之差
+  lastStart:      LocalDate         # 估算锚点
+
+MedicationStatus.isOnMedication(date): Boolean   # 药盒提供，只读
+```
+
+- 估算只回答「下次出血可能从哪一天开始」，不推断排卵期或生育窗口。
+- 周期样本只取相邻两次出血**开始日**之间的天数；出血区间的结束日不参与周期长度。
+  互相重叠的出血区间先合并成一段，取最早的开始日，避免同一次出血被记成两段。
+- 四种显示条件互斥，按固定优先级判定：
+  1. 样本不足（少于 3 个完整周期）→ `INSUFFICIENT_HISTORY`，不给范围。
+  2. 估算区间已整体过去 → `INSUFFICIENT_HISTORY`（记录过时），提示补录。
+  3. 服药期间 → `ON_MEDICATION`：不给范围，以实际记录为准。
+  4. 周期长度跨度超过 7 天 → `HIGHLY_VARIABLE`：给范围并说明不确定性更高。
+  5. 其余 → `SUFFICIENT`。
+- 范围取锚点之后的最短与最长周期之间；周期完全稳定时前后补足到至少 3 天，
+  不把估算说成某个确定日期。起点不早于今天，窗口已开始时只给出剩下的可能日期。
+- 服药期间由药盒模块的只读端口 `MedicationStatus.isOnMedication` 判断：药板覆盖该日期即为服药期间，
+  包括药板内的安慰剂日。补录、删除记录或服药计划变化后重算。
+- 实际出血与估算是两类信息：月历上用不同形状与读屏文案区分，估算另起一张卡片说明依据。
+- 估算不落库：结果完全由当前记录与服药状态派生，不新增存储结构。
+
+### 4.7 与其他模块的确认项
 
 | 事项 | 确认方 |
 | --- | --- |
@@ -447,6 +486,7 @@ PeriodModule.symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay>
 | 深链路由常量与通知负载格式 | 药盒 + #5 + #2 |
 | 今日页摘要字段与命令 | 今日 + 药盒 / 经期 / 专注 |
 | 时钟与单调计时替身 | 全部模块 + #2 |
+| 服药状态只读端口 | 药盒 + 经期 |
 
 ## 5. 验证要求
 
