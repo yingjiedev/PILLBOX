@@ -116,6 +116,72 @@ class RoomFocusStoreTest {
 
         assertEquals(listOf("f_after"), store.rows.map { it.id })
     }
+
+    @Test
+    fun `删除会话同时清掉内存快照与库内行`() = runBlocking {
+        val store = FakeFocusSessionStore(
+            initial = listOf(
+                session("f_1", Instant.parse("2026-12-07T01:00:00Z")),
+                session("f_2", Instant.parse("2026-12-07T02:00:00Z")),
+            ),
+        )
+        val focusStore = RoomFocusStore(store)
+        focusStore.awaitLoaded()
+
+        focusStore.delete("f_1")
+        focusStore.awaitPendingWrites()
+
+        assertEquals(listOf("f_2"), focusStore.sessions.value.map { it.id })
+        assertEquals(listOf("f_2"), store.rows.map { it.id })
+    }
+
+    @Test
+    fun `删除不存在的会话不报错也不影响其他行`() = runBlocking {
+        val store = FakeFocusSessionStore(
+            initial = listOf(session("f_1", Instant.parse("2026-12-07T01:00:00Z"))),
+        )
+        val focusStore = RoomFocusStore(store)
+        focusStore.awaitLoaded()
+
+        focusStore.delete("f_none")
+        focusStore.awaitPendingWrites()
+
+        assertEquals(listOf("f_1"), focusStore.sessions.value.map { it.id })
+        assertEquals(listOf("f_1"), store.rows.map { it.id })
+    }
+
+    @Test
+    fun `删除排在写入之后不会删掉刚写回的行`() = runBlocking {
+        val store = FakeFocusSessionStore(
+            initial = listOf(session("f_1", Instant.parse("2026-12-07T01:00:00Z"))),
+        )
+        val focusStore = RoomFocusStore(store)
+        focusStore.awaitLoaded()
+
+        // 先删再写同一 id：写队列按提交顺序执行，最后这一行应当保留。
+        focusStore.delete("f_1")
+        focusStore.save(session("f_1", Instant.parse("2026-12-07T04:00:00Z")))
+        focusStore.awaitPendingWrites()
+
+        assertEquals(listOf("f_1"), store.rows.map { it.id })
+        assertEquals(listOf("f_1"), focusStore.sessions.value.map { it.id })
+    }
+
+    @Test
+    fun `清除后排队中的删除不会把已删会话写回`() = runBlocking {
+        val store = FakeFocusSessionStore(
+            initial = listOf(session("f_1", Instant.parse("2026-12-07T01:00:00Z"))),
+        )
+        val focusStore = RoomFocusStore(store)
+        focusStore.awaitLoaded()
+
+        focusStore.delete("f_1")
+        focusStore.clear()
+        focusStore.awaitPendingWrites()
+
+        assertTrue(focusStore.sessions.value.isEmpty())
+        assertTrue(store.rows.isEmpty())
+    }
 }
 
 /** 只记录内存行的存储替身。 */

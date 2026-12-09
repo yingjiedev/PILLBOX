@@ -1,7 +1,9 @@
 package com.pillbox.core.model.contract
 
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusSessionEdit
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.PillTodaySummary
 import com.pillbox.core.model.medbox.PillboxThumbnail
@@ -70,6 +72,18 @@ sealed interface WriteResult<out T> {
 
         /** 写入失败。 */
         WRITE_FAILED,
+
+        /** 指定的专注会话不存在。 */
+        SESSION_NOT_FOUND,
+
+        /** 会话仍在运行中，先结束或取消再修改。 */
+        SESSION_RUNNING,
+
+        /** 已取消的会话不能修改，只能删除。 */
+        SESSION_NOT_EDITABLE,
+
+        /** 归属日不能晚于今天。 */
+        FUTURE_SESSION,
     }
 }
 
@@ -236,6 +250,30 @@ interface FocusModule : ChangeSignal {
 
     /** 读取指定日期的会话列表，只读。 */
     fun sessionsOn(date: LocalDate): List<FocusSession>
+
+    /** 读取闭区间内的会话列表，只读；用于回看历史。 */
+    fun sessionsIn(from: LocalDate, to: LocalDate): List<FocusSession>
+
+    /** 有会话记录的日期，按日期倒序，只读；用于列出历史日期。 */
+    fun sessionDates(): List<LocalDate>
+
+    /** 指定日期所在周的统计，只读。周从周一开始，会话按开始日整段归属。 */
+    fun weekSummary(date: LocalDate): FocusWeekSummary
+
+    /**
+     * 更正一段已结束的会话。
+     *
+     * 只开放归属日与累计时长；运行中与已取消的会话不能更正。
+     * 会话不存在时返回 [WriteResult.Reason.SESSION_NOT_FOUND]。
+     */
+    fun updateSession(edit: FocusSessionEdit): WriteResult<FocusSession>
+
+    /**
+     * 删除一段会话。
+     *
+     * 删除不存在的会话幂等成功；运行中的会话不能删除。
+     */
+    fun deleteSession(id: String): WriteResult<Unit>
 
     /** 开始一段专注。 */
     fun start(presetSeconds: Int): WriteResult<FocusSession>

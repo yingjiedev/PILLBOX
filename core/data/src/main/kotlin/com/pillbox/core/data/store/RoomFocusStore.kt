@@ -90,6 +90,25 @@ class RoomFocusStore(
         }
     }
 
+    override fun delete(id: String) {
+        val token = generation.get()
+        synchronized(stateLock) {
+            // 清除发生在这次删除之前时，内存快照里已经没有这条会话，无需再移除。
+            if (generation.get() == token) {
+                state.update { all -> all.filterNot { it.id == id } }
+            }
+        }
+        worker.launch {
+            writeMutex.withLock {
+                // 删除不像 upsert 那样受代次保护：
+                // 清除只会把库内行删掉，本来就不存在「被复活」的风险；
+                // 而跳过删除会让清除前排队中的删除落空，留下已删会话的行。
+                // 队列里的顺序保证删除排在 upsert 之后，不会删掉刚写回的行。
+                store.deleteSession(id)
+            }
+        }
+    }
+
     override fun clear() {
         val clearedIds = synchronized(stateLock) {
             // 只删除清除前已存在的会话；清除后新建的会话不在列表里，不会被误删。

@@ -2,6 +2,7 @@ package com.pillbox.core.model.medbox
 
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeeklyStats
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.TodayOverview
@@ -110,6 +111,7 @@ class PillboxThumbnailTest {
                 carryOver = null,
             ),
             thumbnail = service.thumbnail(today),
+            focusWeek = FocusWeeklyStats.summarize(emptyList(), today),
         )
 
         val medication = overview.medication as MedicationOverview.Scheduled

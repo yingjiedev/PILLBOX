@@ -1,6 +1,7 @@
 package com.pillbox.core.model.today
 
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillRecordState
 import com.pillbox.core.model.medbox.PillTodaySummary
@@ -23,6 +24,12 @@ data class TodayOverview(
     val focus: FocusTodaySummary,
     /** 药板缩略图；未建立药板时为 null。 */
     val thumbnail: PillboxThumbnail?,
+    /**
+     * 今日所在周的专注统计。
+     *
+     * 会话被更正或删除后，今日页与专注页读同一份记录，周合计同步更新。
+     */
+    val focusWeek: FocusWeekSummary,
 ) {
 
     companion object {
@@ -38,11 +45,13 @@ data class TodayOverview(
             period: PeriodTodaySummary,
             focus: FocusTodaySummary,
             thumbnail: PillboxThumbnail?,
+            focusWeek: FocusWeekSummary,
         ): TodayOverview = TodayOverview(
             medication = MedicationOverview.of(medication, thumbnail),
             period = period,
             focus = focus,
             thumbnail = thumbnail,
+            focusWeek = focusWeek,
         )
     }
 }

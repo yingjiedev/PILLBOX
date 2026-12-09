@@ -9,6 +9,9 @@ import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
@@ -53,6 +56,37 @@ class FocusService(
     /** 指定日期的会话流，按开始时间升序。 */
     fun observeSessionsOn(date: LocalDate): Flow<List<FocusSession>> =
         store.sessions.map { all -> all.filter { it.date == date }.sortedBy { it.startedAt } }
+
+    /**
+     * 指定日期所在周的统计流。
+     *
+     * 周从周一开始（[FocusWeek.FIRST_DAY_OF_WEEK]）；会话按开始日整段归属，
+     * 跨午夜会话不会被拆到相邻周。
+     */
+    fun observeWeekSummary(date: LocalDate): Flow<FocusWeekSummary> =
+        store.sessions.map { all -> FocusWeeklyStats.summarize(all, date) }
+
+    /** 指定日期所在周的统计，只读。 */
+    override fun weekSummary(date: LocalDate): FocusWeekSummary =
+        FocusWeeklyStats.summarize(sessions, date)
+
+    /** 闭区间内的会话，按开始时间升序；只读。 */
+    override fun sessionsIn(from: LocalDate, to: LocalDate): List<FocusSession> =
+        sessions.filter { it.date >= from && it.date <= to }.sortedBy { it.startedAt }
+
+    /**
+     * 有会话记录的日期，按日期倒序。
+     *
+     * 历史回看用它列出可选的日期，不提供「今天」这类隐式参数。
+     */
+    override fun sessionDates(): List<LocalDate> =
+        sessions.map { it.date }.distinct().sortedDescending()
+
+    /** 有会话记录的日期流，按日期倒序。 */
+    fun observeSessionDates(): Flow<List<LocalDate>> =
+        store.sessions.map { all ->
+            all.map { it.date }.distinct().sortedDescending()
+        }
 
     /** 等待首次加载并恢复运行态；应用启动时调用，避免读到空快照。 */
     suspend fun awaitLoaded() {
@@ -174,6 +208,81 @@ class FocusService(
         runningSinceNanos = null
         lastSettledId = null
         store.save(cancelled)
+        return WriteResult.Ok(Unit)
+    }
+
+    /**
+     * 更正一段已结束的会话。
+     *
+     * 只开放归属日与累计时长两项：
+     * - 改归属日时整段会话平移到该日期，开始钟点保持不变，
+     *   因此「归属日 = 开始时刻所在的本地日期」仍然成立。
+     * - 改累计时长时，结束时刻按「开始 + 新时长」重算；暂停时间不单独还原。
+     *
+     * 运行中与已取消的会话不能更正：前者由计时流程持有，后者本就不计入合计。
+     */
+    @Synchronized
+    override fun updateSession(edit: FocusSessionEdit): WriteResult<FocusSession> {
+        ensureRestored()
+        val existing = sessions.firstOrNull { it.id == edit.id }
+            ?: return WriteResult.Error(Reason.SESSION_NOT_FOUND)
+        if (existing.status == FocusStatus.RUNNING) {
+            return WriteResult.Error(Reason.SESSION_RUNNING)
+        }
+        if (existing.status == FocusStatus.CANCELLED) {
+            return WriteResult.Error(Reason.SESSION_NOT_EDITABLE)
+        }
+        if (edit.activeSeconds <= 0) {
+            return WriteResult.Error(Reason.INVALID_DURATION)
+        }
+        if (edit.date > clock.today()) {
+            return WriteResult.Error(Reason.FUTURE_SESSION)
+        }
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+
+        // 换日期时按天数平移整段会话，保持开始钟点与墙钟跨度不变。
+        val shiftDays = ChronoUnit.DAYS.between(existing.date, edit.date)
+        val offset = ZoneOffset.ofTotalSeconds(existing.offsetMinutes * 60)
+        val startedAt = LocalDateTime.ofInstant(existing.startedAt, offset)
+            .plusDays(shiftDays)
+            .toInstant(offset)
+        // 时长没改时保留原来的墙钟跨度（其中可能含暂停）；
+        // 改了时长就以「开始 + 新时长」为准，暂停时间不单独还原。
+        val endedAt = if (edit.activeSeconds == existing.activeSeconds) {
+            existing.endedAt?.let {
+                LocalDateTime.ofInstant(it, offset).plusDays(shiftDays).toInstant(offset)
+            }
+        } else {
+            startedAt.plusSeconds(edit.activeSeconds.toLong())
+        }
+        val updated = existing.copy(
+            date = edit.date,
+            startedAt = startedAt,
+            endedAt = endedAt,
+            activeSeconds = edit.activeSeconds,
+        )
+        store.save(updated)
+        return WriteResult.Ok(updated)
+    }
+
+    /**
+     * 删除一段会话。
+     *
+     * 删除不存在的会话幂等成功，便于重复点击安全重试。
+     * 运行中的会话不能删除：先结束或取消它，再删记录。
+     */
+    @Synchronized
+    override fun deleteSession(id: String): WriteResult<Unit> {
+        ensureRestored()
+        val existing = sessions.firstOrNull { it.id == id }
+            ?: return WriteResult.Ok(Unit)
+        if (existing.status == FocusStatus.RUNNING) {
+            return WriteResult.Error(Reason.SESSION_RUNNING)
+        }
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        store.delete(id)
+        // 刚结算完就被删掉时，不要再让「重复结束」返回它。
+        if (lastSettledId == id) lastSettledId = null
         return WriteResult.Ok(Unit)
     }
 

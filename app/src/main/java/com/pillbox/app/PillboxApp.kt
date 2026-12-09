@@ -41,6 +41,8 @@ import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusWeek
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PillboxRoute
@@ -49,7 +51,9 @@ import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.testing.SampleData
+import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
+import com.pillbox.feature.focus.SessionEditorDialog
 import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
@@ -232,8 +236,26 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // 周统计与历史跟随当前浏览的周与日期；改动会话后由同一份快照重算。
+    // 跨过午夜后「今天」变了，浏览的周也回到新的一周，避免停留在昨天那一周。
+    var weekAnchor by remember(today) { mutableStateOf(today) }
+    // 用户选中的历史日期；选中的那天没有记录时回退到最近一个有记录的日期。
+    var selectedHistoryDate by remember { mutableStateOf<LocalDate?>(null) }
+    var editing by remember { mutableStateOf<FocusSession?>(null) }
+    var deleting by remember { mutableStateOf<FocusSession?>(null) }
+
     val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
         .collectAsState(initial = focus.sessionsOn(today))
+    val week by remember(focus, weekAnchor) { focus.observeWeekSummary(weekAnchor) }
+        .collectAsState(initial = focus.weekSummary(weekAnchor))
+    val historyDates by remember(focus) { focus.observeSessionDates() }
+        .collectAsState(initial = focus.sessionDates())
+    // 选中的那天若已没有记录（例如刚被删空），回退到最近一个有记录的日期。
+    val historyDate = selectedHistoryDate?.takeIf { historyDates.contains(it) }
+        ?: historyDates.firstOrNull()
+        ?: today
+    val historySessions by remember(focus, historyDate) { focus.observeSessionsOn(historyDate) }
+        .collectAsState(initial = focus.sessionsOn(historyDate))
     val summary = remember(focus, today, tick, sessions) { focus.todaySummary() }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
@@ -250,17 +272,50 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         errorMessage = (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
     }
 
+    // 下一周不能超过今天所在的那一周：没有未来的记录。
+    val currentWeekStart = FocusWeek.startOf(today)
+    val canGoNextWeek = FocusWeek.startOf(weekAnchor).isBefore(currentWeekStart)
+
     FocusScreen(
         summary = summary,
         sessions = sessions,
         today = today,
+        week = week,
+        canGoNextWeek = canGoNextWeek,
+        historyDates = historyDates,
+        historyDate = historyDate,
+        historySessions = historySessions,
         onStart = { handle(focus.start(it)) },
         onPause = { handle(focus.pause()) },
         onResume = { handle(focus.resume()) },
         onFinish = { handle(focus.finish()) },
         onCancel = { handle(focus.cancel()) },
+        onPreviousWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).minusWeeks(1) },
+        onNextWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).plusWeeks(1) },
+        onSelectHistoryDate = { selectedHistoryDate = it },
+        onEditSession = { editing = it },
+        onDeleteSession = { deleting = it },
         errorMessage = errorMessage,
     )
+
+    editing?.let { session ->
+        SessionEditorDialog(
+            session = session,
+            maxDate = today,
+            onClose = { editing = null },
+            onSave = { edit ->
+                editing = null
+                handle(focus.updateSession(edit))
+            },
+        )
+    }
+    deleting?.let { session ->
+        DeleteSessionDialog(
+            session = session,
+            onClose = { deleting = null },
+            onConfirm = { handle(focus.deleteSession(session.id)) },
+        )
+    }
 }
 
 /** 专注操作失败时的用户可读提示。 */
@@ -268,6 +323,10 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
     WriteResult.Reason.WRITE_FAILED -> "存储尚未就绪，请稍后重试"
     WriteResult.Reason.NO_RUNNING_SESSION -> "当前没有进行中的专注"
     WriteResult.Reason.INVALID_DURATION -> "专注时长需要大于 0 分钟"
+    WriteResult.Reason.SESSION_NOT_FOUND -> "这段会话已不存在"
+    WriteResult.Reason.SESSION_RUNNING -> "这段会话还在进行中，先结束或取消"
+    WriteResult.Reason.SESSION_NOT_EDITABLE -> "已取消的会话不能更正，可以直接删除"
+    WriteResult.Reason.FUTURE_SESSION -> "归属日期不能晚于今天"
     else -> "操作失败，请重试"
 }
 
@@ -301,6 +360,8 @@ private fun TodayDestination(
             period = period.todaySummary(),
             focus = focus.todaySummary(),
             thumbnail = pillbox.thumbnail(today),
+            // 专注模块的写入信号变化后重新统计，今日页与专注页读同一份记录。
+            focusWeek = focus.weekSummary(today),
         )
     }
 

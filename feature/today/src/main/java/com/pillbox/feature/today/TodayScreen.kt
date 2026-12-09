@@ -47,6 +47,7 @@ import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusTodaySummary
+import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.medbox.PillboxThumbnailSlot
@@ -124,6 +125,7 @@ fun TodayScreen(
         )
         FocusCard(
             summary = overview.focus,
+            week = overview.focusWeek,
             onStartFocus = onStartFocus,
             onOpenFocus = onOpenFocus,
         )
@@ -489,6 +491,7 @@ private fun PeriodCard(
 @Composable
 private fun FocusCard(
     summary: FocusTodaySummary,
+    week: FocusWeekSummary,
     onStartFocus: () -> Unit,
     onOpenFocus: () -> Unit,
 ) {
@@ -519,6 +522,16 @@ private fun FocusCard(
             )
             Text(
                 text = "已完成 ${summary.sessionCount} 段会话",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+            // 本周合计与专注页读同一份记录；会话更正或删除后同步更新。
+            Text(
+                text = if (week.isEmpty) {
+                    "本周还没有完成的专注记录"
+                } else {
+                    "本周累计 ${formatDuration(week.totalSeconds)} · ${week.sessionCount} 段"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = PillboxColor.OnSurfaceVariant,
             )

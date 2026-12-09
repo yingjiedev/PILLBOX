@@ -11,7 +11,9 @@ import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusSessionEdit
 import com.pillbox.core.model.focus.FocusStore
+import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillboxRecords
@@ -105,6 +107,10 @@ class InMemoryFocusStore(
         }
     }
 
+    override fun delete(id: String) {
+        state.update { all -> all.filterNot { it.id == id } }
+    }
+
     override fun clear() {
         state.value = emptyList()
     }
@@ -129,6 +135,18 @@ class InMemoryFocusModule(
     override fun todaySummary() = service.todaySummary()
 
     override fun sessionsOn(date: LocalDate): List<FocusSession> = service.sessionsOn(date)
+
+    override fun sessionsIn(from: LocalDate, to: LocalDate): List<FocusSession> =
+        service.sessionsIn(from, to)
+
+    override fun sessionDates(): List<LocalDate> = service.sessionDates()
+
+    override fun weekSummary(date: LocalDate): FocusWeekSummary = service.weekSummary(date)
+
+    override fun updateSession(edit: FocusSessionEdit): WriteResult<FocusSession> =
+        service.updateSession(edit)
+
+    override fun deleteSession(id: String): WriteResult<Unit> = service.deleteSession(id)
 
     override fun start(presetSeconds: Int): WriteResult<FocusSession> = service.start(presetSeconds)
 
