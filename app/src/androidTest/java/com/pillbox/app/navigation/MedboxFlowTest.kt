@@ -51,7 +51,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("实际服用 2026-12-07 10:00:00").assertIsDisplayed()
         tap("关闭")
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("第 13 粒 · 活性片").assertIsDisplayed()
+        compose.onNodeWithText("第 13 粒").assertIsDisplayed()
         compose.onNodeWithText("已服用").assertIsDisplayed()
 
         openTab(PillboxTab.MEDBOX)
@@ -66,7 +66,10 @@ class MedboxFlowTest {
     fun backfillsAndCorrectsActualTimeThroughThePlanDate() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("第 12 粒").performScrollTo().performClick()
+        // 点阵里的每一粒由读屏描述定位：粒序、日期、类型与状态在同一个节点上。
+        compose.onNodeWithContentDescription("第 12 粒", substring = true)
+            .performScrollTo()
+            .performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("22:15")
         tap("保存记录")

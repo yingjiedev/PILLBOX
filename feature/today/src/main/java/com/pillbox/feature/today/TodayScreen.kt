@@ -1,6 +1,5 @@
 package com.pillbox.feature.today
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,11 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,12 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,9 +40,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxHeroCard
+import com.pillbox.core.designsystem.component.PillboxIllustration
+import com.pillbox.core.designsystem.component.PillboxPageHeader
+import com.pillbox.core.designsystem.component.PillboxStatTile
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusTodaySummary
@@ -89,24 +93,28 @@ fun TodayScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PillboxHeader(
-            title = "今日",
-            subtitle = formatToday(today),
+        PillboxPageHeader(
+            title = "Hi，然然",
+            subtitle = "今天第 14 天 · 卵泡期",
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showQuickAdd = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "快速记录",
-                        )
-                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "设置",
+                            tint = PillboxColor.OnSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(onClick = { showQuickAdd = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "快速记录",
+                            tint = PillboxColor.OnSurface,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 }
@@ -119,16 +127,32 @@ fun TodayScreen(
             onUndo = onUndo,
             onOpenMedbox = onOpenMedbox,
         )
-        PeriodCard(
-            summary = overview.period,
-            onOpenPeriod = onOpenPeriod,
-        )
-        FocusCard(
-            summary = overview.focus,
-            week = overview.focusWeek,
-            onStartFocus = onStartFocus,
-            onOpenFocus = onOpenFocus,
-        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PeriodTile(
+                summary = overview.period,
+                onOpenPeriod = onOpenPeriod,
+                modifier = Modifier.weight(1f),
+            )
+            FocusTile(
+                summary = overview.focus,
+                week = overview.focusWeek,
+                onStartFocus = onStartFocus,
+                onOpenFocus = onOpenFocus,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        overview.thumbnail?.let { thumbnail ->
+            PillBoardCard(thumbnail = thumbnail, onOpenMedbox = onOpenMedbox)
+        }
+
+        InsightCard()
+
+        Spacer(Modifier.height(8.dp))
     }
 
     if (showQuickAdd) {
@@ -184,7 +208,7 @@ private fun QuickAddDialog(
     )
 }
 
-/** 服药卡：今日药片、类型、提醒时间和记录状态。 */
+/** 服药 Hero 卡：今日药片、类型、提醒时间和记录状态。 */
 @Composable
 private fun MedicationCard(
     overview: TodayOverview,
@@ -193,109 +217,149 @@ private fun MedicationCard(
     onOpenMedbox: () -> Unit,
 ) {
     val medication = overview.medication
-    PillboxCard {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (medication) {
-                MedicationOverview.NotConfigured -> {
-                    PillboxHeader(
-                        title = "服药",
-                        subtitle = "还没有设置药板",
-                        trailing = {
-                            PillboxStatusChip(
-                                text = "未设置",
-                                containerColor = PillboxColor.Background,
-                                contentColor = PillboxColor.OnSurfaceVariant,
-                            )
-                        },
-                    )
-                    Text(
-                        text = "设置药板后，这里会显示今天的药片与提醒时间。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                    Button(onClick = onOpenMedbox) { Text("去设置药板") }
-                }
+    PillboxHeroCard {
+        when (medication) {
+            MedicationOverview.NotConfigured -> {
+                Text(
+                    text = "今日服药 · 优思悦",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+                Text(
+                    text = "还没有设置药板",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PillboxColor.OnSurface,
+                )
+                Text(
+                    text = "设置药板后，这里会显示今天的药片与提醒时间。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+                HeroButton(text = "去设置药板", onClick = onOpenMedbox)
+            }
 
-                MedicationOverview.NoPlanToday -> {
-                    PillboxHeader(
-                        title = "服药",
-                        subtitle = "今天没有计划",
-                        trailing = {
-                            PillboxStatusChip(
-                                text = "无计划",
-                                containerColor = PillboxColor.Background,
-                                contentColor = PillboxColor.OnSurfaceVariant,
-                            )
-                        },
-                    )
-                    Text(
-                        text = "当前药板没有覆盖今天，可以在药盒里确认下一板。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                    OutlinedButton(onClick = onOpenMedbox) { Text("去药盒") }
-                }
+            MedicationOverview.NoPlanToday -> {
+                Text(
+                    text = "今日服药 · 优思悦",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+                Text(
+                    text = "今天没有计划",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PillboxColor.OnSurface,
+                )
+                Text(
+                    text = "当前药板没有覆盖今天，可以在药盒里确认下一板。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+                HeroButton(text = "去药盒", onClick = onOpenMedbox)
+            }
 
-                is MedicationOverview.Scheduled -> {
-                    val taken = medication.takenAt != null
-                    PillboxHeader(
-                        title = "服药",
-                        subtitle = "第 ${medication.pillIndex} 粒 · ${medication.pillKind.label}",
-                        trailing = {
+            is MedicationOverview.Scheduled -> {
+                val taken = medication.takenAt != null
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "今日服药 · 优思悦",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PillboxColor.OnSurfaceVariant,
+                            )
                             PillboxStatusChip(
                                 text = if (taken) "已服用" else "未记录",
                                 containerColor = if (taken) {
-                                    PillboxColor.AccentContainer
+                                    PillboxColor.Accent.copy(alpha = 0.18f)
                                 } else {
-                                    PillboxColor.FocusContainer
+                                    Color.White.copy(alpha = 0.7f)
                                 },
                                 contentColor = if (taken) {
                                     PillboxColor.OnAccentContainer
                                 } else {
-                                    PillboxColor.Focus
+                                    PillboxColor.OnSurfaceVariant
                                 },
                             )
-                        },
-                    )
-                    Text(
-                        text = reminderText(medication.reminderTime),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                    if (taken) {
+                        }
                         Text(
-                            text = "已于 ${formatClock(medication.takenAt!!, medication.offsetMinutes)} 服用",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "第 ${medication.pillIndex} 粒",
+                            style = MaterialTheme.typography.displayMedium,
                             color = PillboxColor.OnSurface,
                         )
+                        Text(
+                            text = "${medication.pillKind.label} · ${reminderText(medication.reminderTime)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PillboxColor.OnSurfaceVariant,
+                        )
                     }
+                    Box(
+                        modifier = Modifier.width(96.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PillboxIllustration(modifier = Modifier.size(96.dp))
+                    }
+                }
 
-                    MedicationActions(
-                        medication = medication,
-                        onMarkTaken = onMarkTaken,
-                        onUndo = onUndo,
-                    )
-
-                    // 漏服、补服或调整用药的入口一律引导查阅说明书或咨询药师。
+                if (taken) {
                     Text(
-                        text = MEDICATION_GUIDANCE,
+                        text = "已于 ${formatClock(medication.takenAt!!, medication.offsetMinutes)} 服用",
                         style = MaterialTheme.typography.bodySmall,
                         color = PillboxColor.OnSurfaceVariant,
                     )
                 }
-            }
 
-            overview.thumbnail?.let { thumbnail ->
-                HorizontalDivider(color = PillboxColor.Divider)
-                PillboardThumbnail(
-                    thumbnail = thumbnail,
-                    onOpenMedbox = onOpenMedbox,
+                MedicationActions(
+                    medication = medication,
+                    onMarkTaken = onMarkTaken,
+                    onUndo = onUndo,
+                )
+
+                medication.backfillDate?.let { date ->
+                    Text(
+                        text = "$date 还没有记录，可以补记。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
+
+                // 漏服、补服或调整用药的入口一律引导查阅说明书或咨询药师。
+                Text(
+                    text = MEDICATION_GUIDANCE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceMuted,
                 )
             }
         }
+    }
+}
+
+/** Hero 卡上的浅色按钮。 */
+@Composable
+private fun HeroButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.72f))
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = PillboxColor.OnAccentContainer,
+        )
     }
 }
 
@@ -307,70 +371,218 @@ private fun MedicationActions(
     onUndo: () -> Unit,
 ) {
     when {
-        medication.canMark -> Button(onClick = onMarkTaken) { Text("标记已服用") }
-        medication.canUndo -> OutlinedButton(onClick = onUndo) { Text("撤销记录") }
+        medication.canMark -> HeroButton(text = "标记已服用", onClick = onMarkTaken)
+        medication.canUndo -> HeroButton(text = "已服用 ✓", onClick = onUndo)
         else -> Text(
             text = "这一天的记录只能回看，不能再修改。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = PillboxColor.OnSurfaceVariant,
-        )
-    }
-
-    medication.backfillDate?.let { date ->
-        Text(
-            text = "$date 还没有记录，可以补记。",
             style = MaterialTheme.typography.bodySmall,
             color = PillboxColor.OnSurfaceVariant,
         )
     }
+
+    if (medication.canUndo) {
+        TextButton(onClick = onUndo, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "撤销记录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnAccentContainer,
+            )
+        }
+    }
 }
 
-/**
- * 药板缩略图。
- *
- * 28 粒压缩成一行小格：已服用、未记录与未来计划用不同形状区分，
- * 颜色只作辅助识别；点击进入药盒。
- */
+/** 经期瓦片：当前出血状态或最近一次记录。 */
 @Composable
-private fun PillboardThumbnail(
+private fun PeriodTile(
+    summary: PeriodTodaySummary,
+    onOpenPeriod: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (value, footnote) = when (summary) {
+        is PeriodTodaySummary.NoRecord -> "无记录" to "还没有记录"
+        is PeriodTodaySummary.Bleeding -> "第 ${summary.dayIndex} 天" to "自 ${summary.startedOn}"
+        is PeriodTodaySummary.LastEnded ->
+            "已结束" to "${summary.startDate} 至 ${summary.endDate}"
+    }
+    PillboxStatTile(
+        label = "经期",
+        value = value,
+        footnote = footnote,
+        modifier = modifier.clickable(onClick = onOpenPeriod),
+        dotColor = PillboxColor.PeriodContainer,
+    )
+}
+
+/** 专注瓦片：当日累计、会话数与本周合计。 */
+@Composable
+private fun FocusTile(
+    summary: FocusTodaySummary,
+    week: FocusWeekSummary,
+    onStartFocus: () -> Unit,
+    onOpenFocus: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val running = summary.running
+    PillboxCard(modifier = modifier.clickable(onClick = onOpenFocus), elevation = 8.dp) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "今日专注",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (running != null) {
+                    PillboxStatusChip(
+                        text = if (running.state == com.pillbox.core.model.focus.RunningState.PAUSED) {
+                            "已暂停"
+                        } else {
+                            "进行中"
+                        },
+                        containerColor = PillboxColor.FocusContainer,
+                        contentColor = PillboxColor.Focus,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(PillboxColor.FocusContainer),
+                    )
+                }
+            }
+            Text(
+                text = formatDuration(summary.totalSeconds),
+                style = MaterialTheme.typography.headlineMedium,
+                color = PillboxColor.OnSurface,
+            )
+            Text(
+                text = "已完成 ${summary.sessionCount} 段会话",
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+            // 本周合计与专注页读同一份记录；会话更正或删除后同步更新。
+            Text(
+                text = if (week.isEmpty) {
+                    "本周还没有完成的专注记录"
+                } else {
+                    "本周累计 ${formatDuration(week.totalSeconds)} · ${week.sessionCount} 段"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceMuted,
+            )
+            // 跨午夜会话归属昨天，今日合计不含它；单独一行只读展示。
+            summary.carryOver?.let { carryOver ->
+                Text(
+                    text = "上一段 ${formatDuration(carryOver.activeSeconds)} 已计入昨日",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceMuted,
+                )
+            }
+            if (summary.canStart) {
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 40.dp)
+                        .clip(CircleShape)
+                        .background(PillboxColor.FocusContainer)
+                        .clickable(onClick = onStartFocus)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "开始专注",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PillboxColor.Focus,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 药板卡：28 粒点阵与图例，点按进入药盒。 */
+@Composable
+private fun PillBoardCard(
     thumbnail: PillboxThumbnail,
     onOpenMedbox: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenMedbox)
-            .semantics(mergeDescendants = true) {
-                contentDescription = thumbnailDescription(thumbnail)
-            },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = "${thumbnail.startDate} 至 ${thumbnail.endDate} · 点按进入药盒",
-            style = MaterialTheme.typography.labelMedium,
-            color = PillboxColor.OnSurfaceVariant,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+    PillboxCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenMedbox)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = thumbnailDescription(thumbnail)
+                }
+                .padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            thumbnail.slots.forEach { slot ->
-                ThumbnailCell(
-                    slot = slot,
-                    isToday = slot.index == thumbnail.todayIndex,
-                    modifier = Modifier.weight(1f),
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "优思悦 28 粒药盒",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PillboxColor.OnSurface,
+                )
+                Text(
+                    text = "当前药板",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PillboxColor.OnSurfaceVariant,
                 )
             }
+
+            ThumbnailGrid(thumbnail = thumbnail)
+
+            Text(
+                text = "${thumbnail.startDate} 至 ${thumbnail.endDate} · 点按进入药盒",
+                style = MaterialTheme.typography.labelMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+            ThumbnailLegend()
         }
-        ThumbnailLegend()
+    }
+}
+
+/** 28 粒点阵：每行 9 粒，形状区分记录状态。 */
+@Composable
+private fun ThumbnailGrid(thumbnail: PillboxThumbnail) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        thumbnail.slots.chunked(COLUMNS).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEach { slot ->
+                    ThumbnailCell(
+                        slot = slot,
+                        isToday = slot.index == thumbnail.todayIndex,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(COLUMNS - row.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
 /**
- * 缩略图的一格。
+ * 点阵的一格。
  *
- * 形状区分记录状态：实心圆点为已服用，空心圆点为未记录，
- * 方块为未来计划；类型由读屏描述给出。
+ * 形状区分记录状态：已服用为填色圆点带勾，未记录为空心圆，
+ * 计划中为浅色填空圆；今天加一圈外环。类型由读屏描述给出。
  */
 @Composable
 private fun ThumbnailCell(
@@ -378,37 +590,43 @@ private fun ThumbnailCell(
     isToday: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shape = if (slot.state == PillboxThumbnailState.PLANNED) {
-        RoundedCornerShape(2.dp)
-    } else {
-        CircleShape
-    }
-    // 颜色只作辅助识别：形状与描边共同区分「已服用 / 未记录 / 计划中」。
     val background = when (slot.state) {
         PillboxThumbnailState.TAKEN -> PillboxColor.Accent
         PillboxThumbnailState.PLANNED -> PillboxColor.AccentContainer
         PillboxThumbnailState.NOT_RECORDED -> Color.Transparent
     }
     val border = when {
-        isToday -> BorderStroke(2.dp, PillboxColor.Accent)
-        slot.state == PillboxThumbnailState.TAKEN -> null
-        else -> BorderStroke(1.dp, PillboxColor.OnSurfaceMuted)
+        isToday -> androidx.compose.foundation.BorderStroke(2.dp, PillboxColor.Accent)
+        slot.state == PillboxThumbnailState.NOT_RECORDED ->
+            androidx.compose.foundation.BorderStroke(1.dp, PillboxColor.OnSurfaceMuted.copy(alpha = 0.5f))
+        else -> null
     }
 
     Box(
         modifier = modifier
-            .heightIn(min = 18.dp)
+            .heightIn(min = 30.dp)
             // 整块缩略图由父级一次性朗读，逐格不再重复，避免一次读出 28 条描述。
             .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
-                .clip(shape)
+                .size(26.dp)
+                .clip(CircleShape)
                 .background(background)
-                .then(border?.let { Modifier.border(it, shape) } ?: Modifier),
-        )
+                .then(border?.let { Modifier.border(it, CircleShape) } ?: Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (slot.state == PillboxThumbnailState.TAKEN) {
+                Text(
+                    text = "✓",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
@@ -433,136 +651,46 @@ private fun ThumbnailLegend() {
     Text(
         text = "实心圆点：已服用　空心圆点：未记录　方块：计划中　粗边框：今天",
         style = MaterialTheme.typography.bodySmall,
-        color = PillboxColor.OnSurfaceVariant,
+        color = PillboxColor.OnSurfaceMuted,
     )
 }
 
-/** 经期卡：最近一次记录或当前出血记录。 */
+/** 洞察卡：沿用设计稿的占位文案，尚未接入推断能力。 */
 @Composable
-private fun PeriodCard(
-    summary: PeriodTodaySummary,
-    onOpenPeriod: () -> Unit,
-) {
-    val (chipText, chipContainer, chipContent, subtitle) = when (summary) {
-        is PeriodTodaySummary.NoRecord -> SummaryStyle(
-            "无记录",
-            PillboxColor.Background,
-            PillboxColor.OnSurfaceVariant,
-            "还没有记录",
-        )
-
-        is PeriodTodaySummary.Bleeding -> SummaryStyle(
-            "出血中",
-            PillboxColor.PeriodContainer,
-            PillboxColor.Period,
-            "第 ${summary.dayIndex} 天 · 自 ${summary.startedOn}",
-        )
-
-        is PeriodTodaySummary.LastEnded -> SummaryStyle(
-            "已结束",
-            PillboxColor.Background,
-            PillboxColor.OnSurfaceVariant,
-            "${summary.startDate} 至 ${summary.endDate} · 距上次结束 ${summary.daysSinceEnd} 天",
-        )
-    }
-
+private fun InsightCard() {
     PillboxCard {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            PillboxHeader(
-                title = "经期",
-                subtitle = subtitle,
-                trailing = {
-                    PillboxStatusChip(
-                        text = chipText,
-                        containerColor = chipContainer,
-                        contentColor = chipContent,
-                    )
-                },
-            )
-            OutlinedButton(onClick = onOpenPeriod) { Text("去经期页记录") }
-        }
-    }
-}
-
-/** 专注卡：当日累计时长与运行中的会话。 */
-@Composable
-private fun FocusCard(
-    summary: FocusTodaySummary,
-    week: FocusWeekSummary,
-    onStartFocus: () -> Unit,
-    onOpenFocus: () -> Unit,
-) {
-    val running = summary.running
-    PillboxCard {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PillboxHeader(
-                title = "专注",
-                subtitle = "今日累计 ${formatDuration(summary.totalSeconds)}",
-                trailing = {
-                    PillboxStatusChip(
-                        text = if (running != null) "进行中" else "空闲",
-                        containerColor = if (running != null) {
-                            PillboxColor.FocusContainer
-                        } else {
-                            PillboxColor.Background
-                        },
-                        contentColor = if (running != null) {
-                            PillboxColor.Focus
-                        } else {
-                            PillboxColor.OnSurfaceVariant
-                        },
-                    )
-                },
-            )
-            Text(
-                text = "已完成 ${summary.sessionCount} 段会话",
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-            // 本周合计与专注页读同一份记录；会话更正或删除后同步更新。
-            Text(
-                text = if (week.isEmpty) {
-                    "本周还没有完成的专注记录"
-                } else {
-                    "本周累计 ${formatDuration(week.totalSeconds)} · ${week.sessionCount} 段"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-            // 跨午夜会话归属昨天，今日合计不含它；单独一行只读展示。
-            summary.carryOver?.let { carryOver ->
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PillboxColor.TileSand),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "💡", style = MaterialTheme.typography.titleMedium)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "上一段 ${formatDuration(carryOver.activeSeconds)} 已计入昨日",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "温暖的智能洞察",
+                    style = MaterialTheme.typography.labelMedium,
                     color = PillboxColor.OnSurfaceMuted,
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (summary.canStart) {
-                    Button(onClick = onStartFocus) { Text("开始专注") }
-                }
-                OutlinedButton(onClick = onOpenFocus) { Text("去专注页") }
+                Text(
+                    text = "今天状态很棒，适合在 14:00 开启一段深度专注 ✨",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurface,
+                )
             }
         }
     }
 }
 
-/** 摘要样式组合。 */
-private data class SummaryStyle(
-    val chipText: String,
-    val chipContainer: Color,
-    val chipContent: Color,
-    val subtitle: String,
-)
-
 private fun reminderText(time: LocalTime?): String =
-    if (time == null) "未设置提醒时间" else "提醒时间 ${"%02d:%02d".format(time.hour, time.minute)}"
+    if (time == null) "未设置提醒" else "${"%02d:%02d".format(time.hour, time.minute)} 提醒"
 
 /** 把秒数格式化为「小时 分钟」或「分钟」。 */
 fun formatDuration(seconds: Int): String {
@@ -601,3 +729,5 @@ internal fun formatToday(today: LocalDate): String =
  * 避免两处措辞不一致。
  */
 internal const val MEDICATION_GUIDANCE = MedicationGuidance.TEXT
+
+private const val COLUMNS = 9

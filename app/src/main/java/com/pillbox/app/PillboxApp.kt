@@ -4,8 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -20,7 +25,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -33,6 +40,7 @@ import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
+import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.WriteResult
@@ -50,7 +58,6 @@ import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.today.TodayOverview
-import com.pillbox.core.testing.SampleData
 import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.focus.SessionEditorDialog
@@ -115,24 +122,33 @@ fun PillboxApp(
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                PillboxBottomBar(
-                    selectedTab = selectedTab,
-                    onTabSelected = { tab ->
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
-    ) { innerPadding ->
+    PillboxPageBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            bottomBar = {
+                if (showBottomBar) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        PillboxBottomBar(
+                            selectedTab = selectedTab,
+                            onTabSelected = { tab ->
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+        ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = PillboxRoute.TODAY,
@@ -225,6 +241,7 @@ fun PillboxApp(
                     dataOwner = storage.dataOwner,
                     onBack = { navController.popBackStack() },
                 )
+            }
             }
         }
     }
