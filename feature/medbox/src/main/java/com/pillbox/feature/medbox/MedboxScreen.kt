@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,7 +94,7 @@ fun MedboxScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PillboxPageHeader(
@@ -327,7 +328,8 @@ private fun TodaySlotChip(text: String, onClick: () -> Unit) {
 /**
  * 28 粒点阵。
  *
- * 每行 6 粒，左侧标出周次；今天那一粒带外环。
+ * 每行 7 粒，共 4 行，与优思悦 28 粒板的实物包装一致；
+ * 左侧标出周次；今天那一粒带外环。
  */
 @Composable
 private fun PillGrid(
@@ -341,13 +343,13 @@ private fun PillGrid(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = weekLabel(rowIndex),
                     style = MaterialTheme.typography.labelSmall,
                     color = PillboxColor.OnSurfaceMuted,
-                    modifier = Modifier.width(44.dp),
+                    modifier = Modifier.width(34.dp),
                 )
                 row.forEach { slot ->
                     PillDot(
@@ -366,12 +368,19 @@ private fun PillGrid(
     }
 }
 
-/** 周次标签：28 粒按 6 粒一行，末行只有 4 粒。 */
+/**
+ * 周次标签。
+ *
+ * 按行号给出「第 N 周」，行数由药板粒数决定（28 粒为 4 行）。
+ * 用查表而不是 `else` 兜底，避免行数超过表长时重复显示同一个周次。
+ */
 private fun weekLabel(rowIndex: Int): String = when (rowIndex) {
     0 -> "第一周"
     1 -> "第二周"
     2 -> "第三周"
-    else -> "第四周"
+    3 -> "第四周"
+    4 -> "第五周"
+    else -> "第 ${rowIndex + 1} 周"
 }
 
 /**
@@ -379,6 +388,10 @@ private fun weekLabel(rowIndex: Int): String = when (rowIndex) {
  *
  * 已服用为填色圆点带勾，未记录为空心圆，计划中为浅色填空圆；
  * 今天与选中态用外环区分。读屏一次性读出粒序、日期、类型与状态。
+ *
+ * 圆点尺寸跟随所在格宽度：7 列布局下格子比 6 列窄，
+ * 固定尺寸会被压成椭圆，因此用 `aspectRatio(1f)` 保持正圆。
+ * 触控高度仍为 56dp，横向触控范围为整格。
  */
 @Composable
 private fun PillDot(
@@ -393,6 +406,9 @@ private fun PillDot(
     val taken = slot.log != null
     val planned = slot.date > today
     val ring = isToday || selected
+    // 安慰剂片用白色并加细描边，与粉色活性片区分。
+    // 颜色只作辅助识别，类型同时写进读屏描述。
+    val placebo = slot.kind == PillKind.PLACEBO
 
     Box(
         modifier = modifier
@@ -405,7 +421,8 @@ private fun PillDot(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .clip(CircleShape)
                 .then(
                     if (ring) {
@@ -418,19 +435,28 @@ private fun PillDot(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .fillMaxSize()
+                    .padding(4.dp)
                     .clip(CircleShape)
                     .background(
                         when {
-                            taken -> PillboxColor.Accent
-                            planned -> PillboxColor.AccentContainer
+                            taken && !placebo -> PillboxColor.Accent
+                            taken -> PillboxColor.Surface
+                            planned && !placebo -> PillboxColor.AccentContainer
+                            planned -> PillboxColor.Surface
                             ring -> Color.White
                             else -> Color.Transparent
                         },
                     )
                     .then(
-                        if (!taken && !planned) {
-                            Modifier.border(
+                        when {
+                            // 安慰剂片始终带描边，形状上就能与活性片分开。
+                            placebo -> Modifier.border(
+                                width = 1.dp,
+                                color = PillboxColor.OnSurfaceMuted.copy(alpha = 0.55f),
+                                shape = CircleShape,
+                            )
+                            !taken && !planned -> Modifier.border(
                                 width = if (ring) 2.dp else 1.dp,
                                 color = if (ring) {
                                     PillboxColor.Accent
@@ -439,8 +465,7 @@ private fun PillDot(
                                 },
                                 shape = CircleShape,
                             )
-                        } else {
-                            Modifier
+                            else -> Modifier
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -450,7 +475,11 @@ private fun PillDot(
                         text = "✓",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = if (placebo) {
+                            PillboxColor.OnSurfaceMuted
+                        } else {
+                            Color.White
+                        },
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -638,4 +667,4 @@ private fun PillSlot.status(today: LocalDate): String = when {
     else -> "未记录"
 }
 
-private const val PILL_COLUMNS = 6
+private const val PILL_COLUMNS = 7

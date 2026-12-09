@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -108,6 +109,22 @@ fun PillboxHeroCard(
             .clip(MaterialTheme.shapes.large)
             .background(PillboxGradient.hero),
     ) {
+        // 丝绸暗纹：只作装饰，不参与语义树，读屏内容仍由内容列提供。
+        androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+            val wave = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, size.height * 0.72f)
+                quadraticBezierTo(
+                    size.width * 0.45f,
+                    size.height * 0.22f,
+                    size.width,
+                    size.height * 0.58f,
+                )
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(path = wave, color = Color.White.copy(alpha = 0.32f))
+        }
         Column(
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -370,7 +387,8 @@ fun PillboxIllustration(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .align(Alignment.Center)
                 .size(width = 84.dp, height = 2.dp)
-                .background(Color(0x55FFFFFF)),
+                .background(Color(0x55FFFFFF))
+                .rotate(45f),
         )
         Box(
             modifier = Modifier
