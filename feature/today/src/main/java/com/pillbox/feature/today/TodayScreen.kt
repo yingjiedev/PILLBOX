@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeroCard
 import com.pillbox.core.designsystem.component.PillboxIllustration
+import com.pillbox.core.designsystem.component.PillboxMedicationButton
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxStatTile
 import com.pillbox.core.designsystem.component.PillboxStatusChip
@@ -261,7 +262,7 @@ private fun MedicationCard(
                 val taken = medication.takenAt != null
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -302,10 +303,10 @@ private fun MedicationCard(
                         )
                     }
                     Box(
-                        modifier = Modifier.width(96.dp),
-                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.width(104.dp),
+                        contentAlignment = Alignment.TopEnd,
                     ) {
-                        PillboxIllustration(modifier = Modifier.size(96.dp))
+                        PillboxIllustration(modifier = Modifier.size(112.dp))
                     }
                 }
 
@@ -371,8 +372,15 @@ private fun MedicationActions(
     onUndo: () -> Unit,
 ) {
     when {
-        medication.canMark -> HeroButton(text = "标记已服用", onClick = onMarkTaken)
-        medication.canUndo -> HeroButton(text = "已服用 ✓", onClick = onUndo)
+        medication.canMark -> PillboxMedicationButton(
+            text = "标记已服用",
+            onClick = onMarkTaken,
+        )
+        medication.canUndo -> PillboxMedicationButton(
+            text = "已服用 ✓",
+            onClick = onUndo,
+            taken = true,
+        )
         else -> Text(
             text = "这一天的记录只能回看，不能再修改。",
             style = MaterialTheme.typography.bodySmall,
