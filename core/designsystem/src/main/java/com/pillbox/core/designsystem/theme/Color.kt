@@ -92,6 +92,18 @@ object PillboxColor {
 
     /** 服药 Hero 卡渐变终点。 */
     val HeroEnd = Color(0xFFF8CFC9)
+
+    /** Hero 卡丝绸暗纹的粉色层。 */
+    val HeroWavePink = Color(0xFFFFAEC0)
+
+    /** Hero 卡药片插画的投影色。 */
+    val HeroPillShadow = Color(0xFFD27B88)
+
+    /** Hero 卡「已服用」按钮的浅粉底。 */
+    val HeroDoneContainer = Color(0xFFF4C2C7)
+
+    /** Hero 卡「已服用」按钮上的文字色。 */
+    val HeroDoneOnContainer = Color(0xFF5A353A)
 }
 
 /** 常用渐变。 */
