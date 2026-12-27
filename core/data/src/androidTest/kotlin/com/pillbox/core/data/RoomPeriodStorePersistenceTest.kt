@@ -11,6 +11,8 @@ import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillBoardStore
 import com.pillbox.core.data.store.RoomSymptomDayStore
+import com.pillbox.core.model.contract.SymptomField
+import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.MoodLevel
@@ -188,6 +190,15 @@ class RoomPeriodStorePersistenceTest {
         assertEquals(3, restored.reviewMonth(YearMonth.of(2027, 1), today).bleedingByDate.size)
         assertEquals(PainLevel.NONE, december.symptomDays.first().pain)
         assertNull(december.symptomDays.first().mood)
+        assertEquals(listOf(2, 1, 1, 1), december.symptomBreakdown.map { it.filledDays })
+        assertEquals(
+            listOf(records.symptoms.last()),
+            december.matchingSymptomDays(SymptomField.PAIN, SymptomLevel.Pain(PainLevel.MILD)),
+        )
+        assertEquals(
+            listOf(SampleData.baseSymptom()),
+            december.matchingSymptomDays(SymptomField.PAIN, SymptomLevel.Pain(PainLevel.NONE)),
+        )
     }
 
     @Test
