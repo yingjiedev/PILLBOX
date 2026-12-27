@@ -38,10 +38,11 @@ class PillboxApplication : Application() {
                 boards = storage.boards,
                 logs = storage.medicationLogs,
                 reminderSettings = storage.reminderSettings,
-                clearAll = { storage.clearBusinessData() },
-                onWriteError = { Log.e(TAG, "药盒记录写入本地库失败", it) },
+                clearAll = storage::clearMedicationData,
+                transaction = storage::writeSnapshot,
+                onWriteError = { Log.e(TAG, "药盒存储操作失败") },
+                onSaved = { reminderCoordinator.refresh() },
             ),
-            // 换板、打卡、撤销或改提醒时间后重排，避免重复通知。
             onRemindersChanged = { reminderCoordinator.refresh() },
         )
     }
@@ -54,7 +55,8 @@ class PillboxApplication : Application() {
                 periods = storage.bleedingPeriods,
                 symptoms = storage.symptomDays,
                 clearAll = { storage.clearPeriodData() },
-                onWriteError = { Log.e(TAG, "经期记录写入本地库失败", it) },
+                transaction = storage::writeSnapshot,
+                onWriteError = { Log.e(TAG, "经期存储操作失败") },
             ),
             // 只读服药状态：服药期间以实际记录为主，估算只作参考。
             medication = pillbox,

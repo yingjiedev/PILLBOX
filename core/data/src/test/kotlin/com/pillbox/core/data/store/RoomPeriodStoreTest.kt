@@ -1,16 +1,30 @@
 package com.pillbox.core.data.store
 
+import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.contract.SymptomField
+import com.pillbox.core.model.contract.SymptomLevel
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.EstimateCondition
 import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
+import com.pillbox.core.model.period.reviewMonth
 import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.SymptomDayStore
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +36,8 @@ import org.junit.Test
  */
 class RoomPeriodStoreTest {
 
+    private val clock = FixedClock(Instant.parse("2026-12-07T01:30:00Z"), ZoneId.of("Asia/Shanghai"))
+
     private val period = BleedingPeriod(
         id = "bl_02",
         startDate = LocalDate.of(2026, 12, 6),
@@ -30,7 +46,7 @@ class RoomPeriodStoreTest {
 
     private val symptom = SymptomDay(
         date = LocalDate.of(2026, 12, 7),
-        pain = com.pillbox.core.model.period.PainLevel.NONE,
+        pain = PainLevel.NONE,
     )
 
     @Test
@@ -98,7 +114,7 @@ class RoomPeriodStoreTest {
         store.save(
             PeriodRecords(
                 symptoms = listOf(
-                    symptom.copy(pain = com.pillbox.core.model.period.PainLevel.MODERATE),
+                    symptom.copy(pain = PainLevel.MODERATE),
                 ),
             ),
         )
@@ -106,7 +122,7 @@ class RoomPeriodStoreTest {
 
         assertEquals(1, symptoms.symptoms.size)
         assertEquals(
-            com.pillbox.core.model.period.PainLevel.MODERATE,
+            PainLevel.MODERATE,
             symptoms.symptoms.single().pain,
         )
     }
@@ -118,7 +134,7 @@ class RoomPeriodStoreTest {
         val symptoms = FakeSymptomStore(listOf(symptom))
         val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
 
-        // 首次加载完成前不接收写入：此时快照是空的，接受会让差集删除对着空基线算。
+        // 首次加载完成前不接收写入，避免用占位快照覆盖历史。
         val accepted = store.save(
             PeriodRecords(symptoms = listOf(SymptomDay(date = symptom.date, mood = MoodLevel.CALM))),
         )
@@ -134,15 +150,106 @@ class RoomPeriodStoreTest {
     }
 
     @Test
-    fun writeFailureIsReportedAndNextWriteIsRejected() = runTest {
+    fun failedSecondReadBlocksEveryEditUntilBothTablesAreAvailable() = runTest {
+        val crossMonth = BleedingPeriod("bl_01", LocalDate.of(2026, 11, 29), LocalDate.of(2026, 12, 2))
+        val periods = FakePeriodStore(listOf(crossMonth, period))
+        val symptoms = FakeSymptomStore(listOf(symptom))
+        var reads = 0
+        val failingRead = object : SymptomDayStore by symptoms {
+            override suspend fun symptomsIn(from: LocalDate, to: LocalDate): List<SymptomDay> {
+                if (++reads == 1) error("read failed: ${symptom.date}")
+                return symptoms.symptomsIn(from, to)
+            }
+        }
         val errors = mutableListOf<Throwable>()
+        val store = RoomPeriodStore(periods, failingRead, {}, backgroundScope, { errors += it })
+        val service = PeriodService(clock, store)
+        val rejected = WriteResult.Error(WriteResult.Reason.WRITE_FAILED)
+        assertEquals(rejected, service.endBleeding(clock.today()))
+        store.awaitLoaded()
+
+        assertEquals(StorageState.LOAD_FAILED, service.storageState.value)
+        assertFalse(store.isLoaded)
+        assertEquals(PeriodRecords(), store.records.value)
+        assertEquals(EstimateCondition.DATA_UNAVAILABLE, service.estimate().condition)
+        assertFalse(store.save(PeriodRecords()))
+        assertEquals(rejected, service.startBleeding(period.startDate))
+        assertEquals(rejected, service.endBleeding(clock.today()))
+        assertEquals(rejected, service.upsertPeriod(period))
+        assertEquals(rejected, service.deletePeriod(period.id))
+        assertEquals(rejected, service.setSymptom(symptom.date, SymptomField.PAIN, null))
+        assertFalse(errors.single().toString().contains(symptom.date.toString()))
+        assertNull(errors.single().cause)
+
+        service.retryStorage()
+        service.retryStorage()
+        assertEquals(StorageState.LOADING, service.storageState.value)
+        store.awaitLoaded()
+        assertEquals(2, reads)
+        assertEquals(StorageState.SAVED, service.storageState.value)
+        assertEquals(PeriodTodaySummary.Bleeding(period.startDate, 2), service.todaySummary())
+        assertEquals(symptom, service.symptoms(symptom.date))
+        val review = service.observeRecords().value.reviewMonth(YearMonth.of(2026, 12), clock.today())
+        assertEquals(setOf(1, 2, 6, 7), review.bleedingByDate.keys.map { it.dayOfMonth }.toSet())
+        assertEquals(listOf(symptom), review.symptomDays)
+    }
+
+    @Test
+    fun everyServiceEditCanBeRetriedWithoutRepeatingTheCommand() = runTest {
+        val periods = FakePeriodStore()
+        val symptoms = FakeSymptomStore()
+        var attempts = 0
+        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope, transaction = { write ->
+            if (++attempts % 2 == 1) error("disk full")
+            write()
+        })
+        val service = PeriodService(clock, store)
+        store.awaitLoaded()
+
+        suspend fun retryEdit(result: WriteResult<*>) {
+            assertTrue(result is WriteResult.Ok)
+            assertEquals(StorageState.PENDING, service.storageState.value)
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVE_FAILED, service.storageState.value)
+            val expected = store.records.value
+            service.retryStorage()
+            service.retryStorage()
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVED, service.storageState.value)
+            assertEquals(expected, PeriodRecords(periods.periods, symptoms.symptoms))
+        }
+
+        retryEdit(service.startBleeding(period.startDate))
+        val started = periods.periods.single()
+        retryEdit(service.endBleeding(clock.today()))
+        assertEquals(clock.today(), periods.periods.single().endDate)
+        retryEdit(service.upsertPeriod(started.copy(endDate = started.startDate)))
+        retryEdit(service.deletePeriod(started.id))
+        assertTrue(periods.periods.isEmpty())
+        retryEdit(service.setSymptom(symptom.date, SymptomField.PAIN, SymptomLevel.Pain(PainLevel.NONE)))
+        assertEquals(symptom, symptoms.symptoms.single())
+        retryEdit(service.setSymptom(symptom.date, SymptomField.MOOD, SymptomLevel.Mood(MoodLevel.CALM)))
+        assertEquals(symptom.copy(mood = MoodLevel.CALM), symptoms.symptoms.single())
+        retryEdit(service.setSymptom(symptom.date, SymptomField.PAIN, null))
+        assertNull(symptoms.symptoms.single().pain)
+        retryEdit(service.setSymptom(symptom.date, SymptomField.MOOD, null))
+        assertTrue(symptoms.symptoms.isEmpty())
+        val review = store.records.value.reviewMonth(YearMonth.from(symptom.date), clock.today())
+        assertTrue(review.symptomDays.isEmpty())
+        assertEquals(16, attempts)
+    }
+
+    @Test
+    fun partialSaveCanBeSupersededByDeletionWithoutRetryingFailedSnapshot() = runTest {
+        val errors = mutableListOf<Throwable>()
+        val periods = FakePeriodStore()
         val symptoms = FakeSymptomStore()
         val failingSymptoms = object : SymptomDayStore by symptoms {
             override suspend fun upsertSymptom(day: SymptomDay): Unit =
-                throw IllegalStateException("disk full")
+                throw IllegalStateException("disk full: $day")
         }
         val store = RoomPeriodStore(
-            periods = FakePeriodStore(),
+            periods = periods,
             symptoms = failingSymptoms,
             clearAll = {},
             scope = backgroundScope,
@@ -150,15 +257,88 @@ class RoomPeriodStoreTest {
         )
         store.awaitLoaded()
 
-        assertTrue(store.save(PeriodRecords(symptoms = listOf(symptom))))
+        assertTrue(store.save(PeriodRecords(listOf(period), listOf(symptom))))
         store.awaitPendingWrites()
 
-        // 落库失败被上报，进程不崩。
-        assertEquals(1, errors.size)
-        // 失败后的下一次写入被拒绝，调用方据此提示「保存失败，请重试」；再下一次放行。
-        assertFalse(store.save(PeriodRecords(symptoms = listOf(symptom))))
-        assertTrue(store.save(PeriodRecords(symptoms = listOf(symptom))))
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertFalse(errors.single().toString().contains(symptom.date.toString()))
+        assertNull(errors.single().cause)
+        assertEquals(listOf(period), periods.periods)
+        assertTrue(symptoms.symptoms.isEmpty())
+        assertTrue(store.save(PeriodRecords()))
+        store.retry()
         store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertTrue(periods.periods.isEmpty())
+        assertTrue(symptoms.symptoms.isEmpty())
+    }
+
+    @Test
+    fun lateFailureAfterWritingBothTablesCannotReplaceANewerEdit() = runTest {
+        val periods = FakePeriodStore()
+        val symptoms = FakeSymptomStore()
+        val written = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val errors = mutableListOf<Throwable>()
+        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope, { errors += it }) { write ->
+            write()
+            if (written.complete(Unit)) {
+                release.await()
+                error("lost acknowledgement")
+            }
+        }
+        store.awaitLoaded()
+        assertTrue(store.save(PeriodRecords(listOf(period), listOf(symptom))))
+        written.await()
+        val edited = period.copy(endDate = clock.today())
+        val latest = PeriodRecords(periods = listOf(edited))
+        assertTrue(store.save(latest))
+        release.complete(Unit)
+        store.awaitPendingWrites()
+
+        assertTrue(errors.isEmpty())
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(latest, store.records.value)
+        assertEquals(listOf(edited), periods.periods)
+        assertTrue(symptoms.symptoms.isEmpty())
+    }
+
+    @Test
+    fun clearRetryNeverReplaysTheFailedSave() = runTest {
+        val periods = FakePeriodStore(listOf(period))
+        val symptoms = FakeSymptomStore()
+        var writes = 0
+        var clears = 0
+        val store = RoomPeriodStore(
+            periods = periods,
+            symptoms = symptoms,
+            clearAll = {
+                if (++clears == 1) error("clear failed")
+                periods.periods.clear()
+                symptoms.symptoms.clear()
+            },
+            scope = backgroundScope,
+            transaction = {
+                writes++
+                error("save failed")
+            },
+        )
+        store.awaitLoaded()
+        store.save(PeriodRecords(listOf(period), listOf(symptom)))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        store.clear()
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.CLEAR_FAILED, store.storageState.value)
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(1, writes)
+        assertEquals(2, clears)
+        assertEquals(PeriodRecords(), store.records.value)
+        assertTrue(periods.periods.isEmpty())
+        assertTrue(symptoms.symptoms.isEmpty())
     }
 
     @Test
@@ -204,7 +384,7 @@ class RoomPeriodStoreTest {
         )
         store.awaitLoaded()
 
-        // 先排一次写入，再清除：队列里的旧提交必须被 generation 令牌丢弃。
+        // 先排一次写入，再清除，队列里的旧提交必须失效。
         store.save(
             PeriodRecords(symptoms = listOf(symptom.copy(pain = PainLevel.SEVERE))),
         )
@@ -215,7 +395,7 @@ class RoomPeriodStoreTest {
         assertEquals(PeriodRecords(), store.records.value)
         assertTrue(periods.periods.isEmpty())
         assertTrue(symptoms.symptoms.isEmpty())
-        // 队列里的旧提交被 generation 令牌丢弃：没有跑差集删除，数据只由 clearAll 处理。
+        // 没有跑差集删除，数据只由 clearAll 处理。
         assertEquals(0, periods.deletes)
         assertEquals(0, symptoms.deletes)
     }

@@ -2,6 +2,7 @@ package com.pillbox.core.model.period
 
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.contract.MedicationStatus
+import com.pillbox.core.model.store.StorageState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -36,8 +37,12 @@ class PeriodEstimateServiceTest {
         var onMedication: Boolean = false
 
         override val version: Flow<Int> = count
+        override val storageState = MutableStateFlow(StorageState.SAVED)
 
-        override fun isOnMedication(date: LocalDate): Boolean = onMedication
+        override fun isOnMedication(date: LocalDate): Boolean {
+            check(storageState.value.isLoaded)
+            return onMedication
+        }
 
         /** 模拟服药计划变化。 */
         fun change(onMedication: Boolean) {
@@ -136,6 +141,50 @@ class PeriodEstimateServiceTest {
         val service = service(periods = stableHistory())
 
         assertEquals(EstimateCondition.SUFFICIENT, service.estimate(today).condition)
+    }
+
+    @Test
+    fun `药盒读取失败时不推断未服药且恢复时无需修改计划就能重算`() = runTest {
+        val medication = FakeMedicationStatus()
+        medication.storageState.value = StorageState.LOADING
+        val service = service(periods = stableHistory(), medication = medication)
+        val seen = mutableListOf<EstimateCondition>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            service.observeEstimate(today).collect { seen += it.condition }
+        }
+        runCurrent()
+        medication.storageState.value = StorageState.LOAD_FAILED
+        runCurrent()
+        assertEquals(EstimateCondition.DATA_UNAVAILABLE, service.estimate(today).condition)
+        medication.storageState.value = StorageState.CLEAR_FAILED
+        runCurrent()
+        val unavailable = service.estimate(today)
+        assertEquals(EstimateCondition.DATA_UNAVAILABLE, unavailable.condition)
+        assertNull(unavailable.range)
+        assertNull(unavailable.basis)
+        assertNull(unavailable.shortageReason)
+
+        medication.onMedication = true
+        medication.storageState.value = StorageState.SAVED
+        runCurrent()
+        assertEquals(listOf(EstimateCondition.DATA_UNAVAILABLE, EstimateCondition.ON_MEDICATION), seen)
+    }
+
+    @Test
+    fun `经期空库重读成功后才显示记录不足`() = runTest {
+        val store = object : PeriodStore by InMemoryPeriodStore() {
+            override val storageState = MutableStateFlow(StorageState.LOAD_FAILED)
+            override val isLoaded get() = storageState.value.isLoaded
+        }
+        val service = PeriodService(FixedClock(Instant.parse("2026-12-07T01:30:00Z"), zone), store)
+        val seen = mutableListOf<EstimateCondition>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            service.observeEstimate(today).collect { seen += it.condition }
+        }
+        runCurrent()
+        store.storageState.value = StorageState.SAVED
+        runCurrent()
+        assertEquals(listOf(EstimateCondition.DATA_UNAVAILABLE, EstimateCondition.INSUFFICIENT_HISTORY), seen)
     }
 
     @Test

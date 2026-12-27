@@ -12,6 +12,9 @@ import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.StorageState
+import com.pillbox.core.model.store.savedState
+import kotlinx.coroutines.flow.StateFlow
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -96,6 +99,7 @@ sealed interface WriteResult<out T> {
  * 服药期间以实际记录为主，不做日历推断。
  */
 interface MedicationStatus : ChangeSignal {
+    val storageState: StateFlow<StorageState> get() = savedState
 
     /**
      * [date] 是否落在服药计划内。

@@ -41,6 +41,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.store.DataOwner
+import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.PrivacySettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -61,6 +62,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     focusStorageState: FocusStorageState = FocusStorageState.SAVED,
+    pillStorageState: StorageState = StorageState.SAVED,
+    periodStorageState: StorageState = StorageState.SAVED,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -138,11 +141,14 @@ fun SettingsScreen(
             onClearRequested = { showClearDialog = true },
         )
 
-        val clearMessage = if (cleared) when (focusStorageState) {
-            FocusStorageState.SAVED -> "已清除本机数据。"
-            FocusStorageState.PENDING -> "正在清除专注记录…"
-            else -> null // 清除失败的提示和重试由应用统一展示。
-        } else null
+        val clearMessage = when {
+            !cleared -> null
+            focusStorageState == FocusStorageState.SAVED && pillStorageState == StorageState.SAVED &&
+                periodStorageState == StorageState.SAVED -> "已清除本机数据。"
+            focusStorageState == FocusStorageState.PENDING || pillStorageState == StorageState.PENDING ||
+                periodStorageState == StorageState.PENDING -> "正在清除本机记录…"
+            else -> null // 失败时显示对应模块的重试入口。
+        }
         (message ?: clearMessage)?.let {
             Text(
                 text = it,

@@ -45,6 +45,9 @@ class PillboxService(
     private val store: PillboxStore,
     private val onRemindersChanged: () -> Unit = {},
 ) : PillboxModule, DataClearTarget {
+    override val storageState get() = store.storageState
+    fun retryStorage() = store.retry()
+
     private val records get() = store.records.value
 
     /**
@@ -120,6 +123,7 @@ class PillboxService(
     /** [date] 对应第 [index] 粒，可从手头已开封的药板开始记录。 */
     @Synchronized
     fun createBoard(date: LocalDate, index: Int): WriteResult<PillBoard> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (index !in 1..PillBoard.DEFAULT_PILL_COUNT) return WriteResult.Error(Reason.INVALID_BOARD_START)
         val start = try {
             date.minusDays((index - 1).toLong())
@@ -140,6 +144,7 @@ class PillboxService(
     /** 使用发起确认时的药板 ID，重复确认同一次换板只返回已创建的新板。 */
     @Synchronized
     fun startNextBoard(previousBoardId: String, start: LocalDate): WriteResult<PillBoard> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val current = data.currentBoard() ?: return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
         if (current.id != previousBoardId) {
@@ -157,6 +162,7 @@ class PillboxService(
 
     @Synchronized
     override fun markTaken(date: LocalDate): WriteResult<MedicationLog> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
         val localNow = now.atZone(clock.zone())
         return saveLog(date, localNow.toOffsetDateTime(), localNow.toLocalDate(), now)
@@ -165,12 +171,14 @@ class PillboxService(
     /** 补记或更正实际时点，保留原有归属日与记录 ID。 */
     @Synchronized
     fun recordTaken(date: LocalDate, actual: OffsetDateTime): WriteResult<MedicationLog> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
         return saveLog(date, actual, now.atZone(clock.zone()).toLocalDate(), now)
     }
 
     @Synchronized
     override fun undo(date: LocalDate): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val board = data.boardOn(date) ?: return WriteResult.Ok(Unit)
         // 没有记录时幂等成功：重复点击或过期重试都不该报错。
@@ -206,6 +214,7 @@ class PillboxService(
         enabled: Boolean,
         time: java.time.LocalTime?,
     ): WriteResult<ReminderSettings> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val current = data.reminderSettings
         val targetTime = time ?: current.time

@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
@@ -644,6 +646,19 @@ private fun PillDetails(
             ) {
                 Text("计划日期 ${slot.date}")
                 Text(slot.status(today))
+                // 弹窗打开时页面顶部的提示不可操作。
+                val state by module.storageState.collectAsState()
+                when (state) {
+                    StorageState.PENDING -> Text("正在保存记录…")
+                    StorageState.SAVE_FAILED, StorageState.CLEAR_FAILED -> {
+                        Text(
+                            if (state == StorageState.CLEAR_FAILED) "药盒清除尚未完成。" else "记录尚未保存，退出后可能丢失。",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = module::retryStorage) { Text("重试保存") }
+                    }
+                    else -> Unit
+                }
                 if (log != null) {
                     Text("实际服用 ${log.actualTime().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"))}")
                 }

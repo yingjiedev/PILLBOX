@@ -194,6 +194,17 @@ interface MaintenanceDao {
     @Query("DELETE FROM boards")
     suspend fun deleteBoards()
 
+    @Query("UPDATE app_settings SET current_board_id = NULL, reminder_enabled = 0, reminder_time = NULL")
+    suspend fun resetMedicationSettings()
+
+    /** 完成全局清除后，药盒写队列只清理本模块晚到的旧写入。 */
+    @Transaction
+    suspend fun clearMedicationData() {
+        deleteMedicationLogs()
+        resetMedicationSettings()
+        deleteBoards()
+    }
+
     @Query("DELETE FROM app_settings")
     suspend fun deleteSettings()
 

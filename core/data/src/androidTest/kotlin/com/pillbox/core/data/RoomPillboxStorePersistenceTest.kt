@@ -2,6 +2,8 @@ package com.pillbox.core.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
+import com.pillbox.core.model.store.StorageState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
@@ -113,6 +115,46 @@ class RoomPillboxStorePersistenceTest {
         assertEquals(PillboxRecords(), reopened.records.value)
     }
 
+    @Test
+    fun partialWriteRollsBackAndLostConfirmationRetriesWithoutDuplicatingRows() = runBlocking {
+        val db = open()
+        var attempt = 0
+        val store = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                attempt++
+                db.withTransaction {
+                    write()
+                    check(attempt > 1)
+                }
+                check(attempt > 2)
+            },
+        )
+        store.awaitLoaded()
+        val board = SampleData.boardA()
+        val next = board.copy(id = "board-next", startDate = board.endDate.plusDays(1))
+        val wanted = PillboxRecords(
+            listOf(board, next), next.id, listOf(SampleData.baseDoseLog()),
+            ReminderSettings(true, LocalTime.of(20, 45)),
+        )
+        store.save(wanted)
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertTrue(db.boardDao().all().isEmpty())
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(2, db.boardDao().all().size)
+        repeat(2) { store.retry() }
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        db.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertEquals(wanted, restored.records.value)
+    }
+
     private fun open(): PillboxDatabase =
         Room.databaseBuilder(context, PillboxDatabase::class.java, DB_NAME)
             .build()
@@ -122,7 +164,8 @@ class RoomPillboxStorePersistenceTest {
         boards = RoomPillBoardStore(database),
         logs = RoomMedicationLogStore(database),
         reminderSettings = RoomReminderSettingsStore(database),
-        clearAll = { database.maintenanceDao().clearAll() },
+        clearAll = { database.maintenanceDao().clearMedicationData() },
+        transaction = { database.withTransaction { it() } },
     )
 
     private companion object {

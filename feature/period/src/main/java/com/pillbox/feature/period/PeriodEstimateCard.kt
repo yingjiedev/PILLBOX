@@ -56,6 +56,11 @@ fun PeriodEstimateCard(
             )
 
             when (estimate.condition) {
+                EstimateCondition.DATA_UNAVAILABLE -> Text(
+                    text = "经期或药盒记录暂时无法读取，恢复后会重新估算。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurface,
+                )
                 EstimateCondition.SUFFICIENT -> SufficientEstimateBody(estimate)
                 EstimateCondition.HIGHLY_VARIABLE -> VariableEstimateBody(estimate)
                 EstimateCondition.INSUFFICIENT_HISTORY -> InsufficientEstimateBody(estimate)
