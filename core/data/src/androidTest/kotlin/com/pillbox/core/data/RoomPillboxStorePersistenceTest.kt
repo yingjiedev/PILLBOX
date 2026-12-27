@@ -14,7 +14,9 @@ import com.pillbox.core.data.store.RoomReminderSettingsStore
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxRecords
+import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.testing.FakeReminderScheduler
 import com.pillbox.core.testing.SampleData
 import java.time.LocalTime
 import java.time.YearMonth
@@ -163,6 +165,59 @@ class RoomPillboxStorePersistenceTest {
         assertEquals(23, review.unrecordedDays)
         assertEquals(7, review.futureDays)
         assertEquals(next.id, review.slots[22].boardId)
+    }
+
+    @Test
+    fun failedChangesOnlyReplaceTheReminderPlanAfterRetry() = runBlocking {
+        val db = open()
+        val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val scheduler = FakeReminderScheduler()
+        var coordinator: ReminderCoordinator? = null
+        var fail = false
+        val store = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                db.withTransaction {
+                    write()
+                    check(!fail) { "SYNTHETIC_PRIVATE_VALUE" }
+                }
+            },
+            onSaved = { coordinator?.refresh() },
+        )
+        store.awaitPendingWrites()
+        val service = PillboxService(clock, store) { coordinator?.refresh() }
+        coordinator = ReminderCoordinator(clock, scheduler, service)
+        val today = clock.today()
+        service.createBoard(today, 13)
+        service.updateReminder(true, LocalTime.of(21, 0))
+        store.awaitPendingWrites()
+        assertEquals(today, scheduler.lastPlan?.dates?.first())
+
+        suspend fun failThenRetry(action: () -> Unit) {
+            val previous = scheduler.lastPlan
+            fail = true
+            action()
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+            assertEquals(previous, scheduler.lastPlan)
+            fail = false
+            repeat(2) { service.retryStorage() }
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVED, store.storageState.value)
+        }
+        failThenRetry { service.markTaken(today) }
+        assertEquals(today.plusDays(1), scheduler.lastPlan?.dates?.first())
+        failThenRetry { service.undo(today) }
+        assertEquals(today, scheduler.lastPlan?.dates?.first())
+        val newTime = LocalTime.of(20, 45)
+        failThenRetry { service.updateReminder(true, newTime) }
+        assertEquals(newTime, scheduler.lastPlan?.time)
+        db.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertTrue(restored.records.value.logs.isEmpty())
+        assertEquals(ReminderSettings(true, newTime), restored.records.value.reminderSettings)
     }
 
     private fun open(): PillboxDatabase =

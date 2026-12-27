@@ -1,5 +1,6 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -23,6 +24,7 @@ import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -71,9 +73,11 @@ class PillMonthFlowTest {
         compose.onNodeWithText("补记服药").performClick()
         compose.onNodeWithText("实际服用时间").performScrollTo().performTextReplacement("08:15")
         compose.onNodeWithText("保存记录").performClick()
+        show("实际服用 2026-12-23 08:15:00")
         compose.onNodeWithText("关闭").performClick()
         show("已记录 1 天 · 未记录 23 天")
         day("2026-12-24，活性片，第 2 粒，未记录").performClick()
+        show("计划日期 2026-12-24")
         compose.onNodeWithText("标记已服用").performClick()
         compose.onNodeWithText("关闭").performClick()
         show("已记录 2 天 · 未记录 22 天")
@@ -86,14 +90,31 @@ class PillMonthFlowTest {
         assertEquals(23, store.records.value.logs.single().date.dayOfMonth)
     }
 
-    private fun day(label: String) = compose.onNodeWithContentDescription("计划日 $label")
-        .performScrollTo().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    @Test
+    fun reminderSummaryTracksTimeChangesWithoutReopeningTheBoard() {
+        val service = launch()
+        compose.runOnIdle { service.updateReminder(true, LocalTime.of(20, 0)) }
+        show("20:00")
+        compose.runOnIdle { service.updateReminder(true, LocalTime.of(21, 0)) }
+        show("21:00")
+        compose.onNodeWithText("20:00").assertDoesNotExist()
+        compose.runOnIdle { service.updateReminder(false, null) }
+        show("—")
+        compose.onNodeWithText("21:00").assertDoesNotExist()
+    }
+
+    private fun day(label: String): SemanticsNodeInteraction {
+        // 先滚动外层页面，再横向定位大字号下的日期。
+        show("点有计划的日期查看药片详情。")
+        return compose.onNodeWithContentDescription("计划日 $label")
+            .performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
 
     private fun show(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
 
     private fun tap(label: String) = show(label).performClick()
 
-    private fun launch() {
+    private fun launch(): PillboxService {
         val clock = FixedClock(Instant.parse("2026-12-24T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         pillbox.createBoard(clock.today().minusDays(2), 28)
@@ -104,6 +125,7 @@ class PillMonthFlowTest {
             PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) }
         }
         openTab(PillboxTab.MEDBOX)
+        return pillbox
     }
 
     private fun openTab(tab: PillboxTab) {

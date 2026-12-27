@@ -56,13 +56,25 @@ internal fun PillMonthCard(
                 style = MaterialTheme.typography.titleLarge,
             )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { onMonth(month.minusMonths(1)) }, enabled = month > YearMonth.of(1, 1)) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { onMonth(month.minusMonths(1)) },
+                    enabled = month > YearMonth.of(1, 1),
+                ) {
                     Text("上个月")
                 }
-                TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { onMonth(null) }, enabled = month != YearMonth.from(review.today)) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { onMonth(null) },
+                    enabled = month != YearMonth.from(review.today),
+                ) {
                     Text("回到本月")
                 }
-                TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { onMonth(month.plusMonths(1)) }, enabled = month < YearMonth.of(9999, 12)) {
+                TextButton(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = { onMonth(month.plusMonths(1)) },
+                    enabled = month < YearMonth.of(9999, 12),
+                ) {
                     Text("下个月")
                 }
             }
@@ -79,7 +91,14 @@ internal fun PillMonthCard(
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (expanded) "收起计划日历" else "查看计划日历")
                 }
-                if (expanded) PillCalendar(review, onSelect)
+                if (expanded) {
+                    PillCalendar(review, onSelect)
+                    Text(
+                        "点有计划的日期查看药片详情。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
             }
         }
     }

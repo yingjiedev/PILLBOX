@@ -64,6 +64,7 @@ import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
 import java.time.YearMonth
@@ -86,7 +87,9 @@ fun MedboxScreen(
     reminder: ReminderControl? = null,
 ) {
     val board = view.board
-    var selectedDate by rememberSaveable(requestedDate) { mutableStateOf(requestedDate?.toString()) }
+    var selectedDate by rememberSaveable(requestedDate) {
+        mutableStateOf(requestedDate?.takeIf { view.hasRequestedDate }?.toString())
+    }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
     var showGuidance by remember { mutableStateOf(false) }
     var segment by remember { mutableIntStateOf(0) }
@@ -110,7 +113,8 @@ fun MedboxScreen(
 
     // 日期直达弹窗接管触摸前，连点的第二次可能落到下层药板。关闭前锁定原计划日。
     fun selectDate(date: LocalDate) {
-        if (selectedSlot == null) selectedDate = date.toString()
+        // 点击时读取最新选择。补记会使日历重组，此时捕获的 selectedSlot 在弹窗关闭后可能过期。
+        if (selectedDate == null) selectedDate = date.toString()
     }
 
     Column(
@@ -229,7 +233,7 @@ fun MedboxScreen(
 
             BoardStatsCard(
                 slots = view.slots,
-                reminder = reminder,
+                settings = view.reminderSettings,
                 onShowGuidance = { showGuidance = true },
             )
 
@@ -286,7 +290,7 @@ fun MedboxScreen(
 
         // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
         if (board != null) {
-            reminder?.let { ReminderCard(control = it) }
+            reminder?.let { ReminderCard(control = it, settings = view.reminderSettings) }
         }
     }
 
@@ -528,15 +532,15 @@ private fun PillDot(
 @Composable
 private fun BoardStatsCard(
     slots: List<PillSlot>,
-    reminder: ReminderControl?,
+    settings: ReminderSettings,
     onShowGuidance: () -> Unit,
 ) {
     val activeTotal = slots.count { it.kind == PillKind.ACTIVE }
     val activeTaken = slots.count { it.kind == PillKind.ACTIVE && it.log != null }
     val placeboTotal = slots.count { it.kind == PillKind.PLACEBO }
     val placeboTaken = slots.count { it.kind == PillKind.PLACEBO && it.log != null }
-    val settings = reminder?.settings()
-    val reminderTime = settings?.time?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "—"
+    val reminderTime = settings.time?.takeIf { settings.enabled }
+        ?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "—"
 
     PillboxCard {
         Column(

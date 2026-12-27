@@ -38,6 +38,7 @@ data class PillboxView(
     val isCurrent: Boolean,
     val canStartNextBoard: Boolean,
     val hasRequestedDate: Boolean,
+    val reminderSettings: ReminderSettings,
 )
 
 /** 计划日期和归属日始终按本地日历保存，实际服用时点独立记录。 */
@@ -327,6 +328,7 @@ class PillboxService(
             isCurrent = isCurrent,
             canStartNextBoard = canStartNextBoard,
             hasRequestedDate = requested != null,
+            reminderSettings = data.reminderSettings,
         )
     }
 
