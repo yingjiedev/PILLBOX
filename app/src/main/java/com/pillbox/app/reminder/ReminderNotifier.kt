@@ -49,6 +49,10 @@ object ReminderNotifier {
         manager.createNotificationChannel(channel)
     }
 
+    fun isChannelEnabled(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+
     /**
      * 发出一条服药提醒。
      *
@@ -65,6 +69,8 @@ object ReminderNotifier {
             appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false
         ensureChannel(appContext)
+        val manager = NotificationManagerCompat.from(appContext)
+        if (!manager.areNotificationsEnabled() || !isChannelEnabled(appContext)) return false
         val contentIntent = PendingIntent.getActivity(
             appContext,
             notificationId(notification.localDate),
@@ -86,8 +92,7 @@ object ReminderNotifier {
                 else NotificationCompat.VISIBILITY_PRIVATE,
             )
         return try {
-            NotificationManagerCompat.from(appContext)
-                .notify(notificationId(notification.localDate), builder.build())
+            manager.notify(notificationId(notification.localDate), builder.build())
             true
         } catch (_: SecurityException) {
             // 检查权限后用户仍可能在系统设置中撤销授权。

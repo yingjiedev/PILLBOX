@@ -48,18 +48,29 @@ fun ReminderCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var settings by remember { mutableStateOf(control.settings()) }
-    var permission by remember { mutableStateOf(control.permissionState()) }
+    var settings by remember(control) { mutableStateOf(control.settings()) }
+    var permission by remember(control) { mutableStateOf(control.permissionState()) }
+    var channelEnabled by remember(control) { mutableStateOf(control.notificationChannelEnabled()) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    var exactAllowed by remember { mutableStateOf(control.exactAlarmAllowed()) }
+    var exactAllowed by remember(control) { mutableStateOf(control.exactAlarmAllowed()) }
 
-    // 用户可能去系统设置授权后返回，回到前台时重新读取权限与精确闹钟状态。
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        val previousExact = exactAllowed
+    fun readAvailability() {
         permission = control.permissionState()
+        channelEnabled = control.notificationChannelEnabled()
         exactAllowed = control.exactAlarmAllowed()
-        // 刚拿到精确闹钟权限时，已排的非精确闹钟还留在系统里，需要按新权限重排一次。
-        if (!previousExact && exactAllowed) control.refresh()
+    }
+
+    // 从系统设置返回时，按最新计划重排并读取实际排期能力。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        control.refresh()
+        readAvailability()
+    }
+
+    fun requestNotificationPermission() {
+        control.requestPermission { result ->
+            if (result == PermissionState.GRANTED) control.refresh()
+            readAvailability()
+        }
     }
 
     /**
@@ -78,8 +89,9 @@ fun ReminderCard(
                 if (result is WriteResult.Ok) {
                     settings = result.value
                     message = null
+                    readAvailability()
                     if (targetEnabled && permission == PermissionState.NOT_REQUESTED) {
-                        control.requestPermission { state -> permission = state }
+                        requestNotificationPermission()
                     }
                 } else {
                     message = "提醒时间保存失败，请重试。"
@@ -119,9 +131,10 @@ fun ReminderCard(
                             if (result is WriteResult.Ok) {
                                 settings = result.value
                                 message = null
+                                readAvailability()
                                 // 首次开启时申请通知权限，避免提醒排了却发不出来。
                                 if (checked && permission == PermissionState.NOT_REQUESTED) {
-                                    control.requestPermission { state -> permission = state }
+                                    requestNotificationPermission()
                                 }
                             } else {
                                 message = "先选一个提醒时间，再开启每日提醒。"
@@ -178,18 +191,14 @@ fun ReminderCard(
 
             if (permission != PermissionState.GRANTED) {
                 Text(
-                    text = "系统还没有通知权限，提醒不会弹出。",
+                    text = "应用通知未开启，服药提醒无法送达。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PillboxColor.OnSurfaceVariant,
                 )
                 // 还没问过才弹系统对话框；已被拒绝或系统根本不支持运行时授权时，
                 // 只能由用户去系统设置打开。
                 if (permission == PermissionState.NOT_REQUESTED) {
-                    TextButton(onClick = {
-                        control.requestPermission { state ->
-                            permission = state
-                        }
-                    }) {
+                    TextButton(onClick = { requestNotificationPermission() }) {
                         Text("开启通知权限")
                     }
                 } else {
@@ -197,18 +206,24 @@ fun ReminderCard(
                         Text("去系统设置")
                     }
                 }
-            }
-
-            if (!exactAllowed) {
+            } else if (!channelEnabled) {
                 Text(
-                    text = "系统未允许精确提醒，提醒时间可能有几分钟偏差。",
+                    text = "系统已关闭「每日提醒」通知渠道，服药提醒无法送达。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PillboxColor.OnSurfaceVariant,
                 )
-                TextButton(onClick = {
-                    control.requestExactAlarmPermission()
-                    exactAllowed = control.exactAlarmAllowed()
-                }) {
+                TextButton(onClick = control::openNotificationChannelSettings) {
+                    Text("打开每日提醒渠道设置")
+                }
+            }
+
+            if (permission == PermissionState.GRANTED && channelEnabled && !exactAllowed) {
+                Text(
+                    text = "系统暂时无法安排精确提醒，实际送达时间可能延迟。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+                TextButton(onClick = control::requestExactAlarmPermission) {
                     Text("去系统设置允许精确提醒")
                 }
             }
