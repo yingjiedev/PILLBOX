@@ -70,7 +70,6 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxPageHeader
-import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.period.BleedingPeriod
@@ -78,6 +77,7 @@ import com.pillbox.core.model.period.MonthGrid
 import com.pillbox.core.model.period.PeriodEstimate
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.period.reviewMonth
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -113,13 +113,8 @@ fun PeriodScreen(
     val records by remember(period) { period.observeRecords() }
         .collectAsState(initial = PeriodRecords())
 
-    val monthPeriods = remember(records, month, today) {
-        records.periods
-            // 跨月区间只保留确实落在本月的日期；进行中的区间只展开到今天。
-            .filter { it.dates(asOf = today).any { date -> YearMonth.from(date) == month } }
-    }
-    val bleedingDates = remember(monthPeriods, today) {
-        monthPeriods.flatMap { it.dates(asOf = today) }.toSet()
+    val review = remember(records, month, today) {
+        records.reviewMonth(month, today)
     }
     // 估算随记录与服药计划变化重算；补录、删除记录后区间随之改变。
     val estimate by remember(period, today) { period.observeEstimate(today) }
@@ -132,19 +127,9 @@ fun PeriodScreen(
                 .toSet()
         }.orEmpty()
     }
-    val selectedPeriods = remember(monthPeriods, selected, today) {
-        monthPeriods.filter { selected in it.dates(asOf = today) }
-    }
+    val selectedPeriods = review.bleedingByDate[selected].orEmpty()
     // 面板只显示选中日期的记录；切换日期时重新读取，不沿用上一天的编辑态。
-    val selectedSymptom = remember(records, selected) {
-        records.symptoms.firstOrNull { it.date == selected }
-    }
-    // 历史快记：可回看，也可点进去补记或修改。
-    val recordedDays = remember(records, month) {
-        records.symptoms
-            .filter { YearMonth.from(it.date) == month }
-            .sortedBy { it.date }
-    }
+    val selectedSymptom = review.symptomDays.firstOrNull { it.date == selected }
 
     fun refresh(result: WriteResult<*>) {
         when (result) {
@@ -171,7 +156,14 @@ fun PeriodScreen(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val calendarRequester = remember { BringIntoViewRequester() }
+    val bleedingRequester = remember { BringIntoViewRequester() }
     val symptomRequester = remember { BringIntoViewRequester() }
+
+    fun openSymptom(date: LocalDate) {
+        selected = date
+        tab = 1
+        scope.launch { symptomRequester.bringIntoView() }
+    }
 
     Column(
         modifier = modifier
@@ -183,13 +175,6 @@ fun PeriodScreen(
         PillboxPageHeader(
             title = "经期与周期",
             subtitle = "记录与回看实际出血",
-            trailing = {
-                PillboxStatusChip(
-                    text = if (monthPeriods.isEmpty()) "无记录" else "${monthPeriods.size} 段",
-                    containerColor = PillboxColor.PeriodContainer,
-                    contentColor = PillboxColor.PeriodOnContainer,
-                )
-            },
         )
 
         PeriodTabs(
@@ -223,7 +208,7 @@ fun PeriodScreen(
                         month = month,
                         today = today,
                         selected = selected,
-                        bleedingDates = bleedingDates,
+                        bleedingDates = review.bleedingByDate.keys,
                         estimatedDates = estimatedDates,
                         onSelect = { selected = it },
                     )
@@ -231,6 +216,17 @@ fun PeriodScreen(
                 CalendarLegend(showEstimate = estimate.hasRange)
             }
         }
+
+        PeriodMonthReviewCard(
+            month = month,
+            review = review,
+            onViewBleeding = { date ->
+                selected = date
+                tab = 0
+                scope.launch { bleedingRequester.bringIntoView() }
+            },
+            onViewSymptom = ::openSymptom,
+        )
 
         PeriodEstimateCard(estimate = estimate)
 
@@ -242,23 +238,22 @@ fun PeriodScreen(
             onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
             onEdit = { editing = it },
             onDelete = { pendingDelete = it },
+            headerModifier = Modifier.bringIntoViewRequester(bleedingRequester),
         )
 
-        // 快记面板只读写选中日期：切换日期时重新读取，不沿用上一天的编辑态。
-        Box(Modifier.bringIntoViewRequester(symptomRequester)) {
-            SymptomPanel(
-                date = selected,
-                symptom = selectedSymptom,
-                onSelect = { field, value ->
-                    refresh(period.setSymptom(selected, field, value))
-                },
-            )
-        }
+        SymptomPanel(
+            date = selected,
+            symptom = selectedSymptom,
+            onSelect = { field, value ->
+                refresh(period.setSymptom(selected, field, value))
+            },
+            headerModifier = Modifier.bringIntoViewRequester(symptomRequester),
+        )
 
         SymptomHistory(
-            days = recordedDays,
+            days = review.symptomDays,
             selected = selected,
-            onSelect = { date -> selected = date },
+            onSelect = ::openSymptom,
         )
 
         message?.let {
@@ -293,7 +288,7 @@ fun PeriodScreen(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除这段出血记录？") },
-            text = { Text("删除后月历与今日摘要会同步更新，删除的记录无法恢复。") },
+            text = { Text("删除后月历、当月回顾与今日摘要会同步更新，删除的记录无法恢复。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -601,6 +596,7 @@ private fun SelectedDateCard(
     onEnd: (BleedingPeriod) -> Unit,
     onEdit: (BleedingPeriod) -> Unit,
     onDelete: (BleedingPeriod) -> Unit,
+    headerModifier: Modifier,
 ) {
     PillboxCard {
         Column(
@@ -609,6 +605,7 @@ private fun SelectedDateCard(
         ) {
             PillboxHeader(
                 title = formatDay(selected),
+                modifier = headerModifier,
                 subtitle = buildString {
                     append(weekdayName(selected))
                     if (selected == today) append(" · 今天")
