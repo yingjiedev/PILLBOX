@@ -11,10 +11,14 @@ import com.pillbox.core.data.store.RoomMedicationLogStore
 import com.pillbox.core.data.store.RoomPillBoardStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.data.store.RoomReminderSettingsStore
+import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.testing.SampleData
 import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -153,6 +157,12 @@ class RoomPillboxStorePersistenceTest {
         val restored = store(open())
         restored.awaitLoaded()
         assertEquals(wanted, restored.records.value)
+        val clock = FixedClock(SampleData.at(2026, 12, 24, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val review = PillboxService(clock, restored).monthReview(YearMonth.of(2026, 12))
+        assertEquals(1, review.recordedDays)
+        assertEquals(23, review.unrecordedDays)
+        assertEquals(7, review.futureDays)
+        assertEquals(next.id, review.slots[22].boardId)
     }
 
     private fun open(): PillboxDatabase =

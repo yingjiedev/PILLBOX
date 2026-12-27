@@ -12,6 +12,7 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -66,6 +67,23 @@ class PillboxService(
 
     fun observeBoard(date: LocalDate?, today: LocalDate): Flow<PillboxView> =
         store.records.map { boardView(it, date, today) }
+
+    fun monthReview(month: YearMonth, today: LocalDate = clock.today()): PillMonthReview =
+        records.monthReview(month, today)
+
+    fun observeMonthReview(month: YearMonth, today: LocalDate): Flow<PillMonthReview> =
+        store.records.map { it.monthReview(month, today) }
+
+    private fun PillboxRecords.monthReview(month: YearMonth, today: LocalDate): PillMonthReview {
+        val range = month.atDay(1)..month.atEndOfMonth()
+        val slots = boards.asSequence()
+            .filter { it.startDate <= range.endInclusive && it.endDate >= range.start }
+            .flatMap { slotsOf(it, today) }
+            .filter { it.date in range }
+            .sortedBy { it.date }
+            .toList()
+        return PillMonthReview(month, today, slots)
+    }
 
     override fun todaySummary(): PillTodaySummary = todaySummary(records, clock.today())
 

@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
@@ -91,10 +93,20 @@ fun MedboxScreen(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
+    var monthKey by rememberSaveable(requestedDate) {
+        mutableStateOf(requestedDate?.let { YearMonth.from(it).toString() })
+    }
+    val month = monthKey?.let(YearMonth::parse) ?: YearMonth.from(today)
+    val review = key(module, month, today) {
+        val flow = remember { module.observeMonthReview(month, today) }
+        flow.collectAsState(initial = remember { module.monthReview(month, today) }).value
+    }
+
     // 今天的那一粒可能属于刚换下的上一块板；它不在当前板网格里，但「今天」按钮仍能定位并补记。
     val todaySlot = view.todaySlot
     val selectedSlot = view.slots.firstOrNull { it.date.toString() == selectedDate }
         ?: todaySlot?.takeIf { it.date.toString() == selectedDate }
+        ?: review.slots.firstOrNull { it.date.toString() == selectedDate }
 
     // 日期直达弹窗接管触摸前，连点的第二次可能落到下层药板。关闭前锁定原计划日。
     fun selectDate(date: LocalDate) {
@@ -219,6 +231,12 @@ fun MedboxScreen(
                 slots = view.slots,
                 reminder = reminder,
                 onShowGuidance = { showGuidance = true },
+            )
+
+            PillMonthCard(
+                review = review,
+                onMonth = { monthKey = it?.toString() },
+                onSelect = ::selectDate,
             )
 
             if (view.history.any { it.id != board.id }) {
@@ -692,7 +710,7 @@ private fun PillDetails(
     )
 }
 
-private fun PillSlot.status(today: LocalDate): String = when {
+internal fun PillSlot.status(today: LocalDate): String = when {
     log != null -> "已服用"
     date > today -> "计划中"
     else -> "未记录"
