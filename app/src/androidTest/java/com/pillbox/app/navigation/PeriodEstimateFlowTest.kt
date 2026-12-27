@@ -100,6 +100,7 @@ class PeriodEstimateFlowTest {
         tap("回到今天")
         tapDay("2026 年 12 月 2 日，周三，已记录出血")
         tap("结束于 12 月 2 日")
+        compose.onNodeWithText("实际出血 2 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("11 月 29 日 – 12 月 2 日 · 共 4 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 3 日，周四").assertExists()
         openTab(PillboxTab.TODAY)
@@ -110,6 +111,7 @@ class PeriodEstimateFlowTest {
         compose.onNodeWithText("结束日留空，标记为仍在进行").performClick()
         compose.onNodeWithText("保存").performClick()
         tap("结束于 12 月 1 日")
+        compose.onNodeWithText("实际出血 1 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 2 日，周三").assertExists()
         openTab(PillboxTab.TODAY)
         compose.onNodeWithText("2026-11-29 至 2026-12-01").performScrollTo().assertIsDisplayed()
@@ -119,6 +121,7 @@ class PeriodEstimateFlowTest {
         compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二").assertExists()
         previousMonth()
         compose.onNodeWithContentDescription("2026 年 11 月 29 日，周日").assertExists()
+        compose.onNodeWithText("实际出血 0 天").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
         compose.onNodeWithText("无记录").performScrollTo().assertIsDisplayed()
     }
@@ -172,6 +175,7 @@ class PeriodEstimateFlowTest {
         compose.onNodeWithContentDescription("2026 年 12 月 22 日，周二，估算可能开始出血")
             .performScrollTo()
             .assertIsDisplayed()
+        compose.onNodeWithText("实际出血 0 天").performScrollTo().assertIsDisplayed()
 
         // 11-24 是实际记录过的出血日，读屏文案与估算不同。
         previousMonth()
