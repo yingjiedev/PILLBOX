@@ -16,9 +16,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,6 +93,44 @@ class RoomFocusStoreTest {
         assertEquals(FocusStorageState.SAVED, store.storageState.value)
         assertEquals(1, db.rows.count { it == original })
         assertEquals(2, db.rows.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `自动结算写入失败后重试保存同一会话`() = runTest {
+        val db = FakeFocusSessionStore()
+        val store = RoomFocusStore(db, scope)
+        val clock = MutableClock(original.startedAt, ZoneOffset.UTC)
+        val timer = FakeMonotonicTimer()
+        val service = FocusService(clock, store, timer)
+        val started = (service.start(60) as WriteResult.Ok).value
+        store.awaitPendingWrites()
+        backgroundScope.launch { service.runForegroundTimer() }
+        runCurrent()
+
+        db.failOnce = Failure.SAVE
+        timer.advanceSeconds(75)
+        clock.advanceSeconds(75)
+        advanceTimeBy(1_000)
+        runCurrent()
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVE_FAILED, service.storageState.value)
+        assertEquals(started, db.rows.single())
+        val completed = service.sessionsOn(started.date).single()
+        assertEquals(60, completed.activeSeconds)
+        assertEquals(WriteResult.Ok(completed), service.finish(started.id))
+        assertEquals(1, service.todaySummary().sessionCount)
+
+        service.retryStorage()
+        service.retryStorage()
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, service.storageState.value)
+        assertEquals(completed, db.rows.single())
+
+        val reopened = FocusService(clock, RoomFocusStore(db, scope), FakeMonotonicTimer())
+        reopened.awaitLoaded()
+        assertEquals(60, reopened.todaySummary().totalSeconds)
+        assertEquals(1, reopened.todaySummary().sessionCount)
     }
 
     @Test

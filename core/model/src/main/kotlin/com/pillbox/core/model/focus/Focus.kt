@@ -44,8 +44,8 @@ enum class FocusStatus {
  * @param status 会话状态。
  * @param paused 是否处于暂停中。暂停不改变 [status]，恢复时从 [activeSeconds] 继续；
  *   该标记落库，进程重启后仍显示暂停态而不是自动继续计时。
- * @param targetSeconds 预设或自定义的目标时长；`null` 表示未设目标、只累计正计时。
- *   只用于展示剩余时间，不参与结算，历史会话缺省为 `null`。
+ * @param targetSeconds 预设或自定义的目标时长；运行中的倒计时达到目标时结算。
+ *   `null` 表示自由计时，旧版会话的缺省值为 `null`。
  */
 data class FocusSession(
     val id: String,

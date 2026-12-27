@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +66,7 @@ import kotlinx.coroutines.launch
  * 专注页。
  *
  * 页面只负责展示与转发命令，计时状态与结算规则由专注模块持有。
- * 运行中的秒数由调用方每秒刷新；到达目标时长后自动结束一次。
+ * 运行中的秒数由调用方每秒刷新。
  */
 @Composable
 fun FocusScreen(
@@ -81,11 +80,11 @@ fun FocusScreen(
     historyDates: List<LocalDate>,
     historyDate: LocalDate,
     historySessions: List<FocusSession>,
-    onStart: (Int) -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onFinish: () -> Unit,
-    onCancel: () -> Unit,
+    onStart: (Int?) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onFinish: (String) -> Unit,
+    onCancel: (String) -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onSelectHistoryDate: (LocalDate) -> Unit,
@@ -96,13 +95,6 @@ fun FocusScreen(
 ) {
     val running = summary.running
     val remaining = running?.targetSeconds?.minus(running.elapsedSeconds)
-
-    // 到点自动结算；finish 本身可重复提交，不会二次入账。
-    LaunchedEffect(running?.id, running?.state, remaining) {
-        if (running?.state == RunningState.RUNNING && remaining != null && remaining <= 0) {
-            onFinish()
-        }
-    }
 
     Column(
         modifier = modifier
@@ -153,10 +145,10 @@ fun FocusScreen(
                 running = running,
                 today = today,
                 remainingSeconds = remaining,
-                onPause = onPause,
-                onResume = onResume,
-                onFinish = onFinish,
-                onCancel = onCancel,
+                onPause = { onPause(running.id) },
+                onResume = { onResume(running.id) },
+                onFinish = { onFinish(running.id) },
+                onCancel = { onCancel(running.id) },
             )
         }
 
@@ -216,13 +208,15 @@ fun FocusScreen(
 @Composable
 private fun TimerCardIdle(
     summary: FocusTodaySummary,
-    onStart: (Int) -> Unit,
+    onStart: (Int?) -> Unit,
 ) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
-    var minutesInput by rememberSaveable { mutableStateOf(DEFAULT_MINUTES.toString()) }
-    val minutes = minutesInput.toIntOrNull()
-    val valid = minutes != null && minutes in MIN_MINUTES..MAX_MINUTES
-    val previewSeconds = (minutes ?: DEFAULT_MINUTES) * 60
+    var presetMinutes by rememberSaveable { mutableIntStateOf(DEFAULT_MINUTES) }
+    var customMinutesInput by rememberSaveable { mutableStateOf("") }
+    val minutes = if (mode == 0) presetMinutes else customMinutesInput.toIntOrNull()
+    val free = mode == 1 && customMinutesInput.isEmpty()
+    val valid = free || (minutes != null && minutes in MIN_MINUTES..MAX_MINUTES)
+    val targetSeconds = minutes?.times(60)
 
     PillboxCard {
         Column(
@@ -245,7 +239,7 @@ private fun TimerCardIdle(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = formatClockTime(previewSeconds),
+                            text = formatClockTime(targetSeconds ?: 0),
                             style = MaterialTheme.typography.displayLarge,
                             color = PillboxColor.Focus,
                         )
@@ -266,20 +260,21 @@ private fun TimerCardIdle(
                     PRESET_MINUTES.forEach { preset ->
                         MinutePill(
                             minutes = preset,
-                            selected = minutesInput == preset.toString(),
-                            onClick = { minutesInput = preset.toString() },
+                            selected = presetMinutes == preset,
+                            onClick = { presetMinutes = preset },
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
             } else {
                 OutlinedTextField(
-                    value = minutesInput,
+                    value = customMinutesInput,
                     onValueChange = { input ->
-                        minutesInput = input.filter { it.isDigit() }.take(3)
+                        customMinutesInput = input.filter { it.isDigit() }.take(3)
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("自定义分钟") },
+                    label = { Text("自定义分钟（选填）") },
+                    placeholder = { Text("留空时正计时") },
                     suffix = { Text("分钟") },
                     singleLine = true,
                     isError = !valid,
@@ -294,7 +289,7 @@ private fun TimerCardIdle(
 
             PillboxPrimaryButton(
                 text = "开始专注",
-                onClick = { minutes?.let { onStart(it * 60) } },
+                onClick = { onStart(targetSeconds) },
                 enabled = valid,
             )
 
@@ -406,7 +401,7 @@ private fun TimerCardRunning(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "提前结束",
+                        text = if (target == null) "结束" else "提前结束",
                         style = MaterialTheme.typography.titleMedium,
                         color = PillboxColor.OnAccentContainer,
                     )
