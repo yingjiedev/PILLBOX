@@ -466,9 +466,9 @@ MedicationStatus.isOnMedication(date): Boolean   # 药盒提供，只读
 - 周期样本只取相邻两次出血**开始日**之间的天数；出血区间的结束日不参与周期长度。
   互相重叠的出血区间先合并成一段，取最早的开始日，避免同一次出血被记成两段。
 - 四种显示条件互斥，按固定优先级判定：
-  1. 样本不足（少于 3 个完整周期）→ `INSUFFICIENT_HISTORY`，不给范围。
-  2. 估算区间已整体过去 → `INSUFFICIENT_HISTORY`（记录过时），提示补录。
-  3. 服药期间 → `ON_MEDICATION`：不给范围，以实际记录为准。
+  1. 服药期间 → `ON_MEDICATION`，即使历史不足或过时，也只提示以实际记录为准。
+  2. 样本不足（少于 3 个完整周期）→ `INSUFFICIENT_HISTORY`，不给范围。
+  3. 估算区间已整体过去 → `INSUFFICIENT_HISTORY`（记录过时），提示补录。
   4. 周期长度跨度超过 7 天 → `HIGHLY_VARIABLE`：给范围并说明不确定性更高。
   5. 其余 → `SUFFICIENT`。
 - 范围取锚点之后的最短与最长周期之间；周期完全稳定时前后补足到至少 3 天，

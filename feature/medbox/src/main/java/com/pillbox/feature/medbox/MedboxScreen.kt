@@ -7,8 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.component.PillboxSegmented
@@ -65,6 +68,7 @@ import kotlinx.coroutines.launch
 
 internal const val MEDICATION_GUIDANCE = MedicationGuidance.TEXT
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedboxScreen(
     view: PillboxView,
@@ -157,13 +161,12 @@ fun MedboxScreen(
 
             PillboxCard {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
                     ) {
                         Text(
                             text = if (view.isCurrent) "当前药板" else "已结束的药板",
@@ -313,6 +316,7 @@ private fun TodaySlotChip(text: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(CircleShape)
             .background(PillboxColor.AccentContainer)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,
@@ -329,7 +333,7 @@ private fun TodaySlotChip(text: String, onClick: () -> Unit) {
  * 28 粒点阵。
  *
  * 每行 7 粒，共 4 行，与优思悦 28 粒板的实物包装一致；
- * 左侧标出周次；今天那一粒带外环。
+ * 每行上方标出周次；今天那一粒带外环。
  */
 @Composable
 private fun PillGrid(
@@ -338,19 +342,19 @@ private fun PillGrid(
     selectedDate: LocalDate?,
     onSelect: (LocalDate) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val labelSize = MaterialTheme.typography.labelSmall.fontSize
+    val labelWidth = with(LocalDensity.current) { labelSize.toDp() * 3.5f }
+    SevenColumnGrid(minCellWidth = labelWidth) {
         slots.chunked(PILL_COLUMNS).forEachIndexed { rowIndex, row ->
+            Text(
+                text = weekLabel(rowIndex),
+                style = MaterialTheme.typography.labelSmall,
+                color = PillboxColor.OnSurfaceMuted,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = weekLabel(rowIndex),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PillboxColor.OnSurfaceMuted,
-                    modifier = Modifier.width(34.dp),
-                )
                 row.forEach { slot ->
                     PillDot(
                         slot = slot,
@@ -389,9 +393,8 @@ private fun weekLabel(rowIndex: Int): String = when (rowIndex) {
  * 已服用为填色圆点带勾，未记录为空心圆，计划中为浅色填空圆；
  * 今天与选中态用外环区分。读屏一次性读出粒序、日期、类型与状态。
  *
- * 圆点尺寸跟随所在格宽度：7 列布局下格子比 6 列窄，
- * 固定尺寸会被压成椭圆，因此用 `aspectRatio(1f)` 保持正圆。
- * 触控高度仍为 56dp，横向触控范围为整格。
+ * 药片图案与触控区域分开布局，窄屏保持七列并可横向滚动。
+ * 日期和药片类型也显示在图案下方，横向触控范围为整格。
  */
 @Composable
 private fun PillDot(
@@ -410,19 +413,18 @@ private fun PillDot(
     // 颜色只作辅助识别，类型同时写进读屏描述。
     val placebo = slot.kind == PillKind.PLACEBO
 
-    Box(
+    Column(
         modifier = modifier
             .heightIn(min = 56.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "第 ${slot.index} 粒，${slot.date}，${slot.kind.label}，$status"
             }
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
+                .size(46.dp)
                 .clip(CircleShape)
                 .then(
                     if (ring) {
@@ -453,7 +455,7 @@ private fun PillDot(
                             // 安慰剂片始终带描边，形状上就能与活性片分开。
                             placebo -> Modifier.border(
                                 width = 1.dp,
-                                color = PillboxColor.OnSurfaceMuted.copy(alpha = 0.55f),
+                                color = PillboxColor.OnSurfaceMuted,
                                 shape = CircleShape,
                             )
                             !taken && !planned -> Modifier.border(
@@ -461,7 +463,7 @@ private fun PillDot(
                                 color = if (ring) {
                                     PillboxColor.Accent
                                 } else {
-                                    PillboxColor.OnSurfaceMuted.copy(alpha = 0.45f)
+                                    PillboxColor.OnSurfaceMuted
                                 },
                                 shape = CircleShape,
                             )
@@ -473,6 +475,7 @@ private fun PillDot(
                 if (taken) {
                     Text(
                         text = "✓",
+                        modifier = Modifier.clearAndSetSemantics {},
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (placebo) {
@@ -485,6 +488,14 @@ private fun PillDot(
                 }
             }
         }
+        Text(
+            text = "${slot.date.monthValue}/${slot.date.dayOfMonth}\n${slot.kind.label}",
+            modifier = Modifier.clearAndSetSemantics {},
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isToday) PillboxColor.Accent else PillboxColor.OnSurfaceVariant,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 

@@ -109,7 +109,8 @@ class FocusService(
         if (live <= 0) return
 
         val settled = running.copy(activeSeconds = running.activeSeconds + live)
-        runningSinceNanos = timer.nowNanos()
+        // 仅推进已落盘的整秒，保留小数部分，避免多次切后台累积计时误差。
+        runningSinceNanos = runningSinceNanos?.plus(live * 1_000_000_000L)
         store.save(settled)
     }
 

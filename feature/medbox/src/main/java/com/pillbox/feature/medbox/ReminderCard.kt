@@ -78,7 +78,7 @@ fun ReminderCard(
                 if (result is WriteResult.Ok) {
                     settings = result.value
                     message = null
-                    if (targetEnabled && permission != PermissionState.GRANTED) {
+                    if (targetEnabled && permission == PermissionState.NOT_REQUESTED) {
                         control.requestPermission { state -> permission = state }
                     }
                 } else {
@@ -120,7 +120,7 @@ fun ReminderCard(
                                 settings = result.value
                                 message = null
                                 // 首次开启时申请通知权限，避免提醒排了却发不出来。
-                                if (checked && permission != PermissionState.GRANTED) {
+                                if (checked && permission == PermissionState.NOT_REQUESTED) {
                                     control.requestPermission { state -> permission = state }
                                 }
                             } else {

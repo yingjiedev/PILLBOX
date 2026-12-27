@@ -47,6 +47,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         // 读药盒模块的快照而不是直接查库：打卡先改内存快照再异步落库，
         // 刚打完卡就查库可能还是旧值，导致重复提醒。
         app.pillbox.awaitLoaded()
+        if (date != app.medicationClock.today()) return
+        val plan = app.pillbox.reminderPlan(date, date) ?: return
+        if (plan.boardId != boardId || date !in plan.dates) return
+        val now = app.medicationClock.now().atZone(app.medicationClock.zone())
+        if (now.toLocalTime() < plan.time) return
         val state = (app.pillbox.summaryOn(date) as? PillTodaySummary.Configured)?.state ?: return
         // 药板已经换掉时，这条闹钟指向的日期不再属于当前板。
         if (state.boardId != boardId) return
@@ -61,13 +66,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             pillIndex = state.pillIndex,
             pillKind = state.pillKind,
         )
-        ReminderNotifier.post(
+        val posted = ReminderNotifier.post(
             context = context,
             notification = ReminderNotification(localDate = date, boardId = boardId),
             text = text,
             showDetails = privacy.showReminderDetailsOnLockScreen,
         )
-        ReminderStateStore(context).addNotifiedDate(date.toEpochDay())
+        if (posted) ReminderStateStore(context).addNotifiedDate(date.toEpochDay())
     }
 
     private companion object {

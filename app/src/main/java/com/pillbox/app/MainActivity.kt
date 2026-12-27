@@ -2,8 +2,10 @@ package com.pillbox.app
 
 import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,13 +42,17 @@ class MainActivity : ComponentActivity() {
         ) { granted ->
             pillboxApplication.reminderScheduler.onPermissionResult(granted)
         }
-        pillboxApplication.reminderScheduler.attachPermissionRequester { callback ->
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pillboxApplication.reminderScheduler.attachPermissionRequester {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
 
         openDate.value = ReminderIntents.extractOpenDate(intent)
 
-        enableEdgeToEdge()
+        // 应用固定使用浅色背景，系统深色模式下也要保证状态栏图标可读。
+        val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
+        enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
         setContent {
             PillboxTheme {
                 Surface(
@@ -61,7 +67,10 @@ class MainActivity : ComponentActivity() {
                         medicationClock = pillboxApplication.medicationClock,
                         reminder = pillboxApplication.reminderCoordinator,
                         pendingDate = openDate.value,
-                        onDateHandled = { openDate.value = null },
+                        onDateHandled = {
+                            intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
+                            openDate.value = null
+                        },
                     )
                 }
             }

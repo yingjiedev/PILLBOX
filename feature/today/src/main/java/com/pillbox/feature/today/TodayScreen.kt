@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,10 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +64,8 @@ import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.model.today.canStart
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * 今日页。
@@ -98,8 +101,8 @@ fun TodayScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PillboxPageHeader(
-            title = "Hi，然然",
-            subtitle = "今天第 14 天 · 卵泡期",
+            title = "今天",
+            subtitle = today.format(DateTimeFormatter.ofPattern("M 月 d 日 · EEEE", Locale.CHINA)),
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onOpenSettings) {
@@ -150,8 +153,6 @@ fun TodayScreen(
         overview.thumbnail?.let { thumbnail ->
             PillBoardCard(thumbnail = thumbnail, onOpenMedbox = onOpenMedbox)
         }
-
-        InsightCard()
 
         Spacer(Modifier.height(8.dp))
     }
@@ -210,6 +211,7 @@ private fun QuickAddDialog(
 }
 
 /** 服药 Hero 卡：今日药片、类型、提醒时间和记录状态。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MedicationCard(
     overview: TodayOverview,
@@ -268,8 +270,7 @@ private fun MedicationCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
@@ -302,11 +303,8 @@ private fun MedicationCard(
                             color = PillboxColor.OnSurfaceVariant,
                         )
                     }
-                    Box(
-                        modifier = Modifier.width(104.dp),
-                        contentAlignment = Alignment.TopEnd,
-                    ) {
-                        PillboxIllustration(modifier = Modifier.size(112.dp))
+                    if (LocalDensity.current.fontScale <= 1.3f) {
+                        PillboxIllustration(modifier = Modifier.size(104.dp))
                     }
                 }
 
@@ -378,7 +376,8 @@ private fun MedicationActions(
         )
         medication.canUndo -> PillboxMedicationButton(
             text = "已服用 ✓",
-            onClick = onUndo,
+            // 连点打卡区域不能撤销刚写入的记录。撤销仅由下方独立入口触发。
+            onClick = null,
             taken = true,
         )
         else -> Text(
@@ -661,40 +660,6 @@ private fun ThumbnailLegend() {
         style = MaterialTheme.typography.bodySmall,
         color = PillboxColor.OnSurfaceMuted,
     )
-}
-
-/** 洞察卡：沿用设计稿的占位文案，尚未接入推断能力。 */
-@Composable
-private fun InsightCard() {
-    PillboxCard {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(PillboxColor.TileSand),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "💡", style = MaterialTheme.typography.titleMedium)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "温暖的智能洞察",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = PillboxColor.OnSurfaceMuted,
-                )
-                Text(
-                    text = "今天状态很棒，适合在 14:00 开启一段深度专注 ✨",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurface,
-                )
-            }
-        }
-    }
 }
 
 private fun reminderText(time: LocalTime?): String =

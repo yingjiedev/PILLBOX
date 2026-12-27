@@ -6,12 +6,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -53,12 +56,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxStatusChip
@@ -163,7 +172,6 @@ fun PeriodScreen(
     val scope = rememberCoroutineScope()
     val calendarRequester = remember { BringIntoViewRequester() }
     val symptomRequester = remember { BringIntoViewRequester() }
-    val trendRequester = remember { BringIntoViewRequester() }
 
     Column(
         modifier = modifier
@@ -191,8 +199,7 @@ fun PeriodScreen(
                 scope.launch {
                     when (index) {
                         0 -> calendarRequester.bringIntoView()
-                        1 -> symptomRequester.bringIntoView()
-                        else -> trendRequester.bringIntoView()
+                        else -> symptomRequester.bringIntoView()
                     }
                 }
             },
@@ -210,15 +217,17 @@ fun PeriodScreen(
                     onNext = { showMonth(month.plusMonths(1)) },
                     onToday = { showMonth(YearMonth.from(today)) },
                 )
-                WeekdayHeader()
-                MonthCalendar(
-                    month = month,
-                    today = today,
-                    selected = selected,
-                    bleedingDates = bleedingDates,
-                    estimatedDates = estimatedDates,
-                    onSelect = { selected = it },
-                )
+                SevenColumnGrid {
+                    WeekdayHeader()
+                    MonthCalendar(
+                        month = month,
+                        today = today,
+                        selected = selected,
+                        bleedingDates = bleedingDates,
+                        estimatedDates = estimatedDates,
+                        onSelect = { selected = it },
+                    )
+                }
                 CalendarLegend(showEstimate = estimate.hasRange)
             }
         }
@@ -252,26 +261,6 @@ fun PeriodScreen(
             onSelect = { date -> selected = date },
         )
 
-        Box(Modifier.bringIntoViewRequester(trendRequester)) {
-            PillboxCard {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "激素趋势",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = PillboxColor.OnSurface,
-                    )
-                    Text(
-                        text = "激素趋势与周期推断还在评估中，首版不提供，也不据此给出任何建议。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                }
-            }
-        }
-
         message?.let {
             Text(
                 text = it,
@@ -281,7 +270,7 @@ fun PeriodScreen(
         }
 
         Text(
-            text = "这里只记录实际发生的出血。估算只依据你自己的记录，不推断排卵或生育窗口；" +
+            text = "出血日期根据你的历史记录估算，实际时间可能有偏差。" +
                 "涉及漏服、补服或调整用药，请查阅当地药品说明书或咨询药师。",
             style = MaterialTheme.typography.bodySmall,
             color = PillboxColor.OnSurfaceVariant,
@@ -320,7 +309,7 @@ fun PeriodScreen(
     }
 }
 
-/** 页面页签：周期日历、症状记录与激素趋势占位。 */
+/** 页面页签：周期日历与症状记录。 */
 @Composable
 private fun PeriodTabs(
     selected: Int,
@@ -336,6 +325,7 @@ private fun PeriodTabs(
             val active = index == selected
             Column(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -434,13 +424,13 @@ private fun MonthCalendar(
     val grid = remember(month) { MonthGrid(month) }
 
     Column(
-        modifier = Modifier.selectableGroup(),
+        // 指定实际行列，避免读屏把多行日期按列推断为一维列表。
+        modifier = Modifier.semantics { collectionInfo = CollectionInfo(grid.rows, 7) },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for (row in 0 until grid.rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 for (column in 0..6) {
                     val date = grid.dateAt(row, column)
@@ -454,7 +444,9 @@ private fun MonthCalendar(
                             isBleeding = date in bleedingDates,
                             isEstimated = date in estimatedDates,
                             onClick = { onSelect(date) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).semantics {
+                                collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
+                            },
                         )
                     }
                 }
@@ -504,7 +496,7 @@ private fun CalendarCell(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .sizeIn(minWidth = 38.dp, minHeight = 38.dp)
                 .clip(CircleShape)
                 .background(
                     when {
@@ -515,7 +507,7 @@ private fun CalendarCell(
                 )
                 .then(
                     if (isSelected) {
-                        Modifier.border(BorderStroke(2.dp, PillboxColor.Period), CircleShape)
+                        Modifier.border(BorderStroke(2.dp, PillboxColor.OnSurface), CircleShape)
                     } else {
                         Modifier
                     },
@@ -542,6 +534,7 @@ private fun CalendarCell(
         ) {
             Text(
                 text = date.dayOfMonth.toString(),
+                modifier = Modifier.clearAndSetSemantics {},
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = dayWeight,
                 color = dayColor,
@@ -662,6 +655,7 @@ private fun SelectedDateCard(
 }
 
 /** 一段出血区间在选中日期下的展示与操作。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntervalRow(
     interval: BleedingPeriod,
@@ -689,7 +683,7 @@ private fun IntervalRow(
                 color = PillboxColor.Period,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (interval.isOngoing) {
                 TextButton(onClick = onEnd) { Text("结束于 ${formatDay(selected)}") }
             }
@@ -855,4 +849,4 @@ private fun LocalDate.toUtcMillis(): Long =
 private fun millisToUtcDate(millis: Long): LocalDate =
     Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
 
-private val PERIOD_TABS = listOf("周期日历", "症状记录", "激素趋势")
+private val PERIOD_TABS = listOf("周期日历", "症状记录")

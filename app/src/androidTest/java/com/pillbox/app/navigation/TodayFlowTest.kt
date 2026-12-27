@@ -2,6 +2,8 @@ package com.pillbox.app.navigation
 
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -73,6 +76,7 @@ class TodayFlowTest {
         compose.onNodeWithText("活性片 · 21:00 提醒").assertIsDisplayed()
 
         tap("标记已服用")
+        compose.onNodeWithText("已服用 ✓").assertHasNoClickAction().performTouchInput { click() }
         compose.onNodeWithText("已服用").assertIsDisplayed()
         assertEquals(1, store.records.value.logs.size)
 

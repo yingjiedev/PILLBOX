@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -160,7 +159,7 @@ fun PillboxHeroCard(
 @Composable
 fun PillboxMedicationButton(
     text: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     taken: Boolean = false,
 ) {
@@ -172,7 +171,7 @@ fun PillboxMedicationButton(
             .background(
                 if (taken) PillboxColor.HeroDoneContainer else PillboxColor.Accent,
             )
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -257,7 +256,7 @@ fun PillboxSegmented(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (selected) Color.White else Color.Transparent)
                     .selectable(
@@ -274,7 +273,6 @@ fun PillboxSegmented(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     color = if (selected) PillboxColor.OnSurface else PillboxColor.OnSurfaceMuted,
-                    maxLines = 1,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -293,7 +291,7 @@ fun PillboxPrimaryButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(CircleShape)
             .then(
                 if (enabled) {
@@ -309,7 +307,7 @@ fun PillboxPrimaryButton(
         Text(
             text = text,
             style = MaterialTheme.typography.titleMedium,
-            color = if (enabled) Color.White else PillboxColor.OnSurfaceMuted,
+            color = if (enabled) PillboxColor.OnAccent else PillboxColor.OnSurfaceMuted,
         )
     }
 }
@@ -324,7 +322,7 @@ fun PillboxSecondaryButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(PillboxColor.Background)
             .clickable(onClick = onClick)

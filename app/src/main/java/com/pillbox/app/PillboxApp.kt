@@ -67,6 +67,7 @@ import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 /**
  * App 骨架。
@@ -116,6 +117,8 @@ fun PillboxApp(
     // 通知点击：打开对应日期的服药页面。
     LaunchedEffect(pendingDate) {
         val date = pendingDate ?: return@LaunchedEffect
+        // 冷启动时 Scaffold 尚未布局，等 NavHost 安装导航图后再处理通知。
+        navController.currentBackStackEntryFlow.first()
         navController.navigate(PillboxRoute.pillboxDate(date))
         onDateHandled()
     }
@@ -141,7 +144,8 @@ fun PillboxApp(
                                         saveState = true
                                     }
                                     launchSingleTop = true
-                                    restoreState = true
+                                    // 通知直达日期页时，恢复起点的栈会把刚弹出的日期页重新打开。
+                                    restoreState = tab != PillboxTab.TODAY
                                 }
                             },
                         )

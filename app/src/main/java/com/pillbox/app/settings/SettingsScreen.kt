@@ -29,10 +29,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.data.storage.DataResetFailedException
+import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -59,6 +61,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var settings by remember { mutableStateOf<PrivacySettings?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -97,24 +100,30 @@ fun SettingsScreen(
 
         PrivacyCard(
             settings = settings,
+            busy = busy,
             onChange = { enabled ->
+                if (busy) return@PrivacyCard
                 val previous = settings ?: return@PrivacyCard
                 val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
+                busy = true
                 settings = updated
                 message = null
                 scope.launch {
-                    val saved = try {
-                        withContext(Dispatchers.IO) { privacySettings.upsertSettings(updated) }
-                        true
+                    try {
+                        // 离开页面也要完成本次保存和通知撤回，避免仍显示旧详情。
+                        val hidden = withContext(NonCancellable + Dispatchers.IO) {
+                            privacySettings.upsertSettings(updated)
+                            enabled || runCatching { ReminderNotifier.hidePostedDetails(context) }.isSuccess
+                        }
+                        if (!hidden) message = "已关闭详细内容，请手动清除通知栏中的旧提醒。"
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "隐私设置保存失败")
-                        false
-                    }
-                    if (!saved) {
                         settings = previous
                         message = "设置保存失败，请重试。"
+                    } finally {
+                        busy = false
                     }
                 }
             },
@@ -213,6 +222,7 @@ private const val TAG = "PillboxSettings"
 @Composable
 private fun PrivacyCard(
     settings: PrivacySettings?,
+    busy: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
     PillboxCard {
@@ -245,6 +255,7 @@ private fun PrivacyCard(
                         .fillMaxWidth()
                         .toggleable(
                             value = enabled,
+                            enabled = !busy,
                             role = Role.Switch,
                             onValueChange = onChange,
                         )

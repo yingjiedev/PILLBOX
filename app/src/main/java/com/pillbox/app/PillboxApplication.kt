@@ -10,7 +10,7 @@ import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
-import com.pillbox.core.model.clock.SystemMonotonicTimer
+import com.pillbox.core.model.clock.MonotonicTimer
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.PeriodService
@@ -75,7 +75,10 @@ class PillboxApplication : Application() {
         FocusService(
             clock = medicationClock,
             store = RoomFocusStore(storage.focusSessions),
-            timer = SystemMonotonicTimer(),
+            // Android 的 elapsedRealtime 包含设备深度休眠时间。
+            timer = object : MonotonicTimer {
+                override fun nowNanos(): Long = android.os.SystemClock.elapsedRealtimeNanos()
+            },
         )
     }
 

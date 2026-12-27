@@ -133,7 +133,11 @@ class PlatformReminderScheduler(
     /** 排一个日期的闹钟；触发时刻已过的日期不再排。 */
     private fun setAlarm(date: LocalDate, time: LocalTime, boardId: String) {
         val triggerAt = date.atTime(time).atZone(clock.zone()).toInstant().toEpochMilli()
-        if (triggerAt <= clock.now().toEpochMilli()) return
+        if (triggerAt <= clock.now().toEpochMilli()) {
+            // 把今天的提醒从未来改到过去时，撤掉旧闹钟，保留已送达的通知。
+            cancelAlarm(date.toEpochDay())
+            return
+        }
         val pendingIntent = alarmIntent(date, boardId, PendingIntent.FLAG_UPDATE_CURRENT)
         if (exactAlarmAllowed()) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)

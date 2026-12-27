@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,7 @@ private fun PillboxBottomBarItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentColor = if (selected) PillboxColor.Accent else PillboxColor.OnSurfaceMuted
+    val contentColor = if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurfaceMuted
 
     Column(
         modifier = modifier
@@ -118,7 +119,7 @@ private fun PillboxBottomBarItem(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {},
         )
     }
 }

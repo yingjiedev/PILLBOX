@@ -1,11 +1,14 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -54,6 +57,9 @@ class PeriodSymptomFlowTest {
         assertValue("情绪", "未填写")
 
         // 主动选择「无痛经」。
+        compose.onNodeWithText("无痛经")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
         tap("无痛经")
         assertValue("痛经", "无痛经")
         // 其余三项不受影响。
@@ -79,9 +85,10 @@ class PeriodSymptomFlowTest {
 
     @Test
     fun switchingDateShowsThatDaysOwnRecord() {
-        launchAt("2026-12-07T02:00:00Z")
+        launchAt("2026-12-08T02:00:00Z")
         openTab(PillboxTab.PERIOD)
 
+        tapDay("2026 年 12 月 7 日，周一")
         tap("无痛经")
         assertValue("痛经", "无痛经")
 
@@ -89,8 +96,10 @@ class PeriodSymptomFlowTest {
         tapDay("2026 年 12 月 6 日，周日")
         assertValue("痛经", "未填写")
 
-        // 切回 12-07：记录还在。
-        tapDay("2026 年 12 月 7 日，周一，今天")
+        // 次日也没有串用记录，切回 12-07 后原选择还在。
+        tapDay("2026 年 12 月 8 日，周二，今天")
+        assertValue("痛经", "未填写")
+        tapDay("2026 年 12 月 7 日，周一")
         assertValue("痛经", "无痛经")
     }
 
@@ -144,6 +153,8 @@ class PeriodSymptomFlowTest {
     }
 
     private fun tapDay(description: String) {
+        // 从快记面板回到月历，再在窄屏的横向网格内找到目标日期。
+        compose.onNodeWithContentDescription("上个月").performScrollTo()
         compose.onNodeWithContentDescription(description).performScrollTo().performClick()
     }
 }
