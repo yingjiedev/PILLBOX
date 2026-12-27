@@ -1,6 +1,24 @@
 package com.pillbox.core.model.focus
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * 快照整体的持久化进度。多条失败时显示队列中最早的失败类型，重试处理全部有效失败。
+ * 仅 SAVED 表示快照与存储一致。失败和排队操作只在当前进程内保留。
+ */
+enum class FocusStorageState {
+    LOADING,
+    LOAD_FAILED,
+    PENDING,
+    SAVED,
+    SAVE_FAILED,
+    DELETE_FAILED,
+    CLEAR_FAILED,
+}
+
+private val inMemoryState = MutableStateFlow(FocusStorageState.SAVED).asStateFlow()
 
 /**
  * 专注模块的持久化入口。
@@ -11,25 +29,31 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface FocusStore {
 
-    /** 全部会话的内存快照，按开始时间升序；首次加载完成前为空列表。 */
+    /** 按开始时间升序的内存快照。是否已落库以 [storageState] 为准。 */
     val sessions: StateFlow<List<FocusSession>>
 
-    /** 首次加载是否完成；未完成时运行态尚未恢复。 */
+    /** 同步内存实现默认无需等待落库。 */
+    val storageState: StateFlow<FocusStorageState> get() = inMemoryState
+
+    /** 是否已取得可信的初始快照。读取失败时仍为 false。 */
     val isLoaded: Boolean
 
-    /** 等待首次加载完成。 */
+    /** 等待当前加载尝试结束。失败时正常返回，调用方可检查 [isLoaded]。 */
     suspend fun awaitLoaded()
 
-    /** 按 `id` upsert；内存快照立即更新，落库在串行队列中执行。 */
+    /** 重试失败的加载或仍有效的变更。重复调用安全，没有失败时无操作。 */
+    fun retry() = Unit
+
+    /** 按 `id` upsert，先更新内存再串行落库。读取失败后需先 [retry] 恢复历史。 */
     fun save(session: FocusSession)
 
     /**
      * 按 `id` 删除一条会话。
      *
-     * 内存快照立即移除，落库在串行队列中执行；删除不存在的 `id` 是幂等的。
+     * 内存快照立即移除，落库在串行队列中执行。读取失败期间拒绝删除。
      */
     fun delete(id: String)
 
-    /** 清空内存快照；数据库由清除数据流程统一处理，这里不再删行。 */
+    /** 清空快照，撤销旧队列并清理可能在全局清除后才落库的会话。 */
     fun clear()
 }
