@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
@@ -205,10 +206,13 @@ fun ReminderCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = {
-                    control.refresh()
-                    readAvailability()
-                }) {
+                TextButton(
+                    onClick = {
+                        control.refresh()
+                        readAvailability()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("重试提醒")
                 }
             }
