@@ -95,6 +95,11 @@ interface FocusSessionStore {
     suspend fun upsertSession(session: FocusSession)
 
     suspend fun deleteSession(id: String)
+
+    /** 仅清除专注会话；实现可直接按表删除，无需解码历史。 */
+    suspend fun clearSessions() {
+        allSessions().forEach { deleteSession(it.id) }
+    }
 }
 
 interface ReminderSettingsStore {

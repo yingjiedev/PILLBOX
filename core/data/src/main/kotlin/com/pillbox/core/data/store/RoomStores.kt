@@ -110,6 +110,10 @@ class RoomFocusSessionStore(private val db: PillboxDatabase) : FocusSessionStore
     override suspend fun deleteSession(id: String) {
         db.focusSessionDao().delete(id)
     }
+
+    override suspend fun clearSessions() {
+        db.maintenanceDao().deleteFocusSessions()
+    }
 }
 
 class RoomReminderSettingsStore(private val db: PillboxDatabase) : ReminderSettingsStore {
