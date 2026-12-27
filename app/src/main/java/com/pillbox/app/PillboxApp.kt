@@ -71,6 +71,7 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -296,29 +297,27 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // 周统计与历史跟随当前浏览的周与日期；改动会话后由同一份快照重算。
-    // 跨过午夜后「今天」变了，浏览的周也回到新的一周，避免停留在昨天那一周。
+    // 周、月各自浏览。进入新的自然月时回到当月。
     var weekAnchor by remember(today) { mutableStateOf(today) }
+    val currentMonth = YearMonth.from(today)
+    var monthAnchor by remember(currentMonth) { mutableStateOf(currentMonth) }
     // 用户选中的历史日期；选中的那天没有记录时回退到最近一个有记录的日期。
     var selectedHistoryDate by remember { mutableStateOf<LocalDate?>(null) }
     var editing by remember { mutableStateOf<FocusSession?>(null) }
     var deleting by remember { mutableStateOf<FocusSession?>(null) }
 
-    val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
-        .collectAsState(initial = focus.sessionsOn(today))
-    val week by remember(focus, weekAnchor) { focus.observeWeekSummary(weekAnchor) }
-        .collectAsState(initial = focus.weekSummary(weekAnchor))
-    val historyDates by remember(focus) { focus.observeSessionDates() }
-        .collectAsState(initial = focus.sessionDates())
+    // 统一跟随会话快照刷新。切换日期时立即读取对应明细，计时每秒跳动时不重算历史。
+    val revision by focus.version.collectAsState(0)
+    val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
+    val sessions = remember(focus, today, revision) { focus.sessionsOn(today) }
+    val week = remember(focus, weekAnchor, revision) { focus.weekSummary(weekAnchor) }
+    val month = remember(focus, monthAnchor, revision) { focus.monthSummary(monthAnchor) }
+    val historyDates = remember(focus, revision) { focus.sessionDates() }
     // 选中的那天若已没有记录（例如刚被删空），回退到最近一个有记录的日期。
     val historyDate = selectedHistoryDate?.takeIf { historyDates.contains(it) }
         ?: historyDates.firstOrNull()
         ?: today
-    val historySessions by remember(focus, historyDate) { focus.observeSessionsOn(historyDate) }
-        .collectAsState(initial = focus.sessionsOn(historyDate))
-    // 跨午夜时，暂停和结算改变的是前一天的会话，今天的列表可能一直为空。
-    val revision by focus.version.collectAsState(0)
-    val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
+    val historySessions = remember(focus, historyDate, revision) { focus.sessionsOn(historyDate) }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
     LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
@@ -344,6 +343,8 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         today = today,
         week = week,
         canGoNextWeek = canGoNextWeek,
+        month = month,
+        onSelectMonth = { monthAnchor = it.coerceAtMost(currentMonth) },
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,

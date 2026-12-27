@@ -28,6 +28,7 @@ import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.testing.SampleData
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -58,9 +59,24 @@ class FocusStorageFlowTest {
         absent("本周还没有完成的专注记录")
         openFocus()
         absent("还没有历史记录")
+        absent("月统计")
+        absent("这个月还没有完成的专注记录。")
         absent("开始专注")
-        retry()
+        val load = CompletableDeferred<Unit>()
+        disk.blockRead = load
+        try {
+            disk.fail = false
+            compose.onNodeWithText("重试").performClick()
+            notice("正在读取专注记录…")
+            absent("月统计")
+            absent("这个月还没有完成的专注记录。")
+        } finally {
+            load.complete(Unit)
+        }
+        awaitWrites()
         show("本周累计 25 分钟")
+        show("月累计 25 分钟")
+        show("完成 1 段 · 活跃 1 天")
         show("09:30 – 09:55")
         openToday()
         show("本周累计 25 分钟 · 1 段")
@@ -94,24 +110,30 @@ class FocusStorageFlowTest {
         compose.onNodeWithText("保存").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
+        show("月累计 8 分钟")
         retry()
         assertEquals(id, disk.rows.single().id)
         assertEquals(480, disk.rows.single().activeSeconds)
         show("本周累计 8 分钟")
+        show("月累计 8 分钟")
+        assertReopenedTotals(480, 1)
 
         disk.fail = true
         show("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
         awaitWrites()
         notice("专注记录删除失败，重开后可能再次出现。")
+        show("这个月还没有完成的专注记录。")
         openToday()
         retry()
         assertTrue(disk.rows.isEmpty())
         show("本周还没有完成的专注记录")
+        assertReopenedTotals(0, 0)
     }
 
     @Test
     fun clearInvalidatesTheInFlightRetryAndItsMessage() {
+        disk.rows += SampleData.baseFocusSession()
         launch()
         disk.fail = true
         show("开始专注").performClick()
@@ -140,6 +162,8 @@ class FocusStorageFlowTest {
         show("开始专注")
         openFocus()
         show("还没有历史记录")
+        show("这个月还没有完成的专注记录。")
+        assertReopenedTotals(0, 0)
     }
 
     @Test
@@ -155,6 +179,23 @@ class FocusStorageFlowTest {
         retry()
         assertEquals(0, disk.writes)
         show("开始专注")
+    }
+
+    private fun assertReopenedTotals(seconds: Int, count: Int) {
+        // 重建队列和业务服务，只从已写入的合成记录恢复。
+        val reopened = FocusService(clock, RoomFocusStore(disk), timer)
+        runBlocking { withTimeout(5000) { reopened.awaitLoaded() } }
+        assertEquals(FocusStorageState.SAVED, reopened.storageState.value)
+        val day = reopened.todaySummary()
+        val week = reopened.weekSummary(clock.today())
+        val month = reopened.monthSummary(YearMonth.from(clock.today()))
+        assertEquals(seconds, day.totalSeconds)
+        assertEquals(seconds, week.totalSeconds)
+        assertEquals(seconds, month.totalSeconds)
+        assertEquals(count, day.sessionCount)
+        assertEquals(count, week.sessionCount)
+        assertEquals(count, month.sessionCount)
+        assertEquals(count, month.activeDayCount)
     }
 
     private fun launch() {
@@ -187,10 +228,12 @@ class FocusStorageFlowTest {
         @Volatile var fail = false
         var writes = 0
         val entered = CompletableDeferred<Unit>()
+        @Volatile var blockRead: CompletableDeferred<Unit>? = null
         @Volatile var blockWrite: CompletableDeferred<Unit>? = null
 
         override suspend fun allSessions(): List<FocusSession> {
             check(!fail)
+            blockRead?.await()
             return rows.toList()
         }
 

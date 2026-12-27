@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +54,8 @@ import java.time.LocalDate
 internal fun FocusHistoryCard(
     today: LocalDate,
     dates: List<LocalDate>,
+    dateList: LazyListState,
+    firstSessionModifier: Modifier,
     selectedDate: LocalDate,
     sessions: List<FocusSession>,
     onSelectDate: (LocalDate) -> Unit,
@@ -92,7 +93,6 @@ internal fun FocusHistoryCard(
                     color = PillboxColor.OnSurfaceVariant,
                 )
             } else {
-                val dateList = rememberLazyListState()
                 HistoryDates(dateList, dates, selectedDate, onSelectDate)
                 if (showJump) {
                     HistoryDateDialog(
@@ -115,9 +115,10 @@ internal fun FocusHistoryCard(
                         color = PillboxColor.OnSurfaceVariant,
                     )
                 } else {
-                    sessions.forEach { session ->
+                    sessions.forEachIndexed { index, session ->
                         HistorySessionRow(
                             session = session,
+                            modifier = if (index == 0) firstSessionModifier else Modifier,
                             onEdit = { onEdit(session) },
                             onDelete = { onDelete(session) },
                         )
@@ -178,20 +179,22 @@ private fun HistoryDates(
 }
 
 /** 历史会话的一行：时间、时长、状态，以及更正与删除入口。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistorySessionRow(
     session: FocusSession,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -267,7 +270,7 @@ fun SessionEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("归属日与时长会影响今日与本周合计，改完立即重算。")
+                Text("更正归属日或时长后，日、周和月统计会一起更新。")
                 OutlinedTextField(
                     value = dateText,
                     onValueChange = {
@@ -326,7 +329,7 @@ fun SessionEditorDialog(
     )
 }
 
-/** 删除会话的确认对话框。删除后该段不再计入今日与本周合计。 */
+/** 删除会话的确认对话框。 */
 @Composable
 fun DeleteSessionDialog(
     session: FocusSession,
@@ -337,7 +340,7 @@ fun DeleteSessionDialog(
         onDismissRequest = onClose,
         title = { Text("删除这段会话") },
         text = {
-            Text("删除后这段会话不再计入今日与本周合计，且无法撤销。")
+            Text("删除后这段会话不再计入日、周和月统计，且无法撤销。")
         },
         confirmButton = {
             // 确认按钮与列表里的「删除」入口用不同文案，避免读屏与点击时混淆。
