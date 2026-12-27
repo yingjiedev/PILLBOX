@@ -15,6 +15,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -32,6 +37,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.reminder.ReminderScheduleStatus
 import com.pillbox.core.model.reminder.ReminderSettings
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -53,12 +59,15 @@ fun ReminderCard(
     var channelEnabled by remember(control) { mutableStateOf(control.notificationChannelEnabled()) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var exactAllowed by remember(control) { mutableStateOf(control.exactAlarmAllowed()) }
+    val scheduleStatus by control.scheduleStatus.collectAsState()
 
     fun readAvailability() {
         permission = control.permissionState()
         channelEnabled = control.notificationChannelEnabled()
         exactAllowed = control.exactAlarmAllowed()
     }
+
+    LaunchedEffect(scheduleStatus) { readAvailability() }
 
     // 从系统设置返回时，按最新计划重排并读取实际排期能力。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -113,7 +122,7 @@ fun ReminderCard(
                 color = PillboxColor.OnSurface,
             )
             Text(
-                text = "到点后在通知栏提醒当天服药；点击通知会打开那天的打卡页。",
+                text = "点击通知可打开当天的打卡页。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = PillboxColor.OnSurfaceVariant,
             )
@@ -134,9 +143,11 @@ fun ReminderCard(
                                 if (checked && permission == PermissionState.NOT_REQUESTED) {
                                     requestNotificationPermission()
                                 }
-                            } else {
+                            } else if (result == WriteResult.Error(WriteResult.Reason.INVALID_REMINDER_TIME)) {
                                 message = "先选一个提醒时间，再开启每日提醒。"
                                 openTimePicker(enableAfter = true)
+                            } else {
+                                message = "提醒开关保存失败，请重试。"
                             }
                         },
                     )
@@ -187,6 +198,21 @@ fun ReminderCard(
                 }
             }
 
+            if (scheduleStatus == ReminderScheduleStatus.FAILED) {
+                Text(
+                    text = "系统安排提醒未完成。",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = {
+                    control.refresh()
+                    readAvailability()
+                }) {
+                    Text("重试提醒")
+                }
+            }
+
             if (permission != PermissionState.GRANTED) {
                 Text(
                     text = "应用通知未开启，服药提醒无法送达。",
@@ -215,7 +241,9 @@ fun ReminderCard(
                 }
             }
 
-            if (permission == PermissionState.GRANTED && channelEnabled && !exactAllowed) {
+            if (permission == PermissionState.GRANTED && channelEnabled &&
+                (!exactAllowed || scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED)
+            ) {
                 Text(
                     text = "系统暂时无法安排精确提醒，实际送达时间可能延迟。",
                     style = MaterialTheme.typography.bodyMedium,

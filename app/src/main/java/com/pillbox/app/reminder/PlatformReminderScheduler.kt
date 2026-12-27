@@ -63,19 +63,30 @@ class PlatformReminderScheduler internal constructor(
 
     @Synchronized
     override fun schedule(plan: ReminderPlan) {
-        val previous = state.scheduledDates() + state.notifiedDates()
+        val previous = knownDates()
         val current = plan.dates.map { it.toEpochDay() }.toSet()
+        val scheduled = state.scheduledDates().intersect(current).toMutableSet()
+        state.trackCleanup(previous + current)
+        state.setScheduledDates(scheduled)
         // 计划里被移除的日期：取消闹钟，并撤掉已经发出的通知。
         (previous - current).forEach { day ->
             cancelAlarm(day)
             cancelNotification(day)
         }
-        lastScheduleUsedFallback = !tryScheduleExact(plan)
-        if (lastScheduleUsedFallback) {
-            // 撤权可能取消这一轮已成功设置的精确闹钟。按同一日期标识重排整个窗口。
-            plan.dates.forEach { date -> setAlarm(date, plan.time, plan.boardId, alarms::setInexact) }
+        try {
+            lastScheduleUsedFallback = !tryScheduleExact(plan, scheduled)
+            if (lastScheduleUsedFallback) {
+                // 撤权可能取消这一轮已成功设置的精确闹钟。重排整个窗口。
+                scheduled.clear()
+                scheduleDates(plan, scheduled) { triggerAt, intent ->
+                    alarms.setInexact(triggerAt, intent)
+                    true
+                }
+            }
+        } finally {
+            state.setScheduledDates(scheduled)
         }
-        state.setScheduledDates(current)
+        state.trackCleanup(current)
     }
 
     @Synchronized
@@ -84,13 +95,17 @@ class PlatformReminderScheduler internal constructor(
         // 状态可能不完整，只靠记录会漏掉仍在系统里的闹钟。
         val today = clock.today().toEpochDay()
         val window = ReminderCoordinator.DEFAULT_WINDOW_DAYS.toLong()
-        val known = state.scheduledDates() + state.notifiedDates()
+        val known = knownDates()
         val sweep = (today - 1)..(today + window + 1)
+        state.trackCleanup(known)
+        state.setScheduledDates(emptySet())
         (known + sweep).distinct().forEach { cancelAlarm(it) }
-        state.clearScheduling()
         notifications.cancelAll()
+        state.clearScheduling()
         lastScheduleUsedFallback = false
     }
+
+    private fun knownDates(): Set<Long> = state.scheduledDates() + state.notifiedDates() + state.cleanupDates()
 
     /** 与重排和清除串行，防止已经取消的广播再次显示通知。 */
     @Synchronized
@@ -160,15 +175,32 @@ class PlatformReminderScheduler internal constructor(
         runCatching { appContext.startActivity(intent) }
     }
 
-    private fun tryScheduleExact(plan: ReminderPlan): Boolean {
+    private fun tryScheduleExact(plan: ReminderPlan, scheduled: MutableSet<Long>): Boolean {
         if (!alarms.canScheduleExact()) return false
-        return try {
-            plan.dates.forEach { date -> setAlarm(date, plan.time, plan.boardId, alarms::setExact) }
-            alarms.canScheduleExact()
-        } catch (_: SecurityException) {
-            // 检查通过后，调用精确闹钟 API 时仍可能被系统拒绝。
-            false
+        val completed = scheduleDates(plan, scheduled) { triggerAt, intent ->
+            try {
+                alarms.setExact(triggerAt, intent)
+                true
+            } catch (_: SecurityException) {
+                // 检查通过后，调用精确闹钟 API 时仍可能被系统拒绝。
+                false
+            }
         }
+        return completed && alarms.canScheduleExact()
+    }
+
+    private fun scheduleDates(
+        plan: ReminderPlan,
+        scheduled: MutableSet<Long>,
+        set: (Long, PendingIntent) -> Boolean,
+    ): Boolean {
+        for (date in plan.dates) {
+            val day = date.toEpochDay()
+            scheduled.remove(day)
+            if (!setAlarm(date, plan.time, plan.boardId, set)) return false
+            scheduled.add(day)
+        }
+        return true
     }
 
     /** 排一个日期的闹钟；触发时刻已过的日期不再排。 */
@@ -176,16 +208,17 @@ class PlatformReminderScheduler internal constructor(
         date: LocalDate,
         time: LocalTime,
         boardId: String,
-        set: (Long, PendingIntent) -> Unit,
-    ) {
+        set: (Long, PendingIntent) -> Boolean,
+    ): Boolean {
         val triggerAt = date.atTime(time).atZone(clock.zone()).toInstant().toEpochMilli()
+        // 先撤销旧对象，避免新排期失败时旧闹钟读到新时间的载荷。
+        cancelAlarm(date.toEpochDay())
         if (triggerAt <= clock.now().toEpochMilli()) {
-            // 把今天的提醒从未来改到过去时，撤掉旧闹钟，保留已送达的通知。
-            cancelAlarm(date.toEpochDay())
-            return
+            // 保留当天已送达的通知。
+            return true
         }
         val pendingIntent = alarmIntent(date, boardId, triggerAt)
-        set(triggerAt, pendingIntent)
+        return set(triggerAt, pendingIntent)
     }
 
     /** 取消某个日期的闹钟。 */

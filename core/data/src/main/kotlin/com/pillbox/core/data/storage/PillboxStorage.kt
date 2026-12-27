@@ -82,6 +82,7 @@ class PillboxStorage private constructor(
         fun create(
             context: Context,
             reminderScheduler: ReminderScheduler,
+            clearScope: suspend (suspend () -> Unit) -> Unit = { clear -> clear() },
         ): PillboxStorage {
             val database = Room.databaseBuilder(
                 context.applicationContext,
@@ -103,6 +104,7 @@ class PillboxStorage private constructor(
                 dataOwner = PillboxDataOwner(
                     cleaner = RoomBusinessDataCleaner(database),
                     reminderScheduler = reminderScheduler,
+                    clearScope = clearScope,
                 ),
             )
         }
