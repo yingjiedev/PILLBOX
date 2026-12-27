@@ -2,11 +2,15 @@ package com.pillbox.feature.focus
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -18,18 +22,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.designsystem.component.PillboxSectionTitle
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
@@ -43,8 +50,10 @@ import java.time.LocalDate
  * 上半部分列出有记录的日期，选中后展示该日的会话明细：
  * 开始与结束时间、时长与状态。明细支持更正归属日与时长，也可以删除整段会话。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FocusHistoryCard(
+    today: LocalDate,
     dates: List<LocalDate>,
     selectedDate: LocalDate,
     sessions: List<FocusSession>,
@@ -58,10 +67,24 @@ internal fun FocusHistoryCard(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PillboxHeader(
-                title = "历史会话",
-                subtitle = if (dates.isEmpty()) "还没有历史记录" else "共 " + dates.size.toString() + " 天有记录",
-            )
+            var showJump by rememberSaveable(dates.isEmpty()) { mutableStateOf(false) }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PillboxSectionTitle("历史会话")
+                    Text(
+                        text = if (dates.isEmpty()) "还没有历史记录" else "共 ${dates.size} 天有记录",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
+                }
+                if (dates.isNotEmpty()) {
+                    TextButton(onClick = { showJump = true }) { Text("定位日期") }
+                }
+            }
             if (dates.isEmpty()) {
                 Text(
                     text = "完成一段专注后，这里会按日期列出历史记录。",
@@ -69,19 +92,20 @@ internal fun FocusHistoryCard(
                     color = PillboxColor.OnSurfaceVariant,
                 )
             } else {
-                // 日期多时横向滚动：只组合可见的日期，卡片高度不随记录天数增长；
-                // 全部有记录的日期都在列表里，避免更早的记录被截断后无法查看。
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().testTag(HISTORY_DATES_TAG),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(dates, key = { it.toEpochDay() }) { date ->
-                        FilterChip(
-                            selected = date == selectedDate,
-                            onClick = { onSelectDate(date) },
-                            label = { Text(date.monthValue.toString() + "/" + date.dayOfMonth.toString()) },
-                        )
-                    }
+                val dateList = rememberLazyListState()
+                HistoryDates(dateList, dates, selectedDate, onSelectDate)
+                if (showJump) {
+                    HistoryDateDialog(
+                        today = today,
+                        dates = dates,
+                        onDismiss = { showJump = false },
+                        onSelect = { date ->
+                            showJump = false
+                            // 手动滑走后再次定位同一天，选中值不会产生变化。
+                            if (date == selectedDate) dateList.requestScrollToItem(dates.indexOf(date))
+                            onSelectDate(date)
+                        },
+                    )
                 }
                 HorizontalDivider(color = PillboxColor.Divider)
                 if (sessions.isEmpty()) {
@@ -100,6 +124,55 @@ internal fun FocusHistoryCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDates(
+    state: LazyListState,
+    dates: List<LocalDate>,
+    selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    // 跳转和删空后的回退都跟随外部选中日，直接点选完整可见的日期时保持列表位置。
+    LaunchedEffect(selectedDate, dates) {
+        val layout = state.layoutInfo
+        val visible = layout.visibleItemsInfo.any {
+            it.key == selectedDate.toEpochDay() && it.offset >= layout.viewportStartOffset &&
+                it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (!visible) {
+            val index = dates.indexOf(selectedDate)
+            if (index >= 0) state.scrollToItem(index)
+        }
+    }
+    LazyRow(
+        state = state,
+        modifier = Modifier.fillMaxWidth().testTag(HISTORY_DATES_TAG),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(dates, key = { it.toEpochDay() }) { date ->
+            val selected = date == selectedDate
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectDate(date) },
+                modifier = Modifier.semantics {
+                    contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+                },
+                label = {
+                    Column(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("${date.year}年", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = "${date.monthValue}/${date.dayOfMonth}",
+                            textDecoration = if (selected) TextDecoration.Underline else null,
+                        )
+                    }
+                },
+            )
         }
     }
 }
