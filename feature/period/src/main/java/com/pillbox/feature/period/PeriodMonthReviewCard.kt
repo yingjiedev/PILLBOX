@@ -2,6 +2,7 @@ package com.pillbox.feature.period
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,12 +61,12 @@ internal fun PeriodMonthReviewCard(
                 }
             }
             latestBleedingDate?.let { date ->
-                TextButton(onClick = { onViewBleeding(date) }) {
+                TextButton(onClick = { onViewBleeding(date) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("查看 ${formatDay(date)}的出血记录")
                 }
             }
             latestSymptomDate?.let { date ->
-                TextButton(onClick = { onViewSymptom(date) }) {
+                TextButton(onClick = { onViewSymptom(date) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("查看 ${formatDay(date)}的快记")
                 }
             }

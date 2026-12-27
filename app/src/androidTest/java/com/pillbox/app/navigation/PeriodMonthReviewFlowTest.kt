@@ -7,7 +7,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +58,36 @@ class PeriodMonthReviewFlowTest {
         assertReview("2027 年 1 月", bleeding = 0, symptoms = 0)
         compose.onNodeWithText("本月没有出血或快记记录。").assertIsDisplayed()
         compose.onNodeWithText("查看", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun deletingAnOngoingIntervalKeepsTheSharedDayAndRetargetsTheReview() {
+        // 12 月 2 日同时属于跨月区间和持续中的区间，快记独立保留。
+        launch(PeriodRecords(periods = listOf(
+            BleedingPeriod("BL-1", LocalDate.parse("2026-11-29"), LocalDate.parse("2026-12-02")),
+            BleedingPeriod("overlap", LocalDate.parse("2026-12-02")),
+        )))
+        tap("无痛经")
+        assertReview("2026 年 12 月", bleeding = 7, symptoms = 1)
+        moveMonth("下个月")
+        assertReview("2027 年 1 月", bleeding = 0, symptoms = 0)
+        moveMonth("上个月")
+        compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二，已记录出血")
+            .performScrollTo().performClick()
+        tap("查看 12 月 7 日的出血记录")
+        compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天，已记录出血").assertIsSelected()
+        compose.onNodeWithText("12 月 2 日 起 · 持续中（第 6 天）").performScrollTo().assertIsDisplayed()
+        tap("删除")
+        compose.onNode(hasText("删除") and hasAnyAncestor(isDialog())).performClick()
+
+        assertReview("2026 年 12 月", bleeding = 2, symptoms = 1)
+        compose.onNodeWithText("查看 12 月 7 日的出血记录").assertDoesNotExist()
+        compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天").assertIsSelected()
+        tap("查看 12 月 2 日的出血记录")
+        compose.onNodeWithContentDescription("2026 年 12 月 2 日，周三，已记录出血").assertIsSelected()
+        compose.onNodeWithText("11 月 29 日 – 12 月 2 日 · 共 4 天").performScrollTo().assertIsDisplayed()
+        tap("查看 12 月 7 日的快记")
+        compose.onNodeWithText("12 月 7 日 · 当前").assertIsSelected()
     }
 
     @Test
