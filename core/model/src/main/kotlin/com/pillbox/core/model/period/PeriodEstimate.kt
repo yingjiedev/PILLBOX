@@ -152,9 +152,9 @@ object PeriodEstimator {
      *
      * 条件判定优先级（互斥）：
      *
-     * 1. 样本不足 → [EstimateCondition.INSUFFICIENT_HISTORY]（周期样本不够）。
-     * 2. 估算区间已整体过去 → [EstimateCondition.INSUFFICIENT_HISTORY]（记录过时）。
-     * 3. 服药期间 → [EstimateCondition.ON_MEDICATION]，不给范围，以实际记录为准。
+     * 1. 服药期间 → [EstimateCondition.ON_MEDICATION]，不给范围，以实际记录为准。
+     * 2. 样本不足 → [EstimateCondition.INSUFFICIENT_HISTORY]（周期样本不够）。
+     * 3. 估算区间已整体过去 → [EstimateCondition.INSUFFICIENT_HISTORY]（记录过时）。
      * 4. 周期长度跨度大 → [EstimateCondition.HIGHLY_VARIABLE]。
      * 5. 其余 → [EstimateCondition.SUFFICIENT]。
      *
@@ -183,7 +183,26 @@ object PeriodEstimator {
             }
             .filter { it.length in MIN_CYCLE_DAYS..MAX_CYCLE_DAYS }
 
-        if (samples.size < MIN_SAMPLES) {
+        val used = samples.takeLast(MAX_SAMPLES)
+        val basis = if (used.size >= MIN_SAMPLES) {
+            EstimateBasis(
+                samples = used,
+                spreadDays = used.maxOf { it.length } - used.minOf { it.length },
+                lastStart = starts.last(),
+            )
+        } else null
+
+        if (onMedication) {
+            return PeriodEstimate(
+                condition = EstimateCondition.ON_MEDICATION,
+                range = null,
+                basis = basis,
+                sampleCount = used.size,
+                requiredSamples = MIN_SAMPLES,
+            )
+        }
+
+        if (basis == null) {
             return PeriodEstimate(
                 condition = EstimateCondition.INSUFFICIENT_HISTORY,
                 range = null,
@@ -194,25 +213,10 @@ object PeriodEstimator {
             )
         }
 
-        val used = samples.takeLast(MAX_SAMPLES)
-        val cycleLengths = used.map { it.length }
-        val shortest = cycleLengths.min()
-        val longest = cycleLengths.max()
-        val spread = longest - shortest
-
         // 锚点取合并后的最近一段出血开始日，与周期样本链保持一致；
         // 进行中的区间也用它作为锚点，此时给出的是「本次出血之后的那一次」的参考范围。
-        val lastStart = starts.last()
-
-        val basis = EstimateBasis(
-            samples = used,
-            spreadDays = spread,
-            lastStart = lastStart,
-        )
-
-        // 估算区间：锚点之后的最短与最长周期之间。
-        val earliest = lastStart.plusDays(shortest.toLong())
-        val latest = lastStart.plusDays(longest.toLong())
+        val earliest = basis.lastStart.plusDays(basis.shortestCycle.toLong())
+        val latest = basis.lastStart.plusDays(basis.longestCycle.toLong())
 
         // 整个区间都已过去，说明最近一次记录太久远，估算已不适用。
         if (latest.isBefore(today)) {
@@ -241,14 +245,13 @@ object PeriodEstimator {
         val range = DateRange(start = start, end = end)
 
         val condition = when {
-            onMedication -> EstimateCondition.ON_MEDICATION
-            spread > VARIABLE_SPREAD_DAYS -> EstimateCondition.HIGHLY_VARIABLE
+            basis.spreadDays > VARIABLE_SPREAD_DAYS -> EstimateCondition.HIGHLY_VARIABLE
             else -> EstimateCondition.SUFFICIENT
         }
 
         return PeriodEstimate(
             condition = condition,
-            range = if (condition == EstimateCondition.ON_MEDICATION) null else range,
+            range = range,
             basis = basis,
             sampleCount = used.size,
             requiredSamples = MIN_SAMPLES,

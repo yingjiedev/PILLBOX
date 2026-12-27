@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,6 +116,7 @@ private fun SymptomFieldRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
+                    .clearAndSetSemantics {}
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.7f)),
                 contentAlignment = Alignment.Center,
@@ -122,6 +125,7 @@ private fun SymptomFieldRow(
             }
             Text(
                 text = "${field.label} · ",
+                modifier = Modifier.clearAndSetSemantics {},
                 style = MaterialTheme.typography.bodyMedium,
                 color = PillboxColor.OnSurfaceVariant,
             )
@@ -140,9 +144,6 @@ private fun SymptomFieldRow(
             if (current != null) {
                 TextButton(
                     onClick = { onSelect(null) },
-                    modifier = Modifier.semantics {
-                        contentDescription = "清除${field.label}"
-                    },
                 ) {
                     Text(
                         text = "清除${field.label}",
@@ -203,14 +204,12 @@ private fun SymptomChoice(
     val shape = CircleShape
     Surface(
         modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
                 onClick = onClick,
-            )
-            .semantics {
-                contentDescription = if (selected) "$label，已选择" else label
-            },
+            ),
         shape = shape,
         color = if (selected) PillboxColor.PeriodContainer else PillboxColor.Background,
         contentColor = if (selected) PillboxColor.PeriodOnContainer else PillboxColor.OnSurfaceVariant,

@@ -32,6 +32,44 @@ class FocusServiceTest {
     private fun clock(at: Instant = startInstant) = MutableClock(at, zone)
 
     @Test
+    fun `S7 暂停取消与跨午夜按开始日结算`() {
+        val timer = FakeMonotonicTimer()
+        val clock = clock()
+        val service = FocusService(clock, FakeFocusStore(), timer)
+        fun advance(minutes: Long) {
+            timer.advanceSeconds(minutes * 60)
+            clock.advanceSeconds(minutes * 60)
+        }
+
+        service.start(25 * 60)
+        advance(25)
+        service.finish()
+        assertEquals(25 * 60, service.todaySummary().totalSeconds)
+        advance(245)
+        service.start(50 * 60)
+        advance(25)
+        service.pause()
+        advance(4)
+        service.resume()
+        advance(25)
+        service.finish()
+        advance(66)
+        service.start(15 * 60)
+        advance(10)
+        service.cancel()
+        assertEquals(75 * 60, service.todaySummary().totalSeconds)
+        advance(450)
+        service.start(40 * 60)
+        advance(40)
+        service.finish()
+        assertEquals(115 * 60, service.sessionsOn(baseDate)
+            .filter { it.status == FocusStatus.COMPLETED }.sumOf { it.activeSeconds })
+        assertEquals(0, service.todaySummary().totalSeconds)
+        assertEquals(0, service.todaySummary().sessionCount)
+        assertEquals(40 * 60, service.todaySummary().carryOver?.activeSeconds)
+    }
+
+    @Test
     fun `预设时长开始后运行态带目标与累计`() {
         val store = FakeFocusStore()
         val service = FocusService(clock(), store, FakeMonotonicTimer())
@@ -200,6 +238,18 @@ class FocusServiceTest {
         assertNull(service.todaySummary().running)
         assertEquals(0, service.todaySummary().totalSeconds)
     }
+    @Test
+    fun `连续落盘时保留不足一秒的时间`() {
+        val timer = FakeMonotonicTimer()
+        val service = FocusService(clock(), FakeFocusStore(), timer)
+        service.start(25 * 60)
+        repeat(4) {
+            timer.advanceMillis(1_750)
+            service.flush()
+        }
+        assertEquals(7, (service.finish() as WriteResult.Ok).value.activeSeconds)
+    }
+
     @Test
     fun `周期落盘后结束只累计一次`() {
         val timer = FakeMonotonicTimer()

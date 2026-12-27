@@ -138,6 +138,16 @@ class PeriodEstimateTest {
     }
 
     @Test
+    fun `服药时历史不足或过时都优先说明以实际记录为准`() {
+        for (periods in listOf(emptyList(), stableHistory())) {
+            val result = PeriodEstimator.estimate(periods, today.plusYears(1), onMedication = true)
+            assertEquals(EstimateCondition.ON_MEDICATION, result.condition)
+            assertNull(result.shortageReason)
+            assertNull(result.range)
+        }
+    }
+
+    @Test
     fun `服药期间不给估算范围`() {
         val estimate = PeriodEstimator.estimate(stableHistory(), today, onMedication = true)
 

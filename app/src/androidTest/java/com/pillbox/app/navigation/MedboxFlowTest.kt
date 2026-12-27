@@ -2,12 +2,15 @@ package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -38,6 +41,31 @@ class MedboxFlowTest {
     private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun everyPillHasItsOwnTouchTargetAndDate() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        openTab(PillboxTab.MEDBOX)
+        val start = LocalDate.of(2026, 11, 25)
+        for (index in 1..28) {
+            val date = start.plusDays(index - 1L)
+            val kind = if (index <= 24) "活性片" else "安慰剂"
+            compose.onNodeWithContentDescription("第 $index 粒，$date，$kind", substring = true)
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+        compose.onNodeWithContentDescription("第 28 粒，", substring = true)
+            .performScrollTo().performClick()
+        compose.onNodeWithText("计划日期 2026-12-22").assertIsDisplayed()
+    }
+
+    @Test
+    fun leapDayHasItsOwnPill() {
+        launchAt("2028-02-20T02:00:00Z", startingIndex = 1)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithContentDescription("第 10 粒，2028-02-29，活性片，计划中").assertExists()
+        compose.onNodeWithContentDescription("第 11 粒，2028-03-01，活性片，计划中").assertExists()
+    }
+
+    @Test
     fun createsAnOpenedPackAndShowsMarkAndUndoOnToday() {
         launchAt("2026-12-07T02:00:00Z")
         compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
@@ -60,6 +88,19 @@ class MedboxFlowTest {
         tap("关闭")
         openTab(PillboxTab.TODAY)
         compose.onNodeWithText("未记录").assertIsDisplayed()
+    }
+
+    @Test
+    fun backfillsDecemberFifthWithTheActualTime() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
+            .performScrollTo().performClick()
+        tap("补记服药")
+        compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
+        tap("保存记录")
+        compose.onNodeWithText("实际服用 2026-12-05 18:42:00").assertIsDisplayed()
+        assertEquals(LocalDate.parse("2026-12-05"), store.records.value.logs.single().date)
     }
 
     @Test
@@ -98,6 +139,8 @@ class MedboxFlowTest {
         compose.onNodeWithContentDescription(tabDescription(PillboxTab.MEDBOX)).assertIsSelected()
         tap("返回当前药板")
         compose.onNodeWithText("2026-12-23 至 2027-01-19").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 9 粒，2026-12-31，活性片，计划中").assertExists()
+        compose.onNodeWithContentDescription("第 10 粒，2027-01-01，活性片，计划中").assertExists()
         assertEquals(2, store.records.value.boards.size)
     }
 
@@ -116,7 +159,17 @@ class MedboxFlowTest {
         assertEquals(LocalDate.parse("2026-12-22"), store.records.value.logs.single().date)
     }
 
-    private fun launchAt(instant: String, startingIndex: Int? = null) {
+    @Test
+    fun canReturnHomeAfterOpeningReminderDate() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13, openReminder = true)
+        compose.onNodeWithText("计划日期 2026-12-07").assertIsDisplayed()
+        tap("关闭")
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithContentDescription(tabDescription(PillboxTab.TODAY)).assertIsSelected()
+        compose.onNodeWithText("标记已服用").assertIsDisplayed()
+    }
+
+    private fun launchAt(instant: String, startingIndex: Int? = null, openReminder: Boolean = false) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         val focus = FocusService(clock, InMemoryFocusStore())
@@ -129,6 +182,7 @@ class MedboxFlowTest {
                     period = PeriodService(clock, InMemoryPeriodStore()),
                     focus = focus,
                     medicationClock = clock,
+                    pendingDate = if (openReminder) clock.today() else null,
                 )
             }
         }

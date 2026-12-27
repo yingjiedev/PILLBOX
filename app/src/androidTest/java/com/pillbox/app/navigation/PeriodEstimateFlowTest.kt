@@ -1,6 +1,8 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -58,6 +61,94 @@ class PeriodEstimateFlowTest {
         BleedingPeriod("bl_3", LocalDate.of(2026, 10, 27), LocalDate.of(2026, 10, 31)),
         BleedingPeriod("bl_4", LocalDate.of(2026, 11, 24), LocalDate.of(2026, 11, 28)),
     )
+
+    @Test
+    fun emptyHomeCardsOpenTheCalendarAndTimer() {
+        launch(emptyList())
+        tap("无记录")
+        compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二").assertExists()
+        compose.onNodeWithText("该日没有出血记录。").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.TODAY)
+        tap("今日专注")
+        compose.onNodeWithText("开始专注").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun decemberDaysHaveIndividualTouchTargetsAndNoPhaseClaims() {
+        launch(emptyList())
+        compose.onNodeWithText("卵泡期", substring = true).assertDoesNotExist()
+        openTab(PillboxTab.FOCUS)
+        compose.onNodeWithText("卵泡期", substring = true).assertDoesNotExist()
+        openTab(PillboxTab.PERIOD)
+        compose.onNodeWithText("激素趋势", substring = true).assertDoesNotExist()
+        for (day in 1..31) {
+            compose.onNodeWithContentDescription("2026 年 12 月 $day 日，", substring = true)
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+        tapDay("2026 年 12 月 6 日，周日")
+        compose.onNodeWithText("记录 12 月 6 日开始出血").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun crossMonthRecordCanBeClosedAndDeletedFromTheCalendar() {
+        launch(emptyList())
+        openTab(PillboxTab.PERIOD)
+        previousMonth()
+        tapDay("2026 年 11 月 29 日，周日")
+        tap("记录 11 月 29 日开始出血")
+        tap("回到今天")
+        tapDay("2026 年 12 月 2 日，周三，已记录出血")
+        tap("结束于 12 月 2 日")
+        compose.onNodeWithText("11 月 29 日 – 12 月 2 日 · 共 4 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("2026 年 12 月 3 日，周四").assertExists()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("2026-11-29 至 2026-12-02").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.PERIOD)
+        tapDay("2026 年 12 月 1 日，周二，已记录出血")
+        tap("编辑")
+        compose.onNodeWithText("结束日留空，标记为仍在进行").performClick()
+        compose.onNodeWithText("保存").performClick()
+        tap("结束于 12 月 1 日")
+        compose.onNodeWithContentDescription("2026 年 12 月 2 日，周三").assertExists()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("2026-11-29 至 2026-12-01").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.PERIOD)
+        tapDay("2026 年 12 月 1 日，周二，已记录出血")
+        deleteSelectedInterval()
+        compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二").assertExists()
+        previousMonth()
+        compose.onNodeWithContentDescription("2026 年 11 月 29 日，周日").assertExists()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("无记录").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun ongoingBleedingAndLeapDayUseCalendarDates() {
+        val current = BleedingPeriod("bl_2", LocalDate.parse("2026-12-06"), null)
+        launch(listOf(current))
+        openTab(PillboxTab.PERIOD)
+        compose.onNodeWithText("12 月 6 日 起 · 持续中（第 2 天）").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天，已记录出血").assertExists()
+        repeat(14) {
+            compose.onNodeWithContentDescription("下个月").performScrollTo().performClick()
+        }
+        compose.onNodeWithContentDescription("2028 年 2 月 29 日，周二").assertExists()
+        tap("回到今天")
+        compose.onNodeWithContentDescription("2026 年 12 月 31 日，周四").assertExists()
+    }
+
+    @Test
+    fun bleedingDatesContinueIntoJanuary() {
+        val interval = BleedingPeriod("bl_3", LocalDate.parse("2026-12-29"), LocalDate.parse("2027-01-03"))
+        launch(listOf(interval), "2027-01-04T09:30:00+08:00")
+        openTab(PillboxTab.PERIOD)
+        compose.onNodeWithContentDescription("2027 年 1 月 3 日，周日，已记录出血").assertExists()
+        previousMonth()
+        compose.onNodeWithContentDescription("2026 年 12 月 31 日，周四，已记录出血").assertExists()
+        tap("回到今天")
+        compose.onNodeWithContentDescription("2027 年 1 月 1 日，周五，已记录出血").assertExists()
+    }
 
     @Test
     fun showsEstimateRangeAndItsBasis() {
@@ -152,8 +243,8 @@ class PeriodEstimateFlowTest {
     }
 
     /** 启动应用；经期与药盒都用内存态存储。 */
-    private fun launch(periods: List<BleedingPeriod>) {
-        val clock = FixedClock(Instant.parse("2026-12-07T09:30:00+08:00"), ZoneId.of("Asia/Shanghai"))
+    private fun launch(periods: List<BleedingPeriod>, instant: String = "2026-12-07T09:30:00+08:00") {
+        val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, pillboxStore)
         // 先写入记录，再启动界面，避免先闪出「记录不足」。
         periodStore.save(PeriodRecords(periods = periods))
@@ -193,6 +284,7 @@ class PeriodEstimateFlowTest {
     }
 
     private fun tapDay(description: String) {
+        compose.onNodeWithContentDescription("上个月").performScrollTo()
         compose.onNodeWithContentDescription(description).performScrollTo().performClick()
     }
 }

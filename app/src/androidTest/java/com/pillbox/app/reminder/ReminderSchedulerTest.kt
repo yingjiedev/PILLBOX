@@ -1,6 +1,8 @@
 package com.pillbox.app.reminder
 
 import android.Manifest
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +18,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,6 +55,28 @@ class ReminderSchedulerTest {
         scheduler.schedule(plan(dates))
 
         assertEquals(dates.map { it.toEpochDay() }.toSet(), state.scheduledDates())
+    }
+
+    @Test
+    fun 当日提醒改到过去后撤销原闹钟() {
+        val today = clock.today()
+        val day = today.toEpochDay()
+        val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderIntents.ACTION_ALARM
+            data = ReminderIntents.alarmUri(day)
+        }
+        fun pending() = PendingIntent.getBroadcast(
+            context,
+            day.toInt(),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val evening = plan(listOf(today))
+        scheduler.schedule(evening)
+        assertNotNull(pending())
+        scheduler.schedule(evening.copy(time = LocalTime.of(9, 0)))
+        assertNull(pending())
     }
 
     @Test

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -151,26 +150,13 @@ fun FocusScreen(
             )
         }
 
-        Row(
+        PillboxStatTile(
+            label = "今日专注",
+            value = formatDuration(summary.totalSeconds),
+            footnote = "${summary.sessionCount} 段已完成",
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PillboxStatTile(
-                label = "今日专注",
-                value = formatDuration(summary.totalSeconds),
-                footnote = "${summary.sessionCount} 段已完成",
-                modifier = Modifier.weight(1f),
-                dotColor = PillboxColor.FocusContainer,
-            )
-            // 环境音尚未接入，这里按设计稿保留占位。
-            PillboxStatTile(
-                label = "环境音",
-                value = "林间雨声",
-                footnote = "占位，暂未接入",
-                modifier = Modifier.weight(1f),
-                dotColor = PillboxColor.FocusContainer.copy(alpha = 0.5f),
-            )
-        }
+            dotColor = PillboxColor.FocusContainer,
+        )
 
         FocusWeekCard(
             week = week,
@@ -218,16 +204,6 @@ private fun TimerCardIdle(
                 onSelect = { mode = it },
             )
 
-            Text(
-                text = "卵泡期推荐 · 深度心流 ✨",
-                style = MaterialTheme.typography.labelMedium,
-                color = PillboxColor.OnAccentContainer,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(PillboxColor.AccentContainer.copy(alpha = 0.55f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -243,7 +219,7 @@ private fun TimerCardIdle(
                             color = PillboxColor.Focus,
                         )
                         Text(
-                            text = "深度专注 · 心流状态",
+                            text = "专注计时",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PillboxColor.OnSurfaceVariant,
                         )
@@ -292,7 +268,7 @@ private fun TimerCardIdle(
             )
 
             Text(
-                text = "结束后计入今日合计；中途取消不计入。今日已完成 ${summary.sessionCount} 段。",
+                text = "结束后计入开始当天，取消的会话不计时。今天已完成 ${summary.sessionCount} 段。",
                 style = MaterialTheme.typography.bodySmall,
                 color = PillboxColor.OnSurfaceMuted,
             )
@@ -310,7 +286,7 @@ private fun MinutePill(
 ) {
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(if (selected) PillboxColor.FocusContainer else PillboxColor.Background)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -322,7 +298,7 @@ private fun MinutePill(
             text = "$minutes 分钟",
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) PillboxColor.Focus else PillboxColor.OnSurfaceVariant,
-            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }
@@ -364,7 +340,7 @@ private fun TimerCardRunning(
                             color = PillboxColor.Focus,
                         )
                         Text(
-                            text = if (paused) "已暂停 · 心流状态" else "深度专注 · 心流状态",
+                            text = if (paused) "已暂停" else "专注计时",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PillboxColor.OnSurfaceVariant,
                         )
@@ -392,7 +368,7 @@ private fun TimerCardRunning(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .clip(CircleShape)
                         .background(PillboxColor.Background)
                         .clickable(onClick = onFinish),

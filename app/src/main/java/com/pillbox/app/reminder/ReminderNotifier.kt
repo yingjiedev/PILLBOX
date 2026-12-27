@@ -1,9 +1,11 @@
 package com.pillbox.app.reminder
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,9 +25,17 @@ object ReminderNotifier {
     /** 通知渠道 ID。 */
     const val CHANNEL_ID: String = "pillbox_reminder"
 
+    /** 关闭详细内容时，已显示的详细通知也要同时撤下。 */
+    fun hidePostedDetails(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.notification.channelId == CHANNEL_ID &&
+                it.notification.visibility == NotificationCompat.VISIBILITY_PUBLIC
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
     /** 创建通知渠道；重复调用不会重建已有渠道。 */
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
@@ -49,8 +59,11 @@ object ReminderNotifier {
         notification: ReminderNotification,
         text: NotificationText,
         showDetails: Boolean,
-    ) {
+    ): Boolean {
         val appContext = context.applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
         ensureChannel(appContext)
         val contentIntent = PendingIntent.getActivity(
             appContext,
@@ -72,8 +85,14 @@ object ReminderNotifier {
                 if (showDetails) NotificationCompat.VISIBILITY_PUBLIC
                 else NotificationCompat.VISIBILITY_PRIVATE,
             )
-        NotificationManagerCompat.from(appContext)
-            .notify(notificationId(notification.localDate), builder.build())
+        return try {
+            NotificationManagerCompat.from(appContext)
+                .notify(notificationId(notification.localDate), builder.build())
+            true
+        } catch (_: SecurityException) {
+            // 检查权限后用户仍可能在系统设置中撤销授权。
+            false
+        }
     }
 
     /** 同一日期的通知使用同一个通知 ID。 */

@@ -34,10 +34,10 @@ object PillboxColor {
     val OnSurface = Color(0xFF241A1D)
 
     /** 次级文字。 */
-    val OnSurfaceVariant = Color(0xFF7C7074)
+    val OnSurfaceVariant = Color(0xFF635359)
 
     /** 珊瑚粉强调色。 */
-    val Accent = Color(0xFFEF7C72)
+    val Accent = Color(0xFFAE3B40)
 
     /** 强调色上的文字。 */
     val OnAccent = Color(0xFFFFFFFF)
@@ -49,7 +49,7 @@ object PillboxColor {
     val OnAccentContainer = Color(0xFF9E3C34)
 
     /** 经期相关的柔和粉。 */
-    val Period = Color(0xFFF07E76)
+    val Period = Color(0xFFB03E42)
 
     /** 经期相关的浅色底。 */
     val PeriodContainer = Color(0xFFFBE3E0)
@@ -58,13 +58,13 @@ object PillboxColor {
     val PeriodOnContainer = Color(0xFFA23E38)
 
     /** 专注相关的玫瑰色。 */
-    val Focus = Color(0xFFDE5A6E)
+    val Focus = Color(0xFFA53250)
 
     /** 专注相关的浅色底。 */
     val FocusContainer = Color(0xFFFCE6EA)
 
     /** 未选中文字。 */
-    val OnSurfaceMuted = Color(0xFFAA9DA1)
+    val OnSurfaceMuted = Color(0xFF695A60)
 
     /** 分隔线。 */
     val Divider = Color(0xFFF5E9EB)
@@ -82,10 +82,10 @@ object PillboxColor {
     val TileLilac = Color(0xFFEFEDFA)
 
     /** 主按钮渐变起点。 */
-    val CtaStart = Color(0xFFF79C92)
+    val CtaStart = Color(0xFFB63F44)
 
     /** 主按钮渐变终点。 */
-    val CtaEnd = Color(0xFFED6A5E)
+    val CtaEnd = Color(0xFFA7323A)
 
     /** 服药 Hero 卡渐变起点。 */
     val HeroStart = Color(0xFFFCE9E6)
