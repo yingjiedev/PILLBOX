@@ -1,6 +1,7 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,10 +19,17 @@ import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.MoodLevel
+import com.pillbox.core.model.period.PainLevel
+import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.period.SleepLevel
+import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.testing.InMemoryFocusStore
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,6 +72,8 @@ class PeriodSymptomFlowTest {
         assertValue("痛经", "无痛经")
         // 其余三项不受影响。
         assertValue("情绪", "未填写")
+        assertValue("精力", "未填写")
+        assertValue("睡眠", "未填写")
 
         // 再补填情绪，其余项不受影响。
         tap("烦躁")
@@ -77,14 +87,19 @@ class PeriodSymptomFlowTest {
 
         val symptom = periodStore.records.value.symptoms.single()
         assertNull(symptom.pain)
-        assertEquals(
-            com.pillbox.core.model.period.MoodLevel.IRRITABLE,
-            symptom.mood,
-        )
+        assertEquals(MoodLevel.IRRITABLE, symptom.mood)
     }
 
     @Test
     fun switchingDateShowsThatDaysOwnRecord() {
+        val december8 = SymptomDay(
+            LocalDate.parse("2026-12-08"),
+            pain = PainLevel.MILD,
+            mood = MoodLevel.CALM,
+            energy = EnergyLevel.LOW,
+            sleep = SleepLevel.NORMAL,
+        )
+        periodStore.save(PeriodRecords(symptoms = listOf(december8)))
         launchAt("2026-12-08T02:00:00Z")
         openTab(PillboxTab.PERIOD)
 
@@ -96,11 +111,20 @@ class PeriodSymptomFlowTest {
         tapDay("2026 年 12 月 6 日，周日")
         assertValue("痛经", "未填写")
 
-        // 次日也没有串用记录，切回 12-07 后原选择还在。
-        tapDay("2026 年 12 月 8 日，周二，今天")
-        assertValue("痛经", "未填写")
-        tapDay("2026 年 12 月 7 日，周一")
+        // 从回顾打开最新快记，再从历史切回前一天。
+        compose.onNodeWithText("有快记 2 天").performScrollTo().assertIsDisplayed()
+        tap("查看 12 月 8 日的快记")
+        compose.onNodeWithContentDescription("2026 年 12 月 8 日，周二，今天").assertIsSelected()
+        assertValue("痛经", "轻度痛经")
+        assertValue("情绪", "平稳")
+        assertValue("精力", "偏低")
+        assertValue("睡眠", "一般")
+        tap("12 月 7 日")
+        compose.onNodeWithText("12 月 7 日 · 当前").assertIsSelected()
         assertValue("痛经", "无痛经")
+        assertValue("情绪", "未填写")
+        assertValue("精力", "未填写")
+        assertValue("睡眠", "未填写")
     }
 
     @Test
@@ -115,11 +139,17 @@ class PeriodSymptomFlowTest {
 
         // 记录写入库中，且能在历史里回看。
         val backfilled = periodStore.records.value.symptoms.single()
-        assertEquals(
-            com.pillbox.core.model.period.PainLevel.MODERATE,
-            backfilled.pain,
-        )
+        assertEquals(LocalDate.parse("2026-11-30"), backfilled.date)
+        assertEquals(PainLevel.MODERATE, backfilled.pain)
         compose.onNodeWithText("快记历史").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("下个月").performScrollTo().performClick()
+        compose.onNodeWithText("有快记 0 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("快记历史").assertDoesNotExist()
+        compose.onNodeWithContentDescription("上个月").performScrollTo().performClick()
+        compose.onNodeWithText("有快记 1 天").performScrollTo().assertIsDisplayed()
+        tap("查看 11 月 30 日的快记")
+        compose.onNodeWithText("11 月 30 日 · 当前").assertIsSelected()
+        assertValue("痛经", "中度痛经")
     }
 
     /** 断言某一项当前显示的取值。 */

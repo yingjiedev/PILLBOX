@@ -45,6 +45,11 @@ class FocusService(
 
     private val sessions: List<FocusSession> get() = store.sessions.value
 
+    /** 操作成功只表示快照已更新。持久化进度和待重试操作由存储层独占。 */
+    val storageState get() = store.storageState
+
+    fun retryStorage() = store.retry()
+
     /** 写入信号：快照每次变化（加载、开始、暂停、结算、清除）自增一次。 */
     override val version: Flow<Int> =
         store.sessions.map { Unit }.scan(0) { count, _ -> count + 1 }
@@ -224,6 +229,7 @@ class FocusService(
      */
     @Synchronized
     override fun updateSession(edit: FocusSessionEdit): WriteResult<FocusSession> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         ensureRestored()
         val existing = sessions.firstOrNull { it.id == edit.id }
             ?: return WriteResult.Error(Reason.SESSION_NOT_FOUND)
@@ -239,8 +245,6 @@ class FocusService(
         if (edit.date > clock.today()) {
             return WriteResult.Error(Reason.FUTURE_SESSION)
         }
-        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-
         // 换日期时按天数平移整段会话，保持开始钟点与墙钟跨度不变。
         val shiftDays = ChronoUnit.DAYS.between(existing.date, edit.date)
         val offset = ZoneOffset.ofTotalSeconds(existing.offsetMinutes * 60)
@@ -274,13 +278,13 @@ class FocusService(
      */
     @Synchronized
     override fun deleteSession(id: String): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         ensureRestored()
         val existing = sessions.firstOrNull { it.id == id }
             ?: return WriteResult.Ok(Unit)
         if (existing.status == FocusStatus.RUNNING) {
             return WriteResult.Error(Reason.SESSION_RUNNING)
         }
-        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         store.delete(id)
         // 刚结算完就被删掉时，不要再让「重复结束」返回它。
         if (lastSettledId == id) lastSettledId = null

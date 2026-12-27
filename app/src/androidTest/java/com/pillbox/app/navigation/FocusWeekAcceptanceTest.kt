@@ -49,6 +49,22 @@ class FocusWeekAcceptanceTest {
     private val focus = FocusService(clock, InMemoryFocusStore(), timer)
 
     @Test
+    fun runningAcrossSundayMidnightExplainsTheSameDayAsSettlement() {
+        advanceTo(13, 23, 50)
+        check(focus.start(30 * 60) is WriteResult.Ok)
+        advanceMinutes(15)
+        launch()
+        openFocus()
+        show("开始于 12 月 13 日，跨午夜会话仍按开始日归属。")
+        show("结束后计入开始当天，取消不计入合计。")
+        show("提前结束").performClick()
+        assertDaily("0 分钟", 0)
+        show("上一段 15 分钟 开始于昨天，已计入昨日。")
+        show("上一周").performClick()
+        show("12 月 13 日 · 15 分钟 · 1 段")
+    }
+
+    @Test
     fun d2_1_2_10_midnightCountsOnlyOnMonday() {
         recordThroughTuesday()
         launch()

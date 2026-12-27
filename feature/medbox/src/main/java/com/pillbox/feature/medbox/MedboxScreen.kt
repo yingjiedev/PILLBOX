@@ -94,6 +94,11 @@ fun MedboxScreen(
     val selectedSlot = view.slots.firstOrNull { it.date.toString() == selectedDate }
         ?: todaySlot?.takeIf { it.date.toString() == selectedDate }
 
+    // 日期直达弹窗接管触摸前，连点的第二次可能落到下层药板。关闭前锁定原计划日。
+    fun selectDate(date: LocalDate) {
+        if (selectedSlot == null) selectedDate = date.toString()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -184,7 +189,7 @@ fun MedboxScreen(
                         if (todaySlot != null) {
                             TodaySlotChip(
                                 text = "今天 · 第 ${todaySlot.index} 粒 · ${todaySlot.status(today)}",
-                                onClick = { selectedDate = todaySlot.date.toString() },
+                                onClick = { selectDate(todaySlot.date) },
                             )
                         } else {
                             Text(
@@ -197,7 +202,7 @@ fun MedboxScreen(
                         TextButton(onClick = onOpenCurrentBoard) { Text("返回当前药板") }
                     }
 
-                    PillGrid(view.slots, today, selectedSlot?.date) { selectedDate = it.toString() }
+                    PillGrid(view.slots, today, selectedSlot?.date, ::selectDate)
 
                     if (view.canStartNextBoard) {
                         PillboxPrimaryButton(

@@ -38,6 +38,7 @@ import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.store.DataOwner
 import com.pillbox.core.model.store.PrivacySettingsStore
@@ -59,6 +60,7 @@ fun SettingsScreen(
     dataOwner: DataOwner,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    focusStorageState: FocusStorageState = FocusStorageState.SAVED,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -66,6 +68,7 @@ fun SettingsScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var cleared by remember { mutableStateOf(false) }
 
     LaunchedEffect(privacySettings) {
         settings = try {
@@ -107,6 +110,7 @@ fun SettingsScreen(
                 val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
                 busy = true
                 settings = updated
+                cleared = false
                 message = null
                 scope.launch {
                     try {
@@ -134,7 +138,12 @@ fun SettingsScreen(
             onClearRequested = { showClearDialog = true },
         )
 
-        message?.let {
+        val clearMessage = if (cleared) when (focusStorageState) {
+            FocusStorageState.SAVED -> "已清除本机数据。"
+            FocusStorageState.PENDING -> "正在清除专注记录…"
+            else -> null // 清除失败的提示和重试由应用统一展示。
+        } else null
+        (message ?: clearMessage)?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodyMedium,
@@ -160,6 +169,7 @@ fun SettingsScreen(
                     onClick = {
                         scope.launch {
                             busy = true
+                            cleared = false
                             message = null
                             // 清除是短事务：用户中途离开页面时也要跑完，避免半清状态。
                             val outcome = try {
@@ -179,7 +189,7 @@ fun SettingsScreen(
                             when (outcome) {
                                 ClearOutcome.CLEARED -> {
                                     settings = PrivacySettings()
-                                    message = "已清除本机数据。"
+                                    cleared = true
                                 }
 
                                 ClearOutcome.RESET_FAILED -> {

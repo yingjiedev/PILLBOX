@@ -272,7 +272,7 @@ class FocusServiceTest {
     }
 
     @Test
-    fun `加载完成前开始返回可重试错误`() {
+    fun `加载完成前开始更正与删除均返回可重试错误`() {
         val store = FakeFocusStore(isLoaded = false)
         val service = FocusService(clock(), store, FakeMonotonicTimer())
 
@@ -280,6 +280,9 @@ class FocusServiceTest {
 
         assertTrue(result is WriteResult.Error)
         assertEquals(Reason.WRITE_FAILED, (result as WriteResult.Error).reason)
+        val edit = FocusSessionEdit("unknown", clock().today(), 60)
+        assertEquals(result, service.updateSession(edit))
+        assertEquals(result, service.deleteSession(edit.id))
         assertTrue(store.sessions.value.isEmpty())
     }
 

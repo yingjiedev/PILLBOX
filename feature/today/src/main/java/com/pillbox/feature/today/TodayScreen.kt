@@ -91,6 +91,7 @@ fun TodayScreen(
     onOpenFocus: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    focusReady: Boolean = true,
 ) {
     var showQuickAdd by remember { mutableStateOf(false) }
 
@@ -143,13 +144,15 @@ fun TodayScreen(
                 onOpenPeriod = onOpenPeriod,
                 modifier = Modifier.weight(1f),
             )
-            FocusTile(
-                summary = overview.focus,
-                week = overview.focusWeek,
-                onStartFocus = onStartFocus,
-                onOpenFocus = onOpenFocus,
-                modifier = Modifier.weight(1f),
-            )
+            if (focusReady) {
+                FocusTile(
+                    summary = overview.focus,
+                    week = overview.focusWeek,
+                    onStartFocus = onStartFocus,
+                    onOpenFocus = onOpenFocus,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         overview.thumbnail?.let { thumbnail ->
@@ -507,7 +510,7 @@ private fun FocusTile(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(PillboxColor.FocusContainer)
                         .clickable(onClick = onStartFocus)

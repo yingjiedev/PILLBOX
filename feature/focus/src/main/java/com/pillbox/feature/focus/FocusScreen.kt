@@ -399,7 +399,7 @@ private fun TimerCardRunning(
                 )
             }
             Text(
-                text = "结束会计入今日合计；取消不记录时长。",
+                text = "结束后计入开始当天，取消不计入合计。",
                 style = MaterialTheme.typography.bodySmall,
                 color = PillboxColor.OnSurfaceMuted,
             )

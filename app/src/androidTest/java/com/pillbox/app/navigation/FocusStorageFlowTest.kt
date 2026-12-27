@@ -1,0 +1,223 @@
+package com.pillbox.app.navigation
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pillbox.app.PillboxApp
+import com.pillbox.app.PillboxApplication
+import com.pillbox.core.data.store.RoomFocusStore
+import com.pillbox.core.designsystem.theme.PillboxTheme
+import com.pillbox.core.model.clock.FakeMonotonicTimer
+import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusStorageState
+import com.pillbox.core.model.medbox.InMemoryPillboxStore
+import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.store.FocusSessionStore
+import com.pillbox.core.testing.SampleData
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** 只替换最底层读写，保留应用导航、业务服务和实际的串行重试队列。 */
+@RunWith(AndroidJUnit4::class)
+class FocusStorageFlowTest {
+    @get:Rule val compose = createComposeRule()
+    private val clock = MutableClock(SampleData.at(2026, 12, 7, 12, 0), ZoneId.of("Asia/Shanghai"))
+    private val timer = FakeMonotonicTimer()
+    private val disk = FaultDisk()
+    private lateinit var store: RoomFocusStore
+    private lateinit var focus: FocusService
+
+    @Test
+    fun failedLoadHidesEmptyHistoryAndQuickStartUntilRetryRestoresIt() {
+        disk.rows += SampleData.baseFocusSession()
+        disk.fail = true
+        launch()
+        notice("无法读取专注记录，请重试后再开始。")
+        absent("开始专注")
+        absent("本周还没有完成的专注记录")
+        openFocus()
+        absent("还没有历史记录")
+        absent("开始专注")
+        retry()
+        show("本周累计 25 分钟")
+        show("09:30 – 09:55")
+        openToday()
+        show("本周累计 25 分钟 · 1 段")
+        show("开始专注")
+    }
+
+    @Test
+    fun quickStartFinishEditAndDeleteRetryTheSameSessionAcrossTabs() {
+        launch()
+        disk.fail = true
+        show("开始专注").performClick()
+        awaitWrites()
+        notice(SAVE_ERROR)
+        openFocus()
+        notice(SAVE_ERROR)
+        timer.advanceSeconds(300)
+        clock.advanceSeconds(300)
+        show("提前结束").performClick()
+        awaitWrites()
+        openToday()
+        notice(SAVE_ERROR)
+        retry()
+        show("本周累计 5 分钟 · 1 段")
+        assertEquals(300, disk.rows.single().activeSeconds)
+        val id = disk.rows.single().id
+
+        openFocus()
+        disk.fail = true
+        show("更正").performClick()
+        compose.onNode(hasSetTextAction() and hasText("5")).performTextReplacement("8")
+        compose.onNodeWithText("保存").performClick()
+        awaitWrites()
+        notice(SAVE_ERROR)
+        retry()
+        assertEquals(id, disk.rows.single().id)
+        assertEquals(480, disk.rows.single().activeSeconds)
+        show("本周累计 8 分钟")
+
+        disk.fail = true
+        show("删除").performClick()
+        compose.onNodeWithText("确认删除").performClick()
+        awaitWrites()
+        notice("专注记录删除失败，重开后可能再次出现。")
+        openToday()
+        retry()
+        assertTrue(disk.rows.isEmpty())
+        show("本周还没有完成的专注记录")
+    }
+
+    @Test
+    fun clearInvalidatesTheInFlightRetryAndItsMessage() {
+        launch()
+        disk.fail = true
+        show("开始专注").performClick()
+        awaitWrites()
+        notice(SAVE_ERROR)
+        disk.fail = false
+        val gate = CompletableDeferred<Unit>()
+        disk.blockWrite = gate
+        try {
+            compose.onNodeWithText("重试").performClick()
+            runBlocking { withTimeout(5000) { disk.entered.await() } }
+            notice("正在保存专注变更…")
+            absent("重试")
+            compose.runOnIdle {
+                focus.retryStorage()
+                focus.onDataCleared()
+            }
+        } finally {
+            gate.complete(Unit)
+        }
+        awaitWrites()
+        assertEquals(1, disk.writes)
+        assertTrue(disk.rows.isEmpty())
+        absent(SAVE_ERROR)
+        absent("重试")
+        show("开始专注")
+        openFocus()
+        show("还没有历史记录")
+    }
+
+    @Test
+    fun failedClearHasItsOwnRetryAndNeverReplaysTheFailedSave() {
+        launch()
+        disk.fail = true
+        show("开始专注").performClick()
+        awaitWrites()
+        compose.runOnIdle { focus.onDataCleared() }
+        awaitWrites()
+        absent(SAVE_ERROR)
+        notice("专注记录未能完全清除，请重试。")
+        retry()
+        assertEquals(0, disk.writes)
+        show("开始专注")
+    }
+
+    private fun launch() {
+        store = RoomFocusStore(disk)
+        focus = FocusService(clock, store, timer)
+        awaitWrites()
+        val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
+        val pillbox = PillboxService(clock, InMemoryPillboxStore())
+        val period = PeriodService(clock, InMemoryPeriodStore())
+        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
+    }
+
+    private fun retry() {
+        disk.fail = false
+        compose.onNodeWithText("重试").performClick()
+        awaitWrites()
+        assertEquals(FocusStorageState.SAVED, focus.storageState.value)
+        absent("重试")
+    }
+
+    private fun awaitWrites() = runBlocking { withTimeout(5000) { store.awaitPendingWrites() } }
+    private fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    private fun notice(text: String) = compose.onNodeWithText(text).assertIsDisplayed()
+    private fun absent(text: String) = compose.onNodeWithText(text).assertDoesNotExist()
+    private fun openFocus() = compose.onNodeWithContentDescription("专注，专注页，查看计时与今日累计").performClick()
+    private fun openToday() = compose.onNodeWithContentDescription("今日，今日页，查看当天服药、经期和专注摘要").performClick()
+
+    private class FaultDisk : FocusSessionStore {
+        val rows = mutableListOf<FocusSession>()
+        @Volatile var fail = false
+        var writes = 0
+        val entered = CompletableDeferred<Unit>()
+        @Volatile var blockWrite: CompletableDeferred<Unit>? = null
+
+        override suspend fun allSessions(): List<FocusSession> {
+            check(!fail)
+            return rows.toList()
+        }
+
+        override suspend fun sessionsOn(date: LocalDate) = rows.filter { it.date == date }
+        override suspend fun runningSession() = rows.find { it.status == FocusStatus.RUNNING }
+
+        override suspend fun upsertSession(session: FocusSession) {
+            check(!fail)
+            entered.complete(Unit)
+            blockWrite?.await()
+            writes++
+            rows.removeAll { it.id == session.id }
+            rows.add(session)
+        }
+
+        override suspend fun deleteSession(id: String) {
+            check(!fail)
+            rows.removeAll { it.id == id }
+        }
+
+        override suspend fun clearSessions() {
+            check(!fail)
+            rows.clear()
+        }
+    }
+
+    private companion object {
+        const val SAVE_ERROR = "专注变更尚未保存，退出后可能丢失。"
+    }
+}

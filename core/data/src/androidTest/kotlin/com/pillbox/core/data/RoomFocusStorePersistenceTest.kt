@@ -7,11 +7,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomFocusStore
+import com.pillbox.core.model.clock.FakeMonotonicTimer
+import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusSessionEdit
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.testing.SampleData
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +55,49 @@ class RoomFocusStorePersistenceTest {
             it.awaitLoaded()
             assertEquals(FocusStorageState.SAVED, it.storageState.value)
         }
+    }
+
+    @Test
+    fun retriedFinishAndEditReopenAsOneCorrectedSession() = runBlocking {
+        val clock = MutableClock(SampleData.at(2026, 12, 7, 9, 30), ZoneId.of("Asia/Shanghai"))
+        val timer = FakeMonotonicTimer()
+        val disk = RoomFocusSessionStore(db)
+        val store = RoomFocusStore(object : FocusSessionStore by disk {
+            val unconfirmed = mutableSetOf<FocusSession>()
+
+            override suspend fun upsertSession(session: FocusSession) {
+                disk.upsertSession(session)
+                if (session.status == FocusStatus.COMPLETED) {
+                    check(!unconfirmed.add(session)) { "模拟提交后确认失败" }
+                }
+            }
+        })
+        val focus = FocusService(clock, store, timer)
+        focus.awaitLoaded()
+        val started = (focus.start(1500) as WriteResult.Ok).value
+        store.awaitPendingWrites()
+        timer.advanceSeconds(300)
+        clock.advanceSeconds(300)
+        val finished = focus.finish()
+        assertEquals(finished, focus.finish())
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVE_FAILED, focus.storageState.value)
+        repeat(2) { focus.retryStorage() }
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, focus.storageState.value)
+        val edit = FocusSessionEdit(started.id, clock.today().minusDays(1), 480)
+        val corrected = (focus.updateSession(edit) as WriteResult.Ok).value
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVE_FAILED, focus.storageState.value)
+        repeat(2) { focus.retryStorage() }
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, focus.storageState.value)
+
+        val restored = FocusService(clock, reopen(), timer)
+        assertEquals(listOf(corrected), restored.sessionsOn(edit.date))
+        assertEquals(480, restored.weekSummary(edit.date).totalSeconds)
+        assertEquals(0, restored.todaySummary().sessionCount)
+        assertEquals(null, restored.todaySummary().running)
     }
 
     @Test
