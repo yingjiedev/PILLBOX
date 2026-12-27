@@ -160,7 +160,7 @@ fun PillboxApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            composable(PillboxRoute.TODAY) {
+            composable(PillboxRoute.TODAY) { entry ->
                 key(dataGeneration.intValue) {
                     TodayDestination(
                         pillbox = pillbox,
@@ -168,6 +168,12 @@ fun PillboxApp(
                         focus = focus,
                         today = today,
                         onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
+                        onOpenBackfill = { date ->
+                            // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
+                            if (navController.currentBackStackEntry == entry) {
+                                navController.navigate(PillboxRoute.pillboxDate(date))
+                            }
+                        },
                         onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
                         onOpenSymptom = { date ->
                             navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
@@ -365,6 +371,7 @@ private fun TodayDestination(
     focus: FocusModule,
     today: LocalDate,
     onOpenMedbox: () -> Unit,
+    onOpenBackfill: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
     onOpenSymptom: (LocalDate) -> Unit,
     onOpenFocus: () -> Unit,
@@ -393,6 +400,7 @@ private fun TodayDestination(
         onUndo = { pillbox.undo(today) },
         onStartFocus = { focus.start(FocusPreset.QUICK_START_SECONDS) },
         onOpenMedbox = onOpenMedbox,
+        onOpenBackfill = onOpenBackfill,
         onOpenPeriod = onOpenPeriod,
         onOpenSymptom = onOpenSymptom,
         onOpenFocus = onOpenFocus,

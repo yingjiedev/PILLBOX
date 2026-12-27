@@ -1,25 +1,38 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
+import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
+import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
@@ -31,6 +44,7 @@ import com.pillbox.core.testing.SampleData
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,14 +89,105 @@ class TodayFlowTest {
         compose.onNodeWithText("未记录").assertIsDisplayed()
         compose.onNodeWithText("活性片 · 21:00 提醒").assertIsDisplayed()
 
-        tap("标记已服用")
-        compose.onNodeWithText("已服用 ✓").assertHasNoClickAction().performTouchInput { click() }
+        compose.onNodeWithText("标记已服用").performTouchInput { doubleClick() }
+        compose.onNodeWithText("已服用 ✓").assertHasNoClickAction()
         compose.onNodeWithText("已服用").assertIsDisplayed()
         assertEquals(1, store.records.value.logs.size)
+        compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("25 分钟").performScrollTo().assertIsDisplayed()
 
-        tap("撤销记录")
-        compose.onNodeWithText("未记录").assertIsDisplayed()
+        compose.onNodeWithText("撤销记录").performScrollTo().performClick()
+        compose.onNodeWithText("未记录").performScrollTo().assertIsDisplayed()
         assertEquals(0, store.records.value.logs.size)
+        tap("标记已服用")
+        assertEquals(1, store.records.value.logs.size)
+    }
+
+    @Test
+    fun backfillsFromTheAccessibleDateButtonAndRefreshesToday() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
+        val initialLogs = store.records.value.logs
+
+        // 合并后的语义节点保留完整日期，作为读屏可聚焦的按钮。
+        val dateButton = compose.onNodeWithText("2026 年 12 月 5 日未记录，去补记")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        dateButton.performTouchInput { doubleClick() }
+        compose.onNodeWithText("第 11 粒 · 活性片").assertIsDisplayed()
+        compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
+        compose.onNodeWithText("未记录").assertIsDisplayed()
+        compose.onNodeWithText(MedicationGuidance.TEXT).assertIsDisplayed()
+        assertEquals(initialLogs, store.records.value.logs)
+
+        tap("补记服药")
+        compose.onNodeWithText("归属计划 2026-12-05 · 第 11 粒").assertIsDisplayed()
+        compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
+        tap("保存记录")
+        compose.onNodeWithText("实际服用 2026-12-05 18:42:00").assertIsDisplayed()
+        val saved = store.records.value.logs.single { it.date == LocalDate.parse("2026-12-05") }
+        assertEquals(Instant.parse("2026-12-05T10:42:00Z"), saved.takenAt)
+        assertEquals(initialLogs.toSet() + saved, store.records.value.logs.toSet())
+
+        tap("关闭")
+        pressBack()
+        compose.onNodeWithText("第 13 粒").assertIsDisplayed()
+        compose.onNodeWithText("未记录").assertIsDisplayed()
+        dateButton.assertDoesNotExist()
+        compose.onNodeWithText("2026 年 12 月 4 日未记录，去补记").assertExists()
+    }
+
+    @Test
+    fun cancellingBackfillAcrossMidnightLeavesTheOriginalDateUnrecorded() {
+        val clock = MutableClock(Instant.parse("2026-12-07T15:59:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 13, setup = ::seedS4)
+        val initialLogs = store.records.value.logs
+
+        tap("2026 年 12 月 5 日未记录，去补记")
+        tap("补记服药")
+        compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
+        compose.runOnIdle { clock.advanceToNextMidnight() }
+        compose.onNodeWithText("归属计划 2026-12-05 · 第 11 粒").assertIsDisplayed()
+        tap("取消")
+        compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
+        compose.onNodeWithText("未记录").assertIsDisplayed()
+        tap("关闭")
+        pressBack()
+        compose.onNodeWithText("今天").assertIsDisplayed()
+        assertEquals(initialLogs, store.records.value.logs)
+    }
+
+    @Test
+    fun switchingBoardsWhileBackfillingMakesTheOldDateReadOnly() {
+        val pillbox = launchAt("2026-12-22T02:00:00Z", startingIndex = 28)
+        val board = store.records.value.boards.single()
+
+        tap("2026 年 12 月 21 日未记录，去补记")
+        tap("补记服药")
+        compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
+        compose.runOnIdle {
+            assertTrue(pillbox.startNextBoard(board.id, board.endDate.plusDays(1)) is WriteResult.Ok)
+        }
+        compose.onNodeWithText("第 27 粒 · 安慰剂").assertIsDisplayed()
+        compose.onNodeWithText("计划日期 2026-12-21").assertIsDisplayed()
+        compose.onNodeWithText("未记录").assertIsDisplayed()
+        compose.onNodeWithText("保存记录").assertDoesNotExist()
+        compose.onNodeWithText("补记服药").assertDoesNotExist()
+        tap("关闭")
+        pressBack()
+        compose.onNodeWithText("第 28 粒").assertIsDisplayed()
+        compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun aBoardOnItsFirstDayHasNoBackfillButton() {
+        launchAt("2026-11-25T02:00:00Z", startingIndex = 1)
+
+        compose.onNodeWithText("第 1 粒").assertIsDisplayed()
+        compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -125,6 +230,10 @@ class TodayFlowTest {
         compose.onNodeWithText("补记服药").assertIsDisplayed()
         compose.onNodeWithText("记录经期").assertIsDisplayed()
         compose.onNodeWithText("记录症状").assertIsDisplayed()
+        tap("补记服药")
+        compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
+            .performScrollTo().performClick()
+        compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
     }
 
     @Test
@@ -147,10 +256,16 @@ class TodayFlowTest {
         compose.onNodeWithText("进行中").performScrollTo().assertIsDisplayed()
     }
 
-    private fun launchAt(instant: String, startingIndex: Int? = null) {
-        val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
+    private fun launchAt(
+        instant: String,
+        startingIndex: Int? = null,
+        setup: (PillboxService) -> Unit = {},
+    ) = launch(FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai")), startingIndex, setup)
+
+    private fun launch(clock: Clock, startingIndex: Int?, setup: (PillboxService) -> Unit): PillboxService {
         val pillbox = PillboxService(clock, store)
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
+        setup(pillbox)
         // 经期用内存模块，喂入「昨天开始出血」，与今日页的期望摘要一致。
         val period = PeriodService(
             clock = clock,
@@ -164,6 +279,15 @@ class TodayFlowTest {
             InMemoryFocusStore(listOf(SampleData.completedFocusSessionOn(clock.today(), clock))),
         )
         compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
+        return pillbox
+    }
+
+    private fun seedS4(pillbox: PillboxService) {
+        listOf("2026-11-30T21:05:00+08:00", "2026-12-01T22:40:00+08:00", "2026-12-06T08:15:00+08:00")
+            .map(OffsetDateTime::parse)
+            .forEach { actual ->
+                assertTrue(pillbox.recordTaken(actual.toLocalDate(), actual) is WriteResult.Ok)
+            }
     }
 
     private fun tap(text: String) {

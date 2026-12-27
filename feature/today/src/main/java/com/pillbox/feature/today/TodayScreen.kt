@@ -85,6 +85,7 @@ fun TodayScreen(
     onUndo: () -> Unit,
     onStartFocus: () -> Unit,
     onOpenMedbox: () -> Unit,
+    onOpenBackfill: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
     onOpenSymptom: (LocalDate) -> Unit,
     onOpenFocus: () -> Unit,
@@ -130,6 +131,7 @@ fun TodayScreen(
             onMarkTaken = onMarkTaken,
             onUndo = onUndo,
             onOpenMedbox = onOpenMedbox,
+            onOpenBackfill = onOpenBackfill,
         )
 
         Row(
@@ -218,6 +220,7 @@ private fun MedicationCard(
     onMarkTaken: () -> Unit,
     onUndo: () -> Unit,
     onOpenMedbox: () -> Unit,
+    onOpenBackfill: (LocalDate) -> Unit,
 ) {
     val medication = overview.medication
     PillboxHeroCard {
@@ -323,11 +326,17 @@ private fun MedicationCard(
                 )
 
                 medication.backfillDate?.let { date ->
-                    Text(
-                        text = "$date 还没有记录，可以补记。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
+                    val label = date.format(DateTimeFormatter.ofPattern("uuuu 年 M 月 d 日", Locale.CHINA))
+                    TextButton(
+                        onClick = { onOpenBackfill(date) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = "${label}未记录，去补记",
+                            modifier = Modifier.fillMaxWidth(),
+                            color = PillboxColor.OnAccentContainer,
+                        )
+                    }
                 }
 
                 // 漏服、补服或调整用药的入口一律引导查阅说明书或咨询药师。
