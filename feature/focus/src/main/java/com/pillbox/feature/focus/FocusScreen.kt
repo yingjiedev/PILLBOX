@@ -166,6 +166,7 @@ fun FocusScreen(
         )
 
         FocusHistoryCard(
+            today = today,
             dates = historyDates,
             selectedDate = historyDate,
             sessions = historySessions,
