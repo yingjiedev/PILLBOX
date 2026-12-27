@@ -1,12 +1,35 @@
 package com.pillbox.core.model.period
 
+import com.pillbox.core.model.contract.SymptomField
+import com.pillbox.core.model.contract.SymptomLevel
+import com.pillbox.core.model.contract.levelOf
+import com.pillbox.core.model.contract.levels
 import java.time.LocalDate
 import java.time.YearMonth
+
+data class SymptomFieldBreakdown(
+    val field: SymptomField,
+    /** 按该项的选项顺序排列，包括 0 天的选项。 */
+    val daysByLevel: Map<SymptomLevel, Int>,
+) {
+    val filledDays: Int get() = daysByLevel.values.sum()
+}
 
 data class PeriodMonthReview(
     val bleedingByDate: Map<LocalDate, List<BleedingPeriod>>,
     val symptomDays: List<SymptomDay>,
-)
+) {
+    /** 四项快记各自的已填天数和选项天数。 */
+    val symptomBreakdown: List<SymptomFieldBreakdown>
+        get() = SymptomField.entries.map { field ->
+            val counts = symptomDays.mapNotNull { it.levelOf(field) }.groupingBy { it }.eachCount()
+            SymptomFieldBreakdown(field, field.levels().associateWith { counts[it] ?: 0 })
+        }
+
+    /** 按日期升序返回选中状态命中的完整快记。 */
+    fun matchingSymptomDays(field: SymptomField, level: SymptomLevel): List<SymptomDay> =
+        symptomDays.filter { it.levelOf(field) == level }
+}
 
 /** 从同一份记录快照提取当月实际出血日期和已填写的快记。 */
 fun PeriodRecords.reviewMonth(month: YearMonth, today: LocalDate): PeriodMonthReview {
