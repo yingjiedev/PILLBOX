@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,13 +44,14 @@ import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.model.clock.Clock
-import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.PillboxModule
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.focus.FocusWeek
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
@@ -153,105 +155,116 @@ fun PillboxApp(
                 }
             },
         ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = PillboxRoute.TODAY,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            composable(PillboxRoute.TODAY) { entry ->
-                key(dataGeneration.intValue) {
-                    TodayDestination(
-                        pillbox = pillbox,
-                        period = period,
-                        focus = focus,
-                        today = today,
-                        onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
-                        onOpenBackfill = { date ->
-                            // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
-                            if (navController.currentBackStackEntry == entry) {
-                                navController.navigate(PillboxRoute.pillboxDate(date))
-                            }
-                        },
-                        onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
-                        onOpenSymptom = { date ->
-                            navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
-                        },
-                        onOpenFocus = { navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true } },
-                        onOpenSettings = {
-                            navController.navigate(PillboxRoute.SETTINGS) {
-                                launchSingleTop = true
-                            }
-                        },
-                    )
+            Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                val storageState by focus.storageState.collectAsState()
+                val focusReady = storageState != FocusStorageState.LOADING &&
+                    storageState != FocusStorageState.LOAD_FAILED
+                if (currentDestination?.route == PillboxRoute.TODAY ||
+                    currentDestination?.route == PillboxRoute.FOCUS ||
+                    storageState == FocusStorageState.CLEAR_FAILED
+                ) {
+                    FocusStorageNotice(storageState, focus::retryStorage)
                 }
-            }
-            composable(PillboxRoute.PILLBOX) {
-                key(dataGeneration.intValue) {
-                    MedboxDestination(
-                        pillbox, medicationClock, today, date = null,
-                        onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
-                        onOpenCurrentBoard = {},
-                        reminder = reminder,
-                    )
+                NavHost(
+                    navController = navController,
+                    startDestination = PillboxRoute.TODAY,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    composable(PillboxRoute.TODAY) { entry ->
+                        key(dataGeneration.intValue) {
+                            TodayDestination(
+                                pillbox = pillbox,
+                                period = period,
+                                focus = focus,
+                                focusReady = focusReady,
+                                today = today,
+                                onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
+                                onOpenBackfill = { date ->
+                                    // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
+                                    if (navController.currentBackStackEntry == entry) {
+                                        navController.navigate(PillboxRoute.pillboxDate(date))
+                                    }
+                                },
+                                onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
+                                onOpenSymptom = { date ->
+                                    navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
+                                },
+                                onOpenFocus = { navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true } },
+                                onOpenSettings = {
+                                    navController.navigate(PillboxRoute.SETTINGS) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    composable(PillboxRoute.PILLBOX) {
+                        key(dataGeneration.intValue) {
+                            MedboxDestination(
+                                pillbox, medicationClock, today, date = null,
+                                onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
+                                onOpenCurrentBoard = {},
+                                reminder = reminder,
+                            )
+                        }
+                    }
+                    composable(
+                        route = PillboxRoute.PILLBOX_DATE,
+                        arguments = listOf(navArgument("date") { type = NavType.StringType }),
+                    ) { entry ->
+                        val date = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        key(dataGeneration.intValue) {
+                            MedboxDestination(
+                                pillbox, medicationClock, today, date,
+                                onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
+                                onOpenCurrentBoard = {
+                                    if (!navController.popBackStack(PillboxRoute.PILLBOX, inclusive = false)) {
+                                        navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
+                                    }
+                                },
+                                reminder = reminder,
+                            )
+                        }
+                    }
+                    composable(PillboxRoute.PERIOD) {
+                        key(dataGeneration.intValue) {
+                            PeriodScreen(
+                                period = period,
+                                today = today,
+                            )
+                        }
+                    }
+                    composable(
+                        route = PillboxRoute.PERIOD_DATE,
+                        arguments = listOf(navArgument("date") { type = NavType.StringType }),
+                    ) { entry ->
+                        // 深链（通知或卡片）带来日期；格式不对时回到今天，不阻断页面。
+                        val initialDate = entry.arguments
+                            ?.getString("date")
+                            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                            ?: today
+                        key(dataGeneration.intValue) {
+                            PeriodScreen(
+                                period = period,
+                                today = today,
+                                initialDate = initialDate,
+                            )
+                        }
+                    }
+                    composable(PillboxRoute.FOCUS) {
+                        key(dataGeneration.intValue) {
+                            if (focusReady) FocusDestination(focus, today)
+                        }
+                    }
+                    composable(PillboxRoute.SETTINGS) {
+                        SettingsScreen(
+                            privacySettings = storage.privacySettings,
+                            dataOwner = storage.dataOwner,
+                            focusStorageState = storageState,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
-            }
-            composable(
-                route = PillboxRoute.PILLBOX_DATE,
-                arguments = listOf(navArgument("date") { type = NavType.StringType }),
-            ) { entry ->
-                val date = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                key(dataGeneration.intValue) {
-                    MedboxDestination(
-                        pillbox, medicationClock, today, date,
-                        onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
-                        onOpenCurrentBoard = {
-                            if (!navController.popBackStack(PillboxRoute.PILLBOX, inclusive = false)) {
-                                navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
-                            }
-                        },
-                        reminder = reminder,
-                    )
-                }
-            }
-            composable(PillboxRoute.PERIOD) {
-                key(dataGeneration.intValue) {
-                    PeriodScreen(
-                        period = period,
-                        today = today,
-                    )
-                }
-            }
-            composable(
-                route = PillboxRoute.PERIOD_DATE,
-                arguments = listOf(navArgument("date") { type = NavType.StringType }),
-            ) { entry ->
-                // 深链（通知或卡片）带来日期；格式不对时回到今天，不阻断页面。
-                val initialDate = entry.arguments
-                    ?.getString("date")
-                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?: today
-                key(dataGeneration.intValue) {
-                    PeriodScreen(
-                        period = period,
-                        today = today,
-                        initialDate = initialDate,
-                    )
-                }
-            }
-            composable(PillboxRoute.FOCUS) {
-                key(dataGeneration.intValue) {
-                    FocusDestination(focus, today)
-                }
-            }
-            composable(PillboxRoute.SETTINGS) {
-                SettingsScreen(
-                    privacySettings = storage.privacySettings,
-                    dataOwner = storage.dataOwner,
-                    onBack = { navController.popBackStack() },
-                )
-            }
             }
         }
     }
@@ -283,7 +296,9 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         ?: today
     val historySessions by remember(focus, historyDate) { focus.observeSessionsOn(historyDate) }
         .collectAsState(initial = focus.sessionsOn(historyDate))
-    val summary = remember(focus, today, tick, sessions) { focus.todaySummary() }
+    // 跨午夜时，暂停和结算改变的是前一天的会话，今天的列表可能一直为空。
+    val revision by focus.version.collectAsState(0)
+    val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
     LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
@@ -369,6 +384,7 @@ private fun TodayDestination(
     pillbox: PillboxModule,
     period: PeriodModule,
     focus: FocusModule,
+    focusReady: Boolean,
     today: LocalDate,
     onOpenMedbox: () -> Unit,
     onOpenBackfill: (LocalDate) -> Unit,
@@ -382,7 +398,7 @@ private fun TodayDestination(
         combine(pillbox.version, period.version, focus.version) { p, s, f -> p + s + f }
     }.collectAsState(0)
 
-    val overview = remember(revision, today) {
+    val overview = remember(revision, today, focusReady) {
         TodayOverview.of(
             medication = pillbox.summaryOn(today),
             period = period.todaySummary(),
@@ -398,7 +414,10 @@ private fun TodayDestination(
         today = today,
         onMarkTaken = { pillbox.markTaken(today) },
         onUndo = { pillbox.undo(today) },
-        onStartFocus = { focus.start(FocusPreset.QUICK_START_SECONDS) },
+        focusReady = focusReady,
+        onStartFocus = {
+            if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
+        },
         onOpenMedbox = onOpenMedbox,
         onOpenBackfill = onOpenBackfill,
         onOpenPeriod = onOpenPeriod,
