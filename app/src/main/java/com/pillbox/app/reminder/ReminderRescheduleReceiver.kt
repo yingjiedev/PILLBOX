@@ -1,5 +1,6 @@
 package com.pillbox.app.reminder
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,7 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * 设备重启、时区变化与系统时间变化后的重排。
+ * 设备重启、系统时间变化与精确闹钟授权后的重排。
  *
  * 重启后系统闹钟全部失效，需要重新排期；
  * 时区变化后提醒仍按新的本地时间触发，历史记录不受影响。
@@ -47,6 +48,7 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             "android.intent.action.QUICKBOOT_POWERON",
         )
     }

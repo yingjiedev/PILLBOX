@@ -38,6 +38,10 @@ class ReminderCoordinator(
     override fun requestPermission(callback: (PermissionState) -> Unit) =
         scheduler.requestPermission(callback)
 
+    override fun notificationChannelEnabled(): Boolean = scheduler.notificationChannelEnabled()
+
+    override fun openNotificationChannelSettings() = scheduler.openNotificationChannelSettings()
+
     override fun exactAlarmAllowed(): Boolean = scheduler.exactAlarmAllowed()
 
     override fun requestExactAlarmPermission() = scheduler.requestExactAlarmPermission()
@@ -48,6 +52,7 @@ class ReminderCoordinator(
      * 幂等：重复调用只会得到同一份排期，平台层据此替换旧闹钟而不新增。
      * 未启用提醒、没有时间或没有药板时取消全部排期。
      */
+    @Synchronized
     override fun refresh() {
         val today = clock.today()
         val through = today.plusDays((windowDays - 1).toLong())

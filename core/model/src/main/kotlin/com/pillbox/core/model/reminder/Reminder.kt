@@ -84,8 +84,14 @@ interface ReminderScheduler {
      */
     fun requestPermission(callback: (PermissionState) -> Unit)
 
+    /** 每日提醒渠道是否开启，独立于应用通知权限。 */
+    fun notificationChannelEnabled(): Boolean = true
+
+    /** 打开每日提醒的系统渠道设置。 */
+    fun openNotificationChannelSettings() = Unit
+
     /**
-     * 是否可以安排精确闹钟。
+     * 当前排期是否可以使用精确闹钟。
      *
      * 平台不支持或用户未授权精确闹钟时为 false，提醒可能被系统延迟。
      */
@@ -120,8 +126,14 @@ interface ReminderControl {
     /** 请求通知权限；结果通过回调返回。 */
     fun requestPermission(callback: (PermissionState) -> Unit)
 
+    /** 每日提醒渠道是否开启，独立于应用通知权限。 */
+    fun notificationChannelEnabled(): Boolean = true
+
+    /** 打开每日提醒的系统渠道设置。 */
+    fun openNotificationChannelSettings() = Unit
+
     /**
-     * 是否可以安排精确闹钟。
+     * 当前排期是否可以使用精确闹钟。
      *
      * 平台不支持或用户未授权精确闹钟时为 false，提醒可能被系统延迟。
      */

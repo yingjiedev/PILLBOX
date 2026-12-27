@@ -24,6 +24,9 @@ object ReminderIntents {
     /** 闹钟携带的药板标识。 */
     const val EXTRA_BOARD_ID = "com.pillbox.app.extra.REMINDER_BOARD_ID"
 
+    /** 闹钟排定的触发时点，用于识别改时间前已进入投递队列的广播。 */
+    const val EXTRA_TRIGGER_AT = "com.pillbox.app.extra.REMINDER_TRIGGER_AT"
+
     /** 通知点击后打开药盒页面时携带的日期。 */
     const val EXTRA_OPEN_DATE = "com.pillbox.app.extra.OPEN_DATE"
 
