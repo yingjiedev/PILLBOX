@@ -1,13 +1,11 @@
 package com.pillbox.core.designsystem.component
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +33,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 fun PillboxCard(
     modifier: Modifier = Modifier,
     containerColor: Color = PillboxColor.Surface,
-    elevation: Dp = 10.dp,
+    elevation: Dp = 1.dp,
     content: @Composable () -> Unit,
 ) {
     Card(

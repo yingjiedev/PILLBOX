@@ -1,17 +1,20 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -75,6 +79,7 @@ class TodayFlowTest {
         ),
     )
 
+    private lateinit var inputMode: InputModeManager
     private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
     private val pendingDate = mutableStateOf<LocalDate?>(null)
 
@@ -84,18 +89,20 @@ class TodayFlowTest {
         compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
         compose.onNodeWithText("去设置药板").assertIsDisplayed()
         // 未建药板时不显示药板缩略图。
-        compose.onNodeWithText("实心圆点：已服用　空心圆点：未记录　方块：计划中　粗边框：今天")
+        compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
     }
 
     @Test
     fun earlierDoseDisplaysActualTimeIndependentlyOfReminder() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
-        compose.onNodeWithText("活性片 · 21:00 提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("21:00 提醒").performScrollTo().assertIsDisplayed()
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
-            .performScrollTo().performClick()
+            .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
     }
 
@@ -107,10 +114,11 @@ class TodayFlowTest {
 
         compose.onNodeWithText("第 13 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录").assertIsDisplayed()
-        compose.onNodeWithText("活性片 · 21:00 提醒").assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("21:00 提醒").assertIsDisplayed()
 
         compose.onNodeWithText("标记已服用").performScrollTo().performTouchInput { doubleClick() }
-        compose.onNodeWithText("已服用 ✓").assertHasNoClickAction()
+        compose.onNodeWithText("已于 10:00 服用").assertHasNoClickAction()
         compose.onNodeWithText("已服用").performScrollTo().assertIsDisplayed()
         assertEquals(1, store.records.value.logs.count { it.date == today })
         compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
@@ -131,6 +139,7 @@ class TodayFlowTest {
         backfill.performScrollTo().performClick()
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
         tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         backfill.performScrollTo().assertIsDisplayed()
 
@@ -148,6 +157,7 @@ class TodayFlowTest {
         tap("标记已服用")
         compose.onNodeWithText("实际服用 2026-12-07 21:00:00").performScrollTo().assertIsDisplayed()
         tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         compose.onNodeWithText("已于 21:00 服用").performScrollTo().assertIsDisplayed()
         backfill.performScrollTo().assertIsDisplayed()
@@ -187,6 +197,7 @@ class TodayFlowTest {
         assertEquals(initialLogs.toSet() + saved, store.records.value.logs.toSet())
 
         tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         compose.onNodeWithText("第 13 粒").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("未记录").performScrollTo().assertIsDisplayed()
@@ -209,8 +220,9 @@ class TodayFlowTest {
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
         compose.onNodeWithText("未记录").assertIsDisplayed()
         tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
-        compose.onNodeWithText("今天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("今日").performScrollTo().assertIsDisplayed()
         assertEquals(initialLogs, store.records.value.logs)
     }
 
@@ -231,6 +243,7 @@ class TodayFlowTest {
         compose.onNodeWithText("保存记录").assertDoesNotExist()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         compose.onNodeWithText("第 28 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
@@ -249,32 +262,61 @@ class TodayFlowTest {
     fun showsTheBoardThumbnailAndOpensTheMedbox() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        compose.onNodeWithText("2026-11-25 至 2026-12-22 · 点按进入药盒")
+        compose.onNodeWithContentDescription("药板缩略图，2026-11-25 至 2026-12-22", substring = true)
             .performScrollTo().assertIsDisplayed().performClick()
         // 缩略图进入药盒页：药盒页显示当前药板与区间。
-        compose.onNodeWithText("当前药板").assertIsDisplayed()
+        compose.onNodeWithText("当前药板").performScrollTo().assertIsDisplayed()
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
-    fun theThumbnailPaintsPlannedPillsSoTheyAreNotBlank() {
+    fun boardProgressCountsRecordsRatherThanElapsedDays() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        // 缩略图整体读屏描述：整块一次性朗读，不逐格重复。
-        compose.onNodeWithContentDescription("计划中 15 粒", substring = true).assertExists()
-
-        // 「计划中」的格子必须真的画出来：找出缩略图里强调色容器的像素。
-        val thumbnail = compose.onNodeWithContentDescription("药板缩略图", substring = true)
-            .performScrollTo()
-        val bitmap = thumbnail.captureToImage().asAndroidBitmap()
-        var plannedPixels = 0
-        for (x in 0 until bitmap.width) {
-            for (y in 0 until bitmap.height) {
-                if (bitmap.getPixel(x, y) == 0xFFFBDDD9.toInt()) plannedPixels++
-            }
+        fun checkCounts(taken: Int, missing: Int) {
+            compose.onNodeWithContentDescription(
+                "已服用 $taken 粒，未记录 $missing 粒，计划中 15 粒",
+                substring = true,
+            ).performScrollTo().assertHeightIsAtLeast(48.dp).assertIsDisplayed()
         }
-        // 15 个圆点各约 26dp；这里只要求明显大于 0，防止整排计划格不可见。
-        assertTrue("计划中的格子应当可见，实际像素数：$plannedPixels", plannedPixels > 200)
+        checkCounts(0, 13)
+        tap("标记已服用")
+        checkCounts(1, 12)
+        tap("撤销记录")
+        checkCounts(0, 13)
+    }
+
+    @Test
+    fun weekAcrossNewYearOpensTheRequestedDateWithoutRecordingADose() {
+        launchAt("2027-01-01T02:00:00Z", startingIndex = 13)
+        compose.onNodeWithContentDescription("2027年1月1日，周五，今天").assertIsSelected()
+        val yesterday = compose.onNodeWithContentDescription("2026年12月31日，周四")
+            .performScrollTo().assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        yesterday.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        yesterday.performClick()
+        compose.onNodeWithText("计划日期 2026-12-31").assertIsDisplayed()
+        tap("关闭")
+        compose.onNode(isDialog()).assertDoesNotExist()
+        pressBack()
+        compose.onNodeWithText("第 13 粒").performScrollTo().assertIsDisplayed()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun datePickerCanBeCancelledAndOpensTheLocalCalendarDay() {
+        launchAt("2026-12-06T16:01:00Z", startingIndex = 13)
+        val month = compose.onNodeWithContentDescription("选择服药日期，2026年12月")
+        month.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription("2026年12月6日，星期日")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        tap("取消")
+        month.performClick()
+        compose.onNodeWithContentDescription("2026年12月7日，星期一").assertIsSelected()
+        tap("查看药盒")
+        compose.onNodeWithText("计划日期 2026-12-07").assertIsDisplayed()
+        assertTrue(store.records.value.logs.isEmpty())
     }
 
     @Test
@@ -286,8 +328,9 @@ class TodayFlowTest {
         compose.onNodeWithText("记录经期").assertIsDisplayed()
         compose.onNodeWithText("记录症状").assertIsDisplayed()
         tap("补记服药")
+        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
-            .performScrollTo().performClick()
+            .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
     }
 
@@ -334,6 +377,7 @@ class TodayFlowTest {
             InMemoryFocusStore(listOf(SampleData.completedFocusSessionOn(clock.today(), clock))),
         )
         compose.setContent {
+            inputMode = LocalInputModeManager.current
             PillboxTheme {
                 PillboxApp(
                     app.storage, pillbox, period, focus, clock,

@@ -152,7 +152,7 @@ fun PillboxApp(
                         modifier = Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         PillboxBottomBar(
                             selectedTab = selectedTab,
@@ -209,7 +209,7 @@ fun PillboxApp(
                                 periodReady = periodState.isLoaded,
                                 today = today,
                                 onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
-                                onOpenBackfill = { date ->
+                                onOpenPillDate = { date ->
                                     // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
                                     if (navController.currentBackStackEntry == entry) {
                                         navController.navigate(PillboxRoute.pillboxDate(date))
@@ -421,7 +421,7 @@ private fun TodayDestination(
     periodReady: Boolean,
     today: LocalDate,
     onOpenMedbox: () -> Unit,
-    onOpenBackfill: (LocalDate) -> Unit,
+    onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
     onOpenSymptom: (LocalDate) -> Unit,
     onOpenFocus: () -> Unit,
@@ -455,7 +455,7 @@ private fun TodayDestination(
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
         },
         onOpenMedbox = onOpenMedbox,
-        onOpenBackfill = onOpenBackfill,
+        onOpenPillDate = onOpenPillDate,
         onOpenPeriod = onOpenPeriod,
         onOpenSymptom = onOpenSymptom,
         onOpenFocus = onOpenFocus,

@@ -60,6 +60,13 @@ data class PillboxThumbnail(
     val slots: List<PillboxThumbnailSlot>,
 ) {
 
+    /** 只计真实记录，不用今天的粒序代替已经记录的粒数。 */
+    val takenCount: Int get() = slots.count { it.state == PillboxThumbnailState.TAKEN }
+
+    val unrecordedCount: Int get() = slots.count { it.state == PillboxThumbnailState.NOT_RECORDED }
+
+    val plannedCount: Int get() = slots.count { it.state == PillboxThumbnailState.PLANNED }
+
     /** 安慰剂数量。 */
     val placeboCount: Int get() = pillCount - activeCount
 

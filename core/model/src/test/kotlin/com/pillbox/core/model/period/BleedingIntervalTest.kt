@@ -9,6 +9,17 @@ import java.time.LocalDate
 
 class BleedingPeriodTest {
 
+    @Test
+    fun completedSummaryIncludesBothEndpointsAndLeapDay() {
+        fun days(start: String, end: String) =
+            PeriodTodaySummary.LastEnded(LocalDate.parse(start), LocalDate.parse(end), daysSinceEnd = 2).durationDays
+
+        assertEquals(1L, days("2026-12-27", "2026-12-27"))
+        assertEquals(5L, days("2026-12-21", "2026-12-25"))
+        assertEquals(3L, days("2024-02-28", "2024-03-01"))
+        assertEquals(2L, days("2026-12-31", "2027-01-01"))
+    }
+
     /** 展示用的参考日；已结束区间忽略它。 */
     private val asOf: LocalDate = LocalDate.of(2026, 12, 7)
 

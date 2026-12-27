@@ -1,6 +1,5 @@
 package com.pillbox.feature.medbox
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,11 +53,9 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
-import com.pillbox.core.designsystem.component.PillboxSegmented
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.MedicationGuidance
-import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
@@ -92,7 +89,7 @@ fun MedboxScreen(
     }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
     var showGuidance by remember { mutableStateOf(false) }
-    var segment by remember { mutableIntStateOf(0) }
+    val boardHeader = remember { BringIntoViewRequester() }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
@@ -125,10 +122,10 @@ fun MedboxScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PillboxPageHeader(
-            title = "优思悦药盒",
-            subtitle = board.subtitle(),
+            title = "药盒",
+            subtitle = if (board == null) "先建立药板，再逐日记录服药" else null,
             trailing = {
-                IconButton(onClick = { showBoardEditor = true }) {
+                if (board == null || view.canStartNextBoard) IconButton(onClick = { showBoardEditor = true }) {
                     Icon(
                         imageVector = Icons.Outlined.Add,
                         contentDescription = if (board == null) "建立药板" else "确认下一板",
@@ -170,21 +167,16 @@ fun MedboxScreen(
                 }
             }
         } else {
-            PillboxSegmented(
-                options = listOf("第 ${maxOf(view.history.size, 1)} 盒（当前）", "历史记录"),
-                selectedIndex = segment,
-                onSelect = { index ->
-                    segment = index
-                    scope.launch {
-                        val target = if (index == 0) 0 else scrollState.maxValue
-                        scrollState.animateScrollTo(target)
-                    }
-                },
+            BoardOverview(
+                view = view,
+                today = today,
+                onOpenDate = ::selectDate,
+                onShowBoard = { scope.launch { boardHeader.bringIntoView() } },
             )
 
             PillboxCard {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 18.dp),
+                    modifier = Modifier.bringIntoViewRequester(boardHeader).padding(horizontal = 10.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     FlowRow(
@@ -203,23 +195,9 @@ fun MedboxScreen(
                         )
                     }
 
-                    if (view.isCurrent) {
-                        if (todaySlot != null) {
-                            TodaySlotChip(
-                                text = "今天 · 第 ${todaySlot.index} 粒 · ${todaySlot.status(today)}",
-                                onClick = { selectDate(todaySlot.date) },
-                            )
-                        } else {
-                            Text(
-                                text = "当前药板今天没有计划",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = PillboxColor.OnSurfaceVariant,
-                            )
-                        }
-                    } else {
+                    if (!view.isCurrent) {
                         TextButton(onClick = onOpenCurrentBoard) { Text("返回当前药板") }
                     }
-
                     PillGrid(view.slots, today, selectedSlot?.date, ::selectDate)
 
                     if (view.canStartNextBoard) {
@@ -259,6 +237,7 @@ fun MedboxScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(MaterialTheme.shapes.medium)
                                     .clickable { onOpenDate(historyBoard.startDate) }
                                     .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -303,7 +282,12 @@ fun MedboxScreen(
             onSaved = {
                 showBoardEditor = false
                 selectedDate = null
-                if (requestedDate != null) onOpenCurrentBoard()
+                if (requestedDate != null) {
+                    onOpenCurrentBoard()
+                } else {
+                    // 新板建立后重新露出进度和今天入口，末日仍可回到上一板打卡。
+                    scope.launch { scrollState.scrollTo(0) }
+                }
             },
         )
     }
@@ -326,34 +310,6 @@ fun MedboxScreen(
             confirmButton = {
                 TextButton(onClick = { showGuidance = false }) { Text("知道了") }
             },
-        )
-    }
-}
-
-/** 按药板实际粒数描述药板，避免文案与模型脱节。 */
-private fun PillBoard?.subtitle(): String {
-    val board = this ?: return "先建立药板，再逐日记录服药"
-    val placebo = board.pillCount - board.activeCount
-    return "优思悦 · ${board.pillCount} 粒装 · ${board.activeCount} 粒活性片和 $placebo 粒安慰剂"
-}
-
-/** 今日那一粒的快捷入口。 */
-@Composable
-private fun TodaySlotChip(text: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(PillboxColor.AccentContainer)
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = PillboxColor.OnAccentContainer,
         )
     }
 }

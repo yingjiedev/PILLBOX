@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,61 +21,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.ReviewMonthNavigation
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillMonthReview
 import java.time.LocalDate
 import java.time.YearMonth
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PillMonthCard(
     review: PillMonthReview,
     onMonth: (YearMonth?) -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val month = review.month
+    val currentMonth = YearMonth.from(review.today)
     var expanded by rememberSaveable { mutableStateOf(false) }
     PillboxCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("药盒月度回顾", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${month.year} 年 ${month.monthValue} 月",
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.titleLarge,
+            ReviewMonthNavigation(
+                value = review.month,
+                currentMonth = currentMonth,
+                // null 代表随本地时钟跟踪本月，不能把它固化成某个历史月份。
+                onSelect = { target -> onMonth(target.takeUnless { it == currentMonth }) },
+                actionLabel = "选择药盒回顾年月",
             )
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = { onMonth(month.minusMonths(1)) },
-                    enabled = month > YearMonth.of(1, 1),
-                ) {
-                    Text("上个月")
-                }
-                TextButton(
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = { onMonth(null) },
-                    enabled = month != YearMonth.from(review.today),
-                ) {
-                    Text("回到本月")
-                }
-                TextButton(
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = { onMonth(month.plusMonths(1)) },
-                    enabled = month < YearMonth.of(9999, 12),
-                ) {
-                    Text("下个月")
-                }
-            }
             if (review.slots.isEmpty()) {
                 Text("这个月没有服药计划。")
             } else {

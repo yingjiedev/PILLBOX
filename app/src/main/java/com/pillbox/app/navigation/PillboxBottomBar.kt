@@ -1,6 +1,7 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +47,10 @@ fun PillboxBottomBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 18.dp, shape = CircleShape, clip = false)
+            .border(1.dp, PillboxColor.Surface, CircleShape)
             .clip(CircleShape)
-            .background(PillboxColor.Surface)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .background(PillboxColor.Surface.copy(alpha = .83f))
+            .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -77,7 +78,7 @@ private fun PillboxBottomBarItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentColor = if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurfaceMuted
+    val contentColor = if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurface
 
     Column(
         modifier = modifier
@@ -95,9 +96,9 @@ private fun PillboxBottomBarItem(
                 role = Role.Tab,
             )
             .clip(CircleShape)
-            .background(if (selected) PillboxColor.AccentContainer else PillboxColor.Surface)
-            .heightIn(min = 60.dp)
-            .padding(vertical = 8.dp),
+            .background(if (selected) PillboxColor.AccentContainer else Color.Transparent)
+            .heightIn(min = 54.dp)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -115,7 +116,7 @@ private fun PillboxBottomBarItem(
         // 文字提示：选中时加粗，标签始终可见。
         Text(
             text = tab.title,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
