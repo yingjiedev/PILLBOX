@@ -46,9 +46,9 @@ import java.time.format.DateTimeFormatter
 fun ReminderCard(
     control: ReminderControl,
     modifier: Modifier = Modifier,
+    settings: ReminderSettings = control.settings(),
 ) {
     val context = LocalContext.current
-    var settings by remember(control) { mutableStateOf(control.settings()) }
     var permission by remember(control) { mutableStateOf(control.permissionState()) }
     var channelEnabled by remember(control) { mutableStateOf(control.notificationChannelEnabled()) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
@@ -87,7 +87,6 @@ fun ReminderCard(
                 val targetEnabled = enableAfter || settings.enabled
                 val result = control.update(targetEnabled, LocalTime.of(hour, minute))
                 if (result is WriteResult.Ok) {
-                    settings = result.value
                     message = null
                     readAvailability()
                     if (targetEnabled && permission == PermissionState.NOT_REQUESTED) {
@@ -129,7 +128,6 @@ fun ReminderCard(
                         onValueChange = { checked ->
                             val result = control.update(checked, null)
                             if (result is WriteResult.Ok) {
-                                settings = result.value
                                 message = null
                                 readAvailability()
                                 // 首次开启时申请通知权限，避免提醒排了却发不出来。

@@ -5,8 +5,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -35,7 +42,6 @@ import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.testing.SampleData
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Rule
@@ -48,6 +54,92 @@ class FocusHistoryJumpTest {
 
     private val today = LocalDate.of(2026, 12, 7)
     private val leapDay = LocalDate.of(2024, 2, 29)
+
+    @Test
+    fun monthTotalsAddSecondsBeforeFormattingAndOpenLeapDayWithLargeText() {
+        launch(
+            listOf(
+                session(leapDay.minusDays(1), seconds = 25),
+                session(leapDay, 9, seconds = 20),
+                session(leapDay, 13, seconds = 30),
+                session(leapDay.plusDays(1), 11),
+            ),
+            narrow = true,
+            now = leapDay.plusDays(1),
+        )
+        show("月统计").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        show("2024 年 3 月")
+        show("下个月").assertIsNotEnabled()
+        show("上个月").performClick()
+        show("2024 年 2 月")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        show("月累计 1 分钟")
+        show("完成 3 段 · 活跃 2 天")
+        compose.onNodeWithContentDescription("查看2024年2月29日的会话，已完成 2 段")
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertHasClickAction().performClick()
+        compose.onNodeWithContentDescription("2024年2月29日").assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithText("09:00 – 09:00").assertIsDisplayed()
+        show("13:00 – 13:00")
+        compose.onNodeWithText("11:00 – 11:10").assertDoesNotExist()
+        show("下个月").assertIsEnabled().performClick()
+        show("月累计 10 分钟")
+        show("下个月").assertIsNotEnabled()
+    }
+
+    @Test
+    fun previousDecemberKeepsNewYearSessionSeparateFromSameDayInEarlierYear() {
+        val lastDay = LocalDate.of(2026, 12, 31)
+        launch(
+            listOf(session(lastDay, 23, 55), session(lastDay.minusYears(1), 11)),
+            now = lastDay.plusDays(1),
+        )
+        show("2027 年 1 月")
+        show("这个月还没有完成的专注记录。")
+        compose.onNodeWithText("月累计", substring = true).assertDoesNotExist()
+        show("上个月").performClick()
+        show("2026 年 12 月")
+        show("月累计 10 分钟")
+        show("完成 1 段 · 活跃 1 天")
+        jump("20251231")
+        show("11:00 – 11:10")
+        show("31 日").performClick()
+        compose.onNodeWithContentDescription("2026年12月31日").assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithText("23:55 – 00:05").assertIsDisplayed()
+        compose.onNodeWithText("11:00 – 11:10").assertDoesNotExist()
+        show("上个月").performClick()
+        show("2026 年 11 月")
+        show("回到本月").performClick()
+        show("2027 年 1 月")
+        show("下个月").assertIsNotEnabled()
+    }
+
+    @Test
+    fun movingAcrossMonthsThenDeletingUpdatesHistoryDayWeekMonthAndToday() {
+        launch(listOf(session(today)))
+        show("月累计 10 分钟")
+        show("7 日").performClick()
+        show("更正").performClick()
+        compose.onNodeWithText("2026-12-07").performTextReplacement("2026-11-30")
+        compose.onNodeWithText("保存").performClick()
+        show("0 段已完成")
+        show("这一周还没有完成的专注记录。")
+        show("这个月还没有完成的专注记录。")
+        show("上个月").performClick()
+        show("月累计 10 分钟")
+        show("上一周").performClick()
+        show("本周累计 10 分钟")
+        show("30 日").performClick()
+        compose.onNodeWithContentDescription("2026年11月30日").assertIsSelected()
+        show("删除").performClick()
+        compose.onNodeWithText("确认删除").performClick()
+        show("还没有历史记录")
+        show("这一周还没有完成的专注记录。")
+        show("这个月还没有完成的专注记录。")
+        compose.onNodeWithText("30 日").assertDoesNotExist()
+        compose.onNodeWithContentDescription("今日，今日页，查看当天服药、经期和专注摘要").performClick()
+        show("已完成 0 段会话")
+        show("本周还没有完成的专注记录")
+    }
 
     @Test
     fun sameMonthAndDayHaveDistinctLabelsAndOnlyShowTheirOwnSessions() {
@@ -121,6 +213,8 @@ class FocusHistoryJumpTest {
         compose.onNodeWithText("定位日期").assertDoesNotExist()
     }
 
+    private fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+
     private fun dates() = compose.onNodeWithTag("focus-history-dates")
 
     private fun jump(input: String) {
@@ -133,9 +227,10 @@ class FocusHistoryJumpTest {
         compose.onNodeWithText("定位").performClick()
     }
 
-    private fun launch(sessions: List<FocusSession>, narrow: Boolean = false) {
+    private fun launch(sessions: List<FocusSession>, narrow: Boolean = false, now: LocalDate = today) {
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
-        val clock = FixedClock(Instant.parse("2026-12-07T04:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val zone = ZoneId.of("Asia/Shanghai")
+        val clock = FixedClock(now.atTime(12, 0).atZone(zone).toInstant(), zone)
         val pillbox = PillboxService(clock, InMemoryPillboxStore())
         val period = PeriodService(clock, InMemoryPeriodStore())
         val focus = FocusService(clock, InMemoryFocusStore(sessions))
@@ -152,15 +247,15 @@ class FocusHistoryJumpTest {
         if (sessions.isNotEmpty()) dates().performScrollTo()
     }
 
-    private fun session(date: LocalDate, hour: Int = 9, minute: Int = 0): FocusSession {
+    private fun session(date: LocalDate, hour: Int = 9, minute: Int = 0, seconds: Int = 600): FocusSession {
         val start = SampleData.at(date.year, date.monthValue, date.dayOfMonth, hour, minute)
         return FocusSession(
-            id = "synthetic-$date",
+            id = "synthetic-$start",
             date = date,
             startedAt = start,
             offsetMinutes = 480,
-            endedAt = start.plusSeconds(600),
-            activeSeconds = 600,
+            endedAt = start.plusSeconds(seconds.toLong()),
+            activeSeconds = seconds,
             status = FocusStatus.COMPLETED,
         )
     }

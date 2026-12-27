@@ -92,6 +92,8 @@ fun TodayScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     focusReady: Boolean = true,
+    pillReady: Boolean = true,
+    periodReady: Boolean = true,
 ) {
     var showQuickAdd by remember { mutableStateOf(false) }
 
@@ -127,7 +129,7 @@ fun TodayScreen(
             },
         )
 
-        MedicationCard(
+        if (pillReady) MedicationCard(
             overview = overview,
             onMarkTaken = onMarkTaken,
             onUndo = onUndo,
@@ -139,7 +141,7 @@ fun TodayScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            PeriodTile(
+            if (periodReady) PeriodTile(
                 summary = overview.period,
                 onOpenPeriod = onOpenPeriod,
                 modifier = Modifier.weight(1f),
@@ -155,7 +157,7 @@ fun TodayScreen(
             }
         }
 
-        overview.thumbnail?.let { thumbnail ->
+        if (pillReady) overview.thumbnail?.let { thumbnail ->
             PillBoardCard(thumbnail = thumbnail, onOpenMedbox = onOpenMedbox)
         }
 

@@ -1,5 +1,6 @@
 package com.pillbox.core.model.period
 
+import com.pillbox.core.model.store.RecoverableStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -7,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 经期模块的内存快照。
  *
- * 出区间与每日快记都在同一份快照里，界面读到的是一致的视图。
+ * 出血区间与每日快记都在同一份快照里，界面读到的是一致的视图。
  */
 data class PeriodRecords(
     val periods: List<BleedingPeriod> = emptyList(),
@@ -20,9 +21,9 @@ data class PeriodRecords(
  * 与药盒的 [com.pillbox.core.model.medbox.PillboxStore] 同构：
  * 实现可先发布内存快照、再异步落库；读取方只看这份快照。
  */
-interface PeriodStore {
+interface PeriodStore : RecoverableStore {
 
-    /** 当前快照。 */
+    /** 当前快照。读取成功前不能将占位快照视为没有记录。 */
     val records: StateFlow<PeriodRecords>
 
     /** 提交一份新快照；返回 false 表示未能接受，调用方保留上一份记录。 */

@@ -10,10 +10,14 @@ import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.contract.merge
 import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.model.store.StorageState
+import com.pillbox.core.model.store.savedState
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
@@ -39,6 +43,9 @@ class PeriodService(
      */
     private val medication: MedicationStatus? = null,
 ) : PeriodModule, DataClearTarget {
+
+    val storageState get() = store.storageState
+    fun retryStorage() = store.retry()
 
     private val records: PeriodRecords get() = store.records.value
 
@@ -87,6 +94,7 @@ class PeriodService(
         field: SymptomField,
         value: SymptomLevel?,
     ): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         // 快记只记录已经发生的事实，未来日期不能提前填写。
         if (date.isAfter(clock.today())) {
             return WriteResult.Error(Reason.FUTURE_SYMPTOM)
@@ -108,6 +116,7 @@ class PeriodService(
         records.periods.overlapping(from, to, clock.today())
 
     override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (date.isAfter(clock.today())) {
             return WriteResult.Error(Reason.INVALID_RANGE)
         }
@@ -127,6 +136,7 @@ class PeriodService(
     }
 
     override fun endBleeding(date: LocalDate): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (date.isAfter(clock.today())) {
             return WriteResult.Error(Reason.INVALID_RANGE)
         }
@@ -144,6 +154,7 @@ class PeriodService(
     }
 
     override fun upsertPeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val today = clock.today()
         val end = period.endDate
         if (end != null && end.isBefore(period.startDate)) {
@@ -156,6 +167,7 @@ class PeriodService(
     }
 
     override fun deletePeriod(id: String): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val periods = records.periods.filterNot { it.id == id }
         if (!store.save(records.copy(periods = periods))) {
             return WriteResult.Error(Reason.WRITE_FAILED)
@@ -169,7 +181,7 @@ class PeriodService(
     }
 
     /** 观察整个快照；界面据此重算月历与摘要。 */
-    fun observeRecords(): Flow<PeriodRecords> = store.records
+    fun observeRecords(): StateFlow<PeriodRecords> = store.records
 
     /**
      * 基于历史出血记录的日期估算。
@@ -179,12 +191,25 @@ class PeriodService(
      *
      * @param today 估算的参考日期，默认取时钟的今天。
      */
-    fun estimate(today: LocalDate = clock.today()): PeriodEstimate =
-        PeriodEstimator.estimate(
+    fun estimate(today: LocalDate = clock.today()): PeriodEstimate {
+        val pillState = medication?.storageState?.value ?: StorageState.SAVED
+        if (!store.isLoaded || !pillState.isLoaded || pillState == StorageState.CLEAR_FAILED ||
+            storageState.value == StorageState.CLEAR_FAILED
+        ) {
+            return PeriodEstimate(
+                condition = EstimateCondition.DATA_UNAVAILABLE,
+                range = null,
+                basis = null,
+                sampleCount = 0,
+                requiredSamples = PeriodEstimator.MIN_SAMPLES,
+            )
+        }
+        return PeriodEstimator.estimate(
             periods = records.periods,
             today = today,
             onMedication = medication?.isOnMedication(today) == true,
         )
+    }
 
     /**
      * 观察估算结果。
@@ -192,16 +217,14 @@ class PeriodService(
      * 记录变化或服药计划变化时都会重新计算，
      * 界面不需要自己判断何时重算。
      */
-    fun observeEstimate(today: LocalDate = clock.today()): Flow<PeriodEstimate> {
-        val medicationVersion = medication?.version ?: flowOf(0)
-        return combine(store.records, medicationVersion) { snapshot, _ ->
-            PeriodEstimator.estimate(
-                periods = snapshot.periods,
-                today = today,
-                onMedication = medication?.isOnMedication(today) == true,
-            )
-        }
-    }
+    fun observeEstimate(today: LocalDate = clock.today()): Flow<PeriodEstimate> =
+        // 空库恢复后快照可能不变，仍需随读取状态重新判断估算条件。
+        combine(
+            store.records,
+            storageState,
+            medication?.version ?: flowOf(0),
+            medication?.storageState ?: savedState,
+        ) { _, _, _, _ -> estimate(today) }.distinctUntilChanged()
 
     /** 观察闭区间内的出血区间。 */
     fun observePeriods(from: LocalDate, to: LocalDate): Flow<List<BleedingPeriod>> =

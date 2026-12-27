@@ -12,6 +12,7 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,6 +38,7 @@ data class PillboxView(
     val isCurrent: Boolean,
     val canStartNextBoard: Boolean,
     val hasRequestedDate: Boolean,
+    val reminderSettings: ReminderSettings,
 )
 
 /** 计划日期和归属日始终按本地日历保存，实际服用时点独立记录。 */
@@ -45,6 +47,9 @@ class PillboxService(
     private val store: PillboxStore,
     private val onRemindersChanged: () -> Unit = {},
 ) : PillboxModule, DataClearTarget {
+    override val storageState get() = store.storageState
+    fun retryStorage() = store.retry()
+
     private val records get() = store.records.value
 
     /**
@@ -63,6 +68,23 @@ class PillboxService(
 
     fun observeBoard(date: LocalDate?, today: LocalDate): Flow<PillboxView> =
         store.records.map { boardView(it, date, today) }
+
+    fun monthReview(month: YearMonth, today: LocalDate = clock.today()): PillMonthReview =
+        records.monthReview(month, today)
+
+    fun observeMonthReview(month: YearMonth, today: LocalDate): Flow<PillMonthReview> =
+        store.records.map { it.monthReview(month, today) }
+
+    private fun PillboxRecords.monthReview(month: YearMonth, today: LocalDate): PillMonthReview {
+        val range = month.atDay(1)..month.atEndOfMonth()
+        val slots = boards.asSequence()
+            .filter { it.startDate <= range.endInclusive && it.endDate >= range.start }
+            .flatMap { slotsOf(it, today) }
+            .filter { it.date in range }
+            .sortedBy { it.date }
+            .toList()
+        return PillMonthReview(month, today, slots)
+    }
 
     override fun todaySummary(): PillTodaySummary = todaySummary(records, clock.today())
 
@@ -120,6 +142,7 @@ class PillboxService(
     /** [date] 对应第 [index] 粒，可从手头已开封的药板开始记录。 */
     @Synchronized
     fun createBoard(date: LocalDate, index: Int): WriteResult<PillBoard> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (index !in 1..PillBoard.DEFAULT_PILL_COUNT) return WriteResult.Error(Reason.INVALID_BOARD_START)
         val start = try {
             date.minusDays((index - 1).toLong())
@@ -140,6 +163,7 @@ class PillboxService(
     /** 使用发起确认时的药板 ID，重复确认同一次换板只返回已创建的新板。 */
     @Synchronized
     fun startNextBoard(previousBoardId: String, start: LocalDate): WriteResult<PillBoard> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val current = data.currentBoard() ?: return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
         if (current.id != previousBoardId) {
@@ -157,6 +181,7 @@ class PillboxService(
 
     @Synchronized
     override fun markTaken(date: LocalDate): WriteResult<MedicationLog> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
         val localNow = now.atZone(clock.zone())
         return saveLog(date, localNow.toOffsetDateTime(), localNow.toLocalDate(), now)
@@ -165,12 +190,14 @@ class PillboxService(
     /** 补记或更正实际时点，保留原有归属日与记录 ID。 */
     @Synchronized
     fun recordTaken(date: LocalDate, actual: OffsetDateTime): WriteResult<MedicationLog> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
         return saveLog(date, actual, now.atZone(clock.zone()).toLocalDate(), now)
     }
 
     @Synchronized
     override fun undo(date: LocalDate): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val board = data.boardOn(date) ?: return WriteResult.Ok(Unit)
         // 没有记录时幂等成功：重复点击或过期重试都不该报错。
@@ -206,6 +233,7 @@ class PillboxService(
         enabled: Boolean,
         time: java.time.LocalTime?,
     ): WriteResult<ReminderSettings> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val data = records
         val current = data.reminderSettings
         val targetTime = time ?: current.time
@@ -300,6 +328,7 @@ class PillboxService(
             isCurrent = isCurrent,
             canStartNextBoard = canStartNextBoard,
             hasRequestedDate = requested != null,
+            reminderSettings = data.reminderSettings,
         )
     }
 

@@ -89,6 +89,17 @@ class TodayFlowTest {
     }
 
     @Test
+    fun earlierDoseDisplaysActualTimeIndependentlyOfReminder() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
+        compose.onNodeWithText("活性片 · 21:00 提醒").performScrollTo().assertIsDisplayed()
+        val tab = PillboxTab.MEDBOX
+        compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
+            .performScrollTo().performClick()
+        compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun marksAndUndoesTodaysPillFromTheTodayPage() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
         val initialLogs = store.records.value.logs

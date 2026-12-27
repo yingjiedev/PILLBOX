@@ -7,6 +7,8 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.MedicationLogStore
 import com.pillbox.core.model.store.PillBoardStore
 import com.pillbox.core.model.store.ReminderSettingsStore
+import com.pillbox.core.model.store.StorageState
+import kotlinx.coroutines.CompletableDeferred
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -123,7 +125,7 @@ class RoomPillboxStoreTest {
     }
 
     @Test
-    fun writeFailureIsReportedAndNextWriteIsRejected() = runTest {
+    fun writeFailureIsImmediateAndNewerSnapshotSupersedesIt() = runTest {
         val errors = mutableListOf<Throwable>()
         val logs = FakeLogStore()
         val failingLogs = object : MedicationLogStore by logs {
@@ -145,10 +147,111 @@ class RoomPillboxStoreTest {
 
         // 落库失败被上报，进程不崩。
         assertEquals(1, errors.size)
-        // 失败后的下一次写入被拒绝，调用方据此提示「保存失败，请重试」；再下一次放行。
-        assertFalse(store.save(PillboxRecords(listOf(board), board.id, listOf(log), settings)))
-        assertTrue(store.save(PillboxRecords(listOf(board), board.id, listOf(log), settings)))
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals("SAVE_FAILED", errors.single().message)
+        assertEquals(null, errors.single().cause)
+        assertTrue(store.save(PillboxRecords(listOf(board), board.id, emptyList(), settings)))
+        store.retry()
         store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertTrue(logs.logs.isEmpty())
+    }
+
+    @Test
+    fun initialReadFailureBlocksWritesAndRetryRecoversHistory() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        var reads = 0
+        val disk = object : PillBoardStore by boards {
+            override suspend fun boards(): List<PillBoard> {
+                check(++reads > 1)
+                return boards.boards()
+            }
+        }
+        val store = RoomPillboxStore(disk, FakeLogStore(listOf(log)), FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        assertEquals(StorageState.LOAD_FAILED, store.storageState.value)
+        assertFalse(store.save(PillboxRecords()))
+        repeat(2) { store.retry() }
+        store.awaitLoaded()
+        assertEquals(2, reads)
+        assertEquals(PillboxRecords(listOf(board), board.id, listOf(log), settings), store.records.value)
+    }
+
+    @Test
+    fun lateFailureCannotRestoreUndoneDoseOrOldBoard() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        val logs = FakeLogStore()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delayed = object : MedicationLogStore by logs {
+            override suspend fun upsertLog(log: MedicationLog): MedicationLog {
+                logs.upsertLog(log)
+                entered.complete(Unit)
+                release.await()
+                error("ambiguous commit")
+            }
+        }
+        val store = RoomPillboxStore(boards, delayed, FakeSettingsStore(), {}, backgroundScope)
+        store.awaitLoaded()
+        store.save(PillboxRecords(listOf(board), board.id, listOf(log)))
+        entered.await()
+        val next = board.copy(id = "new", startDate = board.endDate.plusDays(1))
+        val last = board.copy(id = "last", startDate = next.endDate.plusDays(1))
+        store.save(PillboxRecords(listOf(board, next), next.id))
+        val wanted = PillboxRecords(listOf(board, next, last), last.id, emptyList(), settings)
+        store.save(wanted)
+        release.complete(Unit)
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(wanted.boards, boards.boards)
+        assertEquals(last.id, boards.currentId)
+        assertTrue(logs.logs.isEmpty())
+    }
+
+    @Test
+    fun clearBlocksLaterWritesUntilRetryAndIgnoresLateSave() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var clears = 0
+        var disk: String? = null
+        val queue = SnapshotQueue("", backgroundScope, { "" }, {
+            if (it == "old") {
+                entered.complete(Unit)
+                gate.await()
+            }
+            disk = it
+        }, { check(++clears > 1); disk = null }, {})
+        queue.awaitLoaded()
+        queue.save("old")
+        entered.await()
+        queue.clear()
+        queue.save("new")
+        gate.complete(Unit)
+        queue.awaitPendingWrites()
+        assertEquals(StorageState.CLEAR_FAILED, queue.storageState.value)
+        assertEquals("new", queue.records.value)
+        repeat(2) { queue.retry() }
+        queue.awaitPendingWrites()
+        assertEquals(2, clears)
+        assertEquals("new", disk)
+    }
+
+    @Test
+    fun failingObserversCannotStallTheNextSaveOrRetry() = runTest {
+        var attempts = 0
+        var saved = ""
+        val queue = SnapshotQueue("", backgroundScope, { "" }, {
+            check(++attempts > 1)
+            saved = it
+        }, {}, { error("diagnostic") }, { error("notification") })
+        queue.awaitLoaded()
+        queue.save("change")
+        queue.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, queue.storageState.value)
+        queue.retry()
+        queue.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, queue.storageState.value)
+        assertEquals("change", saved)
     }
 
     private class FakeBoardStore(

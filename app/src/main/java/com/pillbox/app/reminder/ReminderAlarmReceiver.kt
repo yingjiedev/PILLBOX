@@ -48,7 +48,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? PillboxApplication ?: return
         // 读药盒模块的快照而不是直接查库：打卡先改内存快照再异步落库，
         // 刚打完卡就查库可能还是旧值，导致重复提醒。
+        if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
+        if (!app.pillbox.storageState.value.isLoaded) return
         val privacy = app.storage.privacySettings.settings()
         app.reminderScheduler.postIfScheduled(date) {
             postCurrentReminder(app, boardId, date, triggerAt, privacy)

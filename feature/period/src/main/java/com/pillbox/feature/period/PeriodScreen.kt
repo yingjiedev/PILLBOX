@@ -74,8 +74,6 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.MonthGrid
-import com.pillbox.core.model.period.PeriodEstimate
-import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.reviewMonth
 import java.time.DayOfWeek
@@ -110,8 +108,7 @@ fun PeriodScreen(
     LaunchedEffect(selected, month) { message = null }
 
     // 记录变化后从同一份持久化记录重算界面，不再依赖本地修订号。
-    val records by remember(period) { period.observeRecords() }
-        .collectAsState(initial = PeriodRecords())
+    val records by period.observeRecords().collectAsState()
 
     val review = remember(records, month, today) {
         records.reviewMonth(month, today)

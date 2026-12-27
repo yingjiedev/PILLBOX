@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -59,6 +62,7 @@ import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
@@ -67,6 +71,7 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -159,11 +164,23 @@ fun PillboxApp(
                 val storageState by focus.storageState.collectAsState()
                 val focusReady = storageState != FocusStorageState.LOADING &&
                     storageState != FocusStorageState.LOAD_FAILED
-                if (currentDestination?.route == PillboxRoute.TODAY ||
-                    currentDestination?.route == PillboxRoute.FOCUS ||
-                    storageState == FocusStorageState.CLEAR_FAILED
-                ) {
-                    FocusStorageNotice(storageState, focus::retryStorage)
+                val pillState by pillbox.storageState.collectAsState()
+                val periodState by period.storageState.collectAsState()
+                val route = currentDestination?.route
+                val home = route == PillboxRoute.TODAY
+                // 多个模块同时失败时仍保留页面操作空间，重试按钮分别指向各自的队列。
+                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                    if (home || PillboxTab.MEDBOX.matches(route) || pillState == StorageState.CLEAR_FAILED ||
+                        (PillboxTab.PERIOD.matches(route) && !pillState.isLoaded)
+                    ) {
+                        HealthStorageNotice("药盒", pillState, pillbox::retryStorage)
+                    }
+                    if (home || PillboxTab.PERIOD.matches(route) || periodState == StorageState.CLEAR_FAILED) {
+                        HealthStorageNotice("经期", periodState, period::retryStorage)
+                    }
+                    if (home || route == PillboxRoute.FOCUS || storageState == FocusStorageState.CLEAR_FAILED) {
+                        FocusStorageNotice(storageState, focus::retryStorage)
+                    }
                 }
                 NavHost(
                     navController = navController,
@@ -177,6 +194,8 @@ fun PillboxApp(
                                 period = period,
                                 focus = focus,
                                 focusReady = focusReady,
+                                pillReady = pillState.isLoaded,
+                                periodReady = periodState.isLoaded,
                                 today = today,
                                 onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
                                 onOpenBackfill = { date ->
@@ -200,7 +219,7 @@ fun PillboxApp(
                     }
                     composable(PillboxRoute.PILLBOX) {
                         key(dataGeneration.intValue) {
-                            MedboxDestination(
+                            if (pillState.isLoaded) MedboxDestination(
                                 pillbox, medicationClock, today, date = null,
                                 onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                                 onOpenCurrentBoard = {},
@@ -214,7 +233,7 @@ fun PillboxApp(
                     ) { entry ->
                         val date = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                         key(dataGeneration.intValue) {
-                            MedboxDestination(
+                            if (pillState.isLoaded) MedboxDestination(
                                 pillbox, medicationClock, today, date,
                                 onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                                 onOpenCurrentBoard = {
@@ -228,7 +247,7 @@ fun PillboxApp(
                     }
                     composable(PillboxRoute.PERIOD) {
                         key(dataGeneration.intValue) {
-                            PeriodScreen(
+                            if (periodState.isLoaded) PeriodScreen(
                                 period = period,
                                 today = today,
                             )
@@ -244,7 +263,7 @@ fun PillboxApp(
                             ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                             ?: today
                         key(dataGeneration.intValue) {
-                            PeriodScreen(
+                            if (periodState.isLoaded) PeriodScreen(
                                 period = period,
                                 today = today,
                                 initialDate = initialDate,
@@ -261,6 +280,8 @@ fun PillboxApp(
                             privacySettings = storage.privacySettings,
                             dataOwner = storage.dataOwner,
                             focusStorageState = storageState,
+                            pillStorageState = pillState,
+                            periodStorageState = periodState,
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -276,29 +297,27 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // 周统计与历史跟随当前浏览的周与日期；改动会话后由同一份快照重算。
-    // 跨过午夜后「今天」变了，浏览的周也回到新的一周，避免停留在昨天那一周。
+    // 周、月各自浏览。进入新的自然月时回到当月。
     var weekAnchor by remember(today) { mutableStateOf(today) }
+    val currentMonth = YearMonth.from(today)
+    var monthAnchor by remember(currentMonth) { mutableStateOf(currentMonth) }
     // 用户选中的历史日期；选中的那天没有记录时回退到最近一个有记录的日期。
     var selectedHistoryDate by remember { mutableStateOf<LocalDate?>(null) }
     var editing by remember { mutableStateOf<FocusSession?>(null) }
     var deleting by remember { mutableStateOf<FocusSession?>(null) }
 
-    val sessions by remember(focus, today) { focus.observeSessionsOn(today) }
-        .collectAsState(initial = focus.sessionsOn(today))
-    val week by remember(focus, weekAnchor) { focus.observeWeekSummary(weekAnchor) }
-        .collectAsState(initial = focus.weekSummary(weekAnchor))
-    val historyDates by remember(focus) { focus.observeSessionDates() }
-        .collectAsState(initial = focus.sessionDates())
+    // 统一跟随会话快照刷新。切换日期时立即读取对应明细，计时每秒跳动时不重算历史。
+    val revision by focus.version.collectAsState(0)
+    val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
+    val sessions = remember(focus, today, revision) { focus.sessionsOn(today) }
+    val week = remember(focus, weekAnchor, revision) { focus.weekSummary(weekAnchor) }
+    val month = remember(focus, monthAnchor, revision) { focus.monthSummary(monthAnchor) }
+    val historyDates = remember(focus, revision) { focus.sessionDates() }
     // 选中的那天若已没有记录（例如刚被删空），回退到最近一个有记录的日期。
     val historyDate = selectedHistoryDate?.takeIf { historyDates.contains(it) }
         ?: historyDates.firstOrNull()
         ?: today
-    val historySessions by remember(focus, historyDate) { focus.observeSessionsOn(historyDate) }
-        .collectAsState(initial = focus.sessionsOn(historyDate))
-    // 跨午夜时，暂停和结算改变的是前一天的会话，今天的列表可能一直为空。
-    val revision by focus.version.collectAsState(0)
-    val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
+    val historySessions = remember(focus, historyDate, revision) { focus.sessionsOn(historyDate) }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
     LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
@@ -324,6 +343,8 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         today = today,
         week = week,
         canGoNextWeek = canGoNextWeek,
+        month = month,
+        onSelectMonth = { monthAnchor = it.coerceAtMost(currentMonth) },
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,
@@ -385,6 +406,8 @@ private fun TodayDestination(
     period: PeriodModule,
     focus: FocusModule,
     focusReady: Boolean,
+    pillReady: Boolean,
+    periodReady: Boolean,
     today: LocalDate,
     onOpenMedbox: () -> Unit,
     onOpenBackfill: (LocalDate) -> Unit,
@@ -398,7 +421,7 @@ private fun TodayDestination(
         combine(pillbox.version, period.version, focus.version) { p, s, f -> p + s + f }
     }.collectAsState(0)
 
-    val overview = remember(revision, today, focusReady) {
+    val overview = remember(revision, today, focusReady, pillReady, periodReady) {
         TodayOverview.of(
             medication = pillbox.summaryOn(today),
             period = period.todaySummary(),
@@ -415,6 +438,8 @@ private fun TodayDestination(
         onMarkTaken = { pillbox.markTaken(today) },
         onUndo = { pillbox.undo(today) },
         focusReady = focusReady,
+        pillReady = pillReady,
+        periodReady = periodReady,
         onStartFocus = {
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
         },

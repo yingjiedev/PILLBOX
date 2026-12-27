@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +27,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +52,7 @@ import com.pillbox.core.designsystem.component.PillboxStatTile
 import com.pillbox.core.designsystem.component.PillboxStatusChip
 import com.pillbox.core.designsystem.component.PillboxTimerRing
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusTodaySummary
@@ -54,6 +60,8 @@ import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
 import java.time.LocalDate
+import java.time.YearMonth
+import kotlinx.coroutines.launch
 
 /**
  * 专注页。
@@ -68,6 +76,8 @@ fun FocusScreen(
     today: LocalDate,
     week: FocusWeekSummary,
     canGoNextWeek: Boolean,
+    month: FocusMonthSummary,
+    onSelectMonth: (YearMonth) -> Unit,
     historyDates: List<LocalDate>,
     historyDate: LocalDate,
     historySessions: List<FocusSession>,
@@ -165,9 +175,29 @@ fun FocusScreen(
             onNextWeek = onNextWeek,
         )
 
+        val dateList = rememberLazyListState()
+        val firstSession = remember { BringIntoViewRequester() }
+        val scope = rememberCoroutineScope()
+        FocusMonthCard(
+            summary = month,
+            currentMonth = YearMonth.from(today),
+            onSelectMonth = onSelectMonth,
+            onViewDay = { date ->
+                // 重选同一天也要把已滑出屏幕的日期和第一段会话带回视野。
+                val index = historyDates.indexOf(date)
+                if (index >= 0) {
+                    dateList.requestScrollToItem(index)
+                    onSelectHistoryDate(date)
+                    scope.launch { firstSession.bringIntoView() }
+                }
+            },
+        )
+
         FocusHistoryCard(
             today = today,
             dates = historyDates,
+            dateList = dateList,
+            firstSessionModifier = Modifier.bringIntoViewRequester(firstSession),
             selectedDate = historyDate,
             sessions = historySessions,
             onSelectDate = onSelectHistoryDate,

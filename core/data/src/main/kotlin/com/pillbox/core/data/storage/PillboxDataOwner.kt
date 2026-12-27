@@ -54,13 +54,15 @@ class PillboxDataOwner(
     }
 
     override suspend fun clearAll() {
+        // 数据库事务挂起期间页面可能销毁，仍需复位发起清除时的模块。
+        val registered = targets.toList()
         // 1. 先取消通知，避免清除后仍收到旧提醒。
         reminderScheduler.cancelAll()
         // 2. 单事务清空记录与设置；失败则旧数据保持不变。
         cleaner.clearAll()
         // 3. 复位各模块缓存与摘要；单个模块失败不影响其余模块。
         val failures = mutableListOf<Throwable>()
-        targets.forEach { target ->
+        registered.forEach { target ->
             try {
                 target.onDataCleared()
             } catch (e: CancellationException) {

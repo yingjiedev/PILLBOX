@@ -29,7 +29,7 @@ object FocusWeek {
 }
 
 /**
- * 某一天在周统计里的合计。
+ * 周统计和月统计共用的每日合计。
  *
  * @param date 本地日历日期。
  * @param totalSeconds 该日已完成的会话合计秒数。
@@ -40,6 +40,23 @@ data class FocusDayStat(
     val totalSeconds: Int,
     val sessionCount: Int,
 )
+
+/** 只按保存的归属日分组。先加秒数，展示时再换算成分钟。 */
+internal fun completedDayStats(
+    sessions: List<FocusSession>,
+    firstDay: LocalDate,
+    dayCount: Int,
+): List<FocusDayStat> {
+    val range = firstDay..firstDay.plusDays(dayCount - 1L)
+    val byDay = sessions.asSequence()
+        .filter { it.status == FocusStatus.COMPLETED && it.date in range }
+        .groupBy { it.date }
+    return List(dayCount) { offset ->
+        val date = firstDay.plusDays(offset.toLong())
+        val completed = byDay[date].orEmpty()
+        FocusDayStat(date, completed.sumOf { it.activeSeconds }, completed.size)
+    }
+}
 
 /**
  * 一周的专注统计。
@@ -88,17 +105,7 @@ object FocusWeeklyStats {
      */
     fun summarize(sessions: List<FocusSession>, date: LocalDate): FocusWeekSummary {
         val start = FocusWeek.startOf(date)
-        val days = (0 until FocusWeek.DAYS_IN_WEEK).map { offset ->
-            val day = start.plusDays(offset)
-            val completed = sessions.filter {
-                it.date == day && it.status == FocusStatus.COMPLETED
-            }
-            FocusDayStat(
-                date = day,
-                totalSeconds = completed.sumOf { it.activeSeconds },
-                sessionCount = completed.size,
-            )
-        }
+        val days = completedDayStats(sessions, start, FocusWeek.DAYS_IN_WEEK.toInt())
         return FocusWeekSummary(
             weekStart = start,
             totalSeconds = days.sumOf { it.totalSeconds },

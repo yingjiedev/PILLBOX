@@ -3,6 +3,7 @@ package com.pillbox.core.model.reminder
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -54,6 +55,8 @@ class ReminderCoordinator(
      */
     @Synchronized
     override fun refresh() {
+        // 读取失败不是空计划。写入尚未确认时保留最后一次成功排期。
+        if (pillbox.storageState.value != StorageState.SAVED) return
         val today = clock.today()
         val through = today.plusDays((windowDays - 1).toLong())
         val plan = pillbox.reminderPlan(today, through)

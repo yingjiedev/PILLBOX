@@ -2,6 +2,8 @@ package com.pillbox.core.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
+import com.pillbox.core.model.store.StorageState
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
@@ -9,10 +11,16 @@ import com.pillbox.core.data.store.RoomMedicationLogStore
 import com.pillbox.core.data.store.RoomPillBoardStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.data.store.RoomReminderSettingsStore
+import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxRecords
+import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.testing.FakeReminderScheduler
 import com.pillbox.core.testing.SampleData
 import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -113,6 +121,105 @@ class RoomPillboxStorePersistenceTest {
         assertEquals(PillboxRecords(), reopened.records.value)
     }
 
+    @Test
+    fun partialWriteRollsBackAndLostConfirmationRetriesWithoutDuplicatingRows() = runBlocking {
+        val db = open()
+        var attempt = 0
+        val store = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                attempt++
+                db.withTransaction {
+                    write()
+                    check(attempt > 1)
+                }
+                check(attempt > 2)
+            },
+        )
+        store.awaitLoaded()
+        val board = SampleData.boardA()
+        val next = board.copy(id = "board-next", startDate = board.endDate.plusDays(1))
+        val wanted = PillboxRecords(
+            listOf(board, next), next.id, listOf(SampleData.baseDoseLog()),
+            ReminderSettings(true, LocalTime.of(20, 45)),
+        )
+        store.save(wanted)
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertTrue(db.boardDao().all().isEmpty())
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(2, db.boardDao().all().size)
+        repeat(2) { store.retry() }
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        db.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertEquals(wanted, restored.records.value)
+        val clock = FixedClock(SampleData.at(2026, 12, 24, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val review = PillboxService(clock, restored).monthReview(YearMonth.of(2026, 12))
+        assertEquals(1, review.recordedDays)
+        assertEquals(23, review.unrecordedDays)
+        assertEquals(7, review.futureDays)
+        assertEquals(next.id, review.slots[22].boardId)
+    }
+
+    @Test
+    fun failedChangesOnlyReplaceTheReminderPlanAfterRetry() = runBlocking {
+        val db = open()
+        val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val scheduler = FakeReminderScheduler()
+        var coordinator: ReminderCoordinator? = null
+        var fail = false
+        val store = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                db.withTransaction {
+                    write()
+                    check(!fail) { "SYNTHETIC_PRIVATE_VALUE" }
+                }
+            },
+            onSaved = { coordinator?.refresh() },
+        )
+        store.awaitPendingWrites()
+        val service = PillboxService(clock, store) { coordinator?.refresh() }
+        coordinator = ReminderCoordinator(clock, scheduler, service)
+        val today = clock.today()
+        service.createBoard(today, 13)
+        service.updateReminder(true, LocalTime.of(21, 0))
+        store.awaitPendingWrites()
+        assertEquals(today, scheduler.lastPlan?.dates?.first())
+
+        suspend fun failThenRetry(action: () -> Unit) {
+            val previous = scheduler.lastPlan
+            fail = true
+            action()
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+            assertEquals(previous, scheduler.lastPlan)
+            fail = false
+            repeat(2) { service.retryStorage() }
+            store.awaitPendingWrites()
+            assertEquals(StorageState.SAVED, store.storageState.value)
+        }
+        failThenRetry { service.markTaken(today) }
+        assertEquals(today.plusDays(1), scheduler.lastPlan?.dates?.first())
+        failThenRetry { service.undo(today) }
+        assertEquals(today, scheduler.lastPlan?.dates?.first())
+        val newTime = LocalTime.of(20, 45)
+        failThenRetry { service.updateReminder(true, newTime) }
+        assertEquals(newTime, scheduler.lastPlan?.time)
+        db.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertTrue(restored.records.value.logs.isEmpty())
+        assertEquals(ReminderSettings(true, newTime), restored.records.value.reminderSettings)
+    }
+
     private fun open(): PillboxDatabase =
         Room.databaseBuilder(context, PillboxDatabase::class.java, DB_NAME)
             .build()
@@ -122,7 +229,8 @@ class RoomPillboxStorePersistenceTest {
         boards = RoomPillBoardStore(database),
         logs = RoomMedicationLogStore(database),
         reminderSettings = RoomReminderSettingsStore(database),
-        clearAll = { database.maintenanceDao().clearAll() },
+        clearAll = { database.maintenanceDao().clearMedicationData() },
+        transaction = { database.withTransaction { it() } },
     )
 
     private companion object {

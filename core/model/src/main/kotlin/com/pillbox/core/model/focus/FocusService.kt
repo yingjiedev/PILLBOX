@@ -10,6 +10,7 @@ import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.store.DataClearTarget
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +75,10 @@ class FocusService(
     /** 指定日期所在周的统计，只读。 */
     override fun weekSummary(date: LocalDate): FocusWeekSummary =
         FocusWeeklyStats.summarize(sessions, date)
+
+    /** 与日、周统计共用当前快照，不另存月合计。 */
+    fun monthSummary(month: YearMonth): FocusMonthSummary =
+        FocusMonthlyStats.summarize(sessions, month)
 
     /** 闭区间内的会话，按开始时间升序；只读。 */
     override fun sessionsIn(from: LocalDate, to: LocalDate): List<FocusSession> =

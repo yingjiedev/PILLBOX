@@ -5,6 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.store.RoomPillboxStore
+import com.pillbox.core.model.medbox.PillboxRecords
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.DataClearTarget
@@ -85,6 +89,56 @@ class PillboxStorageClearTest {
 
         assertEquals(1, scheduler.cancelAllCount)
         assertEquals(1, resetCalls)
+    }
+
+    @Test
+    fun lateMedicationRetryCannotDeleteNewPeriodFocusOrPrivacyAfterGlobalClear() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val disk = PillboxStorage.create(context, scheduler)
+        storage = disk
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var first = true
+        val store = RoomPillboxStore(
+            disk.boards, disk.medicationLogs, disk.reminderSettings,
+            clearAll = disk::clearMedicationData,
+            transaction = { write ->
+                if (first) {
+                    first = false
+                    error("simulate failure")
+                }
+                entered.complete(Unit)
+                release.await()
+                disk.writeSnapshot(write)
+            },
+        )
+        store.awaitLoaded()
+        disk.dataOwner.register(DataClearTarget { store.clear() })
+        val board = SampleData.boardA()
+        store.save(PillboxRecords(listOf(board), board.id, listOf(SampleData.baseDoseLog())))
+        store.awaitPendingWrites()
+        store.retry()
+        try {
+            withTimeout(5000) { entered.await() }
+            disk.dataOwner.clearAll()
+            disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
+            disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+            disk.focusSessions.upsertSession(SampleData.baseFocusSession())
+            disk.privacySettings.upsertSettings(PrivacySettings(true))
+        } finally {
+            release.complete(Unit)
+        }
+        store.awaitPendingWrites()
+        disk.close()
+        val restored = PillboxStorage.create(context, scheduler)
+        storage = restored
+        assertTrue(restored.boards.boards().isEmpty())
+        assertNull(restored.medicationLogs.logOn(board.id, SampleData.BASE_DATE))
+        assertEquals(SampleData.baseSymptom(), restored.symptomDays.symptomOn(SampleData.BASE_DATE))
+        assertEquals(listOf(SampleData.baseFocusSession()), restored.focusSessions.allSessions())
+        assertEquals(listOf(SampleData.ongoingBleeding()),
+            restored.bleedingPeriods.periodsOverlapping(SampleData.BASE_DATE, SampleData.BASE_DATE))
+        assertTrue(restored.privacySettings.settings().showReminderDetailsOnLockScreen)
     }
 
     @Test

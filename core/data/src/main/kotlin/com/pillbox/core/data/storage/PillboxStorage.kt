@@ -2,6 +2,7 @@ package com.pillbox.core.data.storage
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PillboxMigrations
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
@@ -51,6 +52,10 @@ class PillboxStorage private constructor(
     fun close() {
         database.close()
     }
+
+    suspend fun writeSnapshot(block: suspend () -> Unit) = database.withTransaction { block() }
+
+    suspend fun clearMedicationData() = database.maintenanceDao().clearMedicationData()
 
     /** 仅清空业务记录与设置，不取消通知也不回调模块；供已持有写队列的模块复用。 */
     suspend fun clearBusinessData() {

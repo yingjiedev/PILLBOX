@@ -30,7 +30,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +64,10 @@ import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
@@ -82,21 +87,34 @@ fun MedboxScreen(
     reminder: ReminderControl? = null,
 ) {
     val board = view.board
-    var selectedDate by rememberSaveable(requestedDate) { mutableStateOf(requestedDate?.toString()) }
+    var selectedDate by rememberSaveable(requestedDate) {
+        mutableStateOf(requestedDate?.takeIf { view.hasRequestedDate }?.toString())
+    }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
     var showGuidance by remember { mutableStateOf(false) }
     var segment by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
+    var monthKey by rememberSaveable(requestedDate) {
+        mutableStateOf(requestedDate?.let { YearMonth.from(it).toString() })
+    }
+    val month = monthKey?.let(YearMonth::parse) ?: YearMonth.from(today)
+    val review = key(module, month, today) {
+        val flow = remember { module.observeMonthReview(month, today) }
+        flow.collectAsState(initial = remember { module.monthReview(month, today) }).value
+    }
+
     // 今天的那一粒可能属于刚换下的上一块板；它不在当前板网格里，但「今天」按钮仍能定位并补记。
     val todaySlot = view.todaySlot
     val selectedSlot = view.slots.firstOrNull { it.date.toString() == selectedDate }
         ?: todaySlot?.takeIf { it.date.toString() == selectedDate }
+        ?: review.slots.firstOrNull { it.date.toString() == selectedDate }
 
     // 日期直达弹窗接管触摸前，连点的第二次可能落到下层药板。关闭前锁定原计划日。
     fun selectDate(date: LocalDate) {
-        if (selectedSlot == null) selectedDate = date.toString()
+        // 点击时读取最新选择。补记会使日历重组，此时捕获的 selectedSlot 在弹窗关闭后可能过期。
+        if (selectedDate == null) selectedDate = date.toString()
     }
 
     Column(
@@ -215,8 +233,14 @@ fun MedboxScreen(
 
             BoardStatsCard(
                 slots = view.slots,
-                reminder = reminder,
+                settings = view.reminderSettings,
                 onShowGuidance = { showGuidance = true },
+            )
+
+            PillMonthCard(
+                review = review,
+                onMonth = { monthKey = it?.toString() },
+                onSelect = ::selectDate,
             )
 
             if (view.history.any { it.id != board.id }) {
@@ -266,7 +290,7 @@ fun MedboxScreen(
 
         // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
         if (board != null) {
-            reminder?.let { ReminderCard(control = it) }
+            reminder?.let { ReminderCard(control = it, settings = view.reminderSettings) }
         }
     }
 
@@ -508,15 +532,15 @@ private fun PillDot(
 @Composable
 private fun BoardStatsCard(
     slots: List<PillSlot>,
-    reminder: ReminderControl?,
+    settings: ReminderSettings,
     onShowGuidance: () -> Unit,
 ) {
     val activeTotal = slots.count { it.kind == PillKind.ACTIVE }
     val activeTaken = slots.count { it.kind == PillKind.ACTIVE && it.log != null }
     val placeboTotal = slots.count { it.kind == PillKind.PLACEBO }
     val placeboTaken = slots.count { it.kind == PillKind.PLACEBO && it.log != null }
-    val settings = reminder?.settings()
-    val reminderTime = settings?.time?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "—"
+    val reminderTime = settings.time?.takeIf { settings.enabled }
+        ?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "—"
 
     PillboxCard {
         Column(
@@ -644,6 +668,19 @@ private fun PillDetails(
             ) {
                 Text("计划日期 ${slot.date}")
                 Text(slot.status(today))
+                // 弹窗打开时页面顶部的提示不可操作。
+                val state by module.storageState.collectAsState()
+                when (state) {
+                    StorageState.PENDING -> Text("正在保存记录…")
+                    StorageState.SAVE_FAILED, StorageState.CLEAR_FAILED -> {
+                        Text(
+                            if (state == StorageState.CLEAR_FAILED) "药盒清除尚未完成。" else "记录尚未保存，退出后可能丢失。",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = module::retryStorage) { Text("重试保存") }
+                    }
+                    else -> Unit
+                }
                 if (log != null) {
                     Text("实际服用 ${log.actualTime().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"))}")
                 }
@@ -677,7 +714,7 @@ private fun PillDetails(
     )
 }
 
-private fun PillSlot.status(today: LocalDate): String = when {
+internal fun PillSlot.status(today: LocalDate): String = when {
     log != null -> "已服用"
     date > today -> "计划中"
     else -> "未记录"

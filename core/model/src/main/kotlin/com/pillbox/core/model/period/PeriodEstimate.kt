@@ -61,10 +61,13 @@ data class EstimateBasis(
 /**
  * 估算的显示条件。
  *
- * 四种条件互斥，按固定优先级判定，
+ * 各条件互斥，按固定优先级判定，
  * 每种条件在经期页有各自不同的说明。
  */
 enum class EstimateCondition {
+
+    /** 经期或药盒记录尚不可用，不判断样本数量或服药状态。 */
+    DATA_UNAVAILABLE,
 
     /** 记录足够且周期长度稳定：给出范围与依据。 */
     SUFFICIENT,
@@ -96,7 +99,7 @@ data class PeriodEstimate(
     /** 估算依据与不确定性；历史不足时为 null。 */
     val basis: EstimateBasis?,
 
-    /** 已有的周期样本数。 */
+    /** 已有的周期样本数。记录不可用时占位为 0，不用于显示。 */
     val sampleCount: Int,
 
     /** 给出估算所需的最少样本数。 */

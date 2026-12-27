@@ -23,7 +23,9 @@ class ReminderRescheduleWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? PillboxApplication ?: return Result.success()
+        if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
+        if (!app.pillbox.storageState.value.isLoaded) return Result.retry()
         app.reminderCoordinator.refresh()
         return Result.success()
     }

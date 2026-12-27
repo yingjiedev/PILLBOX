@@ -52,6 +52,8 @@ class MedboxFlowTest {
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
         }
+        // 大字号药板同时需要纵向和横向滚动，先将药板下沿带到视口。
+        compose.onNodeWithText("活性粉片").performScrollTo()
         compose.onNodeWithContentDescription("第 28 粒，", substring = true)
             .performScrollTo().performClick()
         compose.onNodeWithText("计划日期 2026-12-22").assertIsDisplayed()

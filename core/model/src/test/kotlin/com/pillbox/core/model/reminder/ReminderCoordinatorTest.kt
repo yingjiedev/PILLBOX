@@ -4,6 +4,9 @@ import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.medbox.PillboxStore
+import com.pillbox.core.model.store.StorageState
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -30,6 +33,31 @@ class ReminderCoordinatorTest {
     private var refreshCount = 0
     private val service = PillboxService(clock, store) { refreshCount++ }
     private val coordinator = ReminderCoordinator(clock, scheduler, service)
+
+    @Test
+    fun `未知或未保存的计划不会撤销已有提醒`() {
+        val progress = MutableStateFlow(StorageState.LOAD_FAILED)
+        val recovering = object : PillboxStore by store {
+            override val storageState = progress
+            override val isLoaded get() = progress.value.isLoaded
+        }
+        val medication = PillboxService(clock, recovering)
+        val control = ReminderCoordinator(clock, scheduler, medication)
+        val today = clock.today()
+        assertEquals(WriteResult.Error(WriteResult.Reason.WRITE_FAILED), medication.createBoard(today, 1))
+        assertEquals(WriteResult.Error(WriteResult.Reason.WRITE_FAILED), medication.undo(today))
+        control.refresh()
+        progress.value = StorageState.PENDING
+        control.refresh()
+        progress.value = StorageState.SAVE_FAILED
+        control.refresh()
+        assertEquals(0, scheduler.cancelAllCount)
+        givenBoard()
+        givenReminderTime(LocalTime.of(21, 0))
+        progress.value = StorageState.SAVED
+        control.refresh()
+        assertEquals(7, scheduler.lastPlan?.dates?.size)
+    }
 
     @Test
     fun `没有药板时取消全部排期`() {
