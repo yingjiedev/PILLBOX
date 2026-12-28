@@ -166,6 +166,14 @@ fun PeriodScreen(
 
     var tab by rememberSaveable { mutableStateOf(if (initialSection == PeriodSection.SYMPTOMS) 1 else 0) }
     val scrollState = rememberScrollState()
+    // 首次填写或清空最后一项时，上方回顾会伸缩。沿用快记到页尾的距离。
+    var symptomBottomOffset by remember(selected) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(selectedSymptom) {
+        val offset = symptomBottomOffset ?: return@LaunchedEffect
+        symptomBottomOffset = null
+        withFrameNanos { }
+        if (!scrollState.isScrollInProgress) scrollState.scrollTo(scrollState.maxValue - offset)
+    }
     val scope = rememberCoroutineScope()
     val calendarRequester = remember { BringIntoViewRequester() }
     val bleedingRequester = remember { BringIntoViewRequester() }
@@ -289,7 +297,10 @@ fun PeriodScreen(
             onSelectMonth = ::showMonth,
             symptom = selectedSymptom,
             onSelect = { field, value ->
-                refresh(period.setSymptom(selected, field, value))
+                val offset = scrollState.maxValue - scrollState.value
+                val result = period.setSymptom(selected, field, value)
+                if (result is WriteResult.Ok) symptomBottomOffset = offset
+                refresh(result)
             },
             modifier = Modifier.focusRequester(symptomFocus),
             headerModifier = Modifier.bringIntoViewRequester(symptomRequester),
@@ -889,7 +900,7 @@ private fun weekdayName(date: LocalDate): String =
 internal fun formatDay(date: LocalDate): String = "${date.monthValue} 月 ${date.dayOfMonth} 日"
 
 /** 带年份的日期，用于编辑，例如「2026 年 12 月 7 日」。 */
-private fun formatFullDay(date: LocalDate): String =
+internal fun formatFullDay(date: LocalDate): String =
     "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
 /**
  * 日历选择器使用 UTC 零点表示日期，转换时也按 UTC 取日期，不引入设备时区。

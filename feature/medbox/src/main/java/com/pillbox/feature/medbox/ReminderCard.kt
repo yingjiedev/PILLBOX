@@ -1,9 +1,9 @@
 package com.pillbox.feature.medbox
 
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.PillboxSectionTitle
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.reminder.PermissionState
@@ -91,6 +93,8 @@ fun rememberReminderUiState(control: ReminderControl): ReminderUiState {
     return state
 }
 
+private enum class ReminderEdit { TIME, ENABLE }
+
 /**
  * 服药提醒设置。
  *
@@ -114,19 +118,16 @@ internal fun ReminderCard(
         }
     }
 
-    /**
-     * 选时间：未设置过时从默认时间开始。
-     *
-     * @param enableAfter 选完时间后直接开启提醒；从开关失败路径进来时为 true，
-     * 这样用户不必先选时间再点一次开关。
-     */
-    fun openTimePicker(enableAfter: Boolean = false) {
-        val current = settings.time ?: DEFAULT_REMINDER_TIME
-        TimePickerDialog(
-            context,
-            { _, hour, minute ->
-                val targetEnabled = enableAfter || settings.enabled
-                val result = control.update(targetEnabled, LocalTime.of(hour, minute))
+    var editing by rememberSaveable { mutableStateOf<ReminderEdit?>(null) }
+    editing?.let { mode ->
+        ReminderTimeDialog(
+            initial = settings.time ?: DEFAULT_REMINDER_TIME,
+            enableAfter = mode == ReminderEdit.ENABLE,
+            onDismiss = { editing = null },
+            onConfirm = { time ->
+                editing = null
+                val targetEnabled = mode == ReminderEdit.ENABLE || settings.enabled
+                val result = control.update(targetEnabled, time)
                 if (result is WriteResult.Ok) {
                     message = null
                     state.readAvailability()
@@ -137,10 +138,7 @@ internal fun ReminderCard(
                     message = "提醒时间保存失败，请重试。"
                 }
             },
-            current.hour,
-            current.minute,
-            true,
-        ).show()
+        )
     }
 
     PillboxCard(modifier = modifier) {
@@ -148,17 +146,7 @@ internal fun ReminderCard(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "服药提醒",
-                style = MaterialTheme.typography.titleMedium,
-                color = PillboxColor.OnSurface,
-            )
-            Text(
-                text = "点击通知可打开当天的打卡页。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-
+            PillboxSectionTitle("服药提醒")
             val enabled = settings.enabled
             Row(
                 modifier = Modifier
@@ -176,8 +164,7 @@ internal fun ReminderCard(
                                     requestNotificationPermission()
                                 }
                             } else if (result == WriteResult.Error(WriteResult.Reason.INVALID_REMINDER_TIME)) {
-                                message = "先选一个提醒时间，再开启每日提醒。"
-                                openTimePicker(enableAfter = true)
+                                editing = ReminderEdit.ENABLE
                             } else {
                                 message = "提醒开关保存失败，请重试。"
                             }
@@ -197,7 +184,11 @@ internal fun ReminderCard(
                         color = PillboxColor.OnSurface,
                     )
                     Text(
-                        text = "关闭时保留上次设置的时间",
+                        text = when {
+                            enabled -> "已开启，点通知去打卡"
+                            settings.time != null -> "已关闭，保留上次设置的时间"
+                            else -> "开启时可选择提醒时间"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PillboxColor.OnSurfaceVariant,
                     )
@@ -205,8 +196,10 @@ internal fun ReminderCard(
                 Switch(checked = enabled, onCheckedChange = null)
             }
 
+            HorizontalDivider(color = PillboxColor.Divider)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "编辑提醒时间") { editing = ReminderEdit.TIME },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -221,13 +214,16 @@ internal fun ReminderCard(
                     )
                     Text(
                         text = settings.time?.format(TIME_FORMAT) ?: "尚未设置",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
+                        style = if (settings.time == null) MaterialTheme.typography.bodyMedium
+                        else MaterialTheme.typography.headlineMedium,
+                        color = if (settings.time == null) PillboxColor.OnSurfaceVariant else PillboxColor.Accent,
                     )
                 }
-                TextButton(onClick = { openTimePicker() }) {
-                    Text(if (settings.time == null) "设置时间" else "修改")
-                }
+                Text(
+                    text = if (settings.time == null) "设置时间" else "修改",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PillboxColor.Accent,
+                )
             }
 
             if (state.scheduleStatus == ReminderScheduleStatus.FAILED) {
