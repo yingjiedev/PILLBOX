@@ -106,6 +106,38 @@ class ReminderPermissionRaceTest {
     }
 
     @Test
+    fun clockRollbackAndSchedulerReopenNeverRearmADeliveredDay() {
+        val today = clock.today()
+        val tomorrow = today.plusDays(1)
+        val time = LocalTime.of(21, 0)
+        val plan = ReminderPlan(true, time, "synthetic", listOf(today, tomorrow))
+        scheduler.schedule(plan)
+        clock.instant = today.atTime(time).toInstant(ZoneOffset.UTC)
+        var deliveries = 0
+        repeat(2) { scheduler.postIfScheduled(today) { deliveries++; true } }
+        assertEquals(1, deliveries)
+
+        clock.instant = clock.instant.minusSeconds(60)
+        val reopened = PlatformReminderScheduler(context, clock, alarms = alarms)
+        alarms.exactAllowed = false
+        reopened.schedule(plan)
+        assertAlarms(listOf(tomorrow), time, exact = false)
+        alarms.exactAllowed = true
+        reopened.schedule(plan)
+        assertAlarms(listOf(tomorrow), time, exact = true)
+        reopened.postIfScheduled(today) { error("已投递的日期不应重复通知") }
+        val state = ReminderStateStore(context)
+        assertEquals(setOf(tomorrow.toEpochDay()), state.scheduledDates())
+        assertEquals(setOf(today.toEpochDay(), tomorrow.toEpochDay()), state.cleanupDates())
+
+        // 打卡后撤销已发通知，再撤销打卡也不重复提醒。
+        reopened.schedule(plan.copy(dates = listOf(tomorrow)))
+        assertEquals(setOf(tomorrow.toEpochDay()), state.cleanupDates())
+        reopened.schedule(plan)
+        assertAlarms(listOf(tomorrow), time, exact = true)
+    }
+
+    @Test
     fun partialScheduleThenTimeChangeReplacesEveryAlarmAndClearCanBeRetried() {
         val today = clock.today()
         val dates = (0L..6L).map(today::plusDays)

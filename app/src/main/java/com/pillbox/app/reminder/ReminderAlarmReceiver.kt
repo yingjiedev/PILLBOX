@@ -51,9 +51,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
         if (!app.pillbox.storageState.value.isLoaded) return
-        val privacy = app.storage.privacySettings.settings()
-        app.reminderScheduler.postIfScheduled(date) {
-            postCurrentReminder(app, boardId, date, triggerAt, privacy)
+        ReminderNotifier.deliverWithPrivacy(app.storage.privacySettings::settings) { privacy ->
+            app.reminderScheduler.postIfScheduled(date) {
+                postCurrentReminder(app, boardId, date, triggerAt, privacy)
+            }
         }
     }
 

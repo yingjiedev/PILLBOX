@@ -8,6 +8,7 @@ import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.store.DataClearTarget
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -141,16 +142,13 @@ class FocusService(
         val running = currentSession(sessionId) ?: return
         if (running.paused) return
 
-        val live = liveSeconds()
-        val updated = settle(running, live)
-        if (updated.activeSeconds == updated.targetSeconds) {
-            complete(updated)
-            return
-        }
-        if (live < minSeconds || updated.activeSeconds == running.activeSeconds) return
+        val live = liveDuration()
+        val updated = settleOrComplete(running, live)
+        if (updated.status == FocusStatus.COMPLETED) return
+        if (live.seconds < minSeconds || updated.activeSeconds == running.activeSeconds) return
 
         // 只推进已提交存储的整秒，保留小数部分，避免多次切后台累积计时误差。
-        runningSinceNanos = runningSinceNanos?.plus(live * NANOS_PER_SECOND)
+        runningSinceNanos = runningSinceNanos?.plus(live.seconds * NANOS_PER_SECOND)
         store.save(updated)
     }
 
@@ -201,11 +199,8 @@ class FocusService(
             ?: return WriteResult.Error(Reason.NO_RUNNING_SESSION)
         if (session.paused) return WriteResult.Ok(Unit)
 
-        val settled = settle(session)
-        if (settled.activeSeconds == settled.targetSeconds) {
-            complete(settled)
-            return WriteResult.Ok(Unit)
-        }
+        val settled = settleOrComplete(session)
+        if (settled.status == FocusStatus.COMPLETED) return WriteResult.Ok(Unit)
         runningSinceNanos = null
         store.save(settled.copy(paused = true))
         return WriteResult.Ok(Unit)
@@ -235,12 +230,28 @@ class FocusService(
     fun finish(sessionId: String?): WriteResult<FocusSession> {
         ensureRestored()
         val running = currentSession(sessionId) ?: return lastCompleted(sessionId)
-        return WriteResult.Ok(complete(settle(running)))
+        return WriteResult.Ok(settleOrComplete(running, finish = true))
     }
 
-    private fun complete(session: FocusSession): FocusSession {
+    /** 核对本段进度。到点或手动结束时在同一把锁内完成结算，避免恢复时旧操作抢先取消。 */
+    private fun settleOrComplete(
+        session: FocusSession,
+        live: Duration = liveDuration(),
+        finish: Boolean = false,
+    ): FocusSession {
+        val active = elapsedSeconds(session, live.seconds)
+        val reachedTarget = active == session.targetSeconds
+        if (!finish && !reachedTarget) return session.copy(activeSeconds = active)
+
+        // 锁屏或调度延迟只推迟检查。减去本次运行段超出的时间，保留此前的暂停和进程退出间隔。
+        val overdue = if (reachedTarget) {
+            live.minusSeconds((active - session.activeSeconds).toLong())
+        } else {
+            Duration.ZERO
+        }
         val settled = session.copy(
-            endedAt = clock.now(),
+            activeSeconds = active,
+            endedAt = clock.now().minus(overdue),
             status = FocusStatus.COMPLETED,
             paused = false,
         )
@@ -258,7 +269,9 @@ class FocusService(
         ensureRestored()
         val running = currentSession(sessionId) ?: return WriteResult.Ok(Unit)
 
-        val cancelled = settle(running).copy(
+        val settled = settleOrComplete(running)
+        if (settled.status == FocusStatus.COMPLETED) return WriteResult.Ok(Unit)
+        val cancelled = settled.copy(
             endedAt = clock.now(),
             status = FocusStatus.CANCELLED,
             paused = false,
@@ -397,7 +410,7 @@ class FocusService(
                     id = it.id,
                     date = it.date,
                     startedAt = it.startedAt,
-                    elapsedSeconds = elapsedSeconds(it, liveSeconds()),
+                    elapsedSeconds = elapsedSeconds(it, liveDuration().seconds),
                     state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
                     targetSeconds = it.targetSeconds,
                 )
@@ -406,15 +419,11 @@ class FocusService(
         )
     }
 
-    /** 把本次运行段的秒数结算进 `activeSeconds`；暂停时间不在单调区间内。 */
-    private fun settle(session: FocusSession, live: Long = liveSeconds()): FocusSession =
-        session.copy(activeSeconds = elapsedSeconds(session, live))
-
     private fun elapsedSeconds(session: FocusSession, live: Long): Int =
         (session.activeSeconds + live).coerceAtMost((session.targetSeconds ?: Int.MAX_VALUE).toLong()).toInt()
 
-    private fun liveSeconds(): Long =
-        runningSinceNanos?.let { timer.elapsedSince(it).seconds.coerceAtLeast(0) } ?: 0
+    private fun liveDuration(): Duration =
+        runningSinceNanos?.let { timer.elapsedSince(it).coerceAtLeast(Duration.ZERO) } ?: Duration.ZERO
 
     private fun currentSession(expectedId: String? = null): FocusSession? =
         runningId?.takeIf { expectedId == null || it == expectedId }?.let { id ->
