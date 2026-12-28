@@ -49,6 +49,9 @@ class PillboxThumbnailTest {
         assertEquals(4, thumbnail.placeboCount)
         assertEquals(13, thumbnail.todayIndex)
         assertEquals(28, thumbnail.slots.size)
+        assertEquals(1, thumbnail.takenCount)
+        assertEquals(12, thumbnail.unrecordedCount)
+        assertEquals(15, thumbnail.plannedCount)
 
         assertEquals(PillboxThumbnailState.TAKEN, thumbnail.slots[11].state)
         assertEquals(PillboxThumbnailState.NOT_RECORDED, thumbnail.slots[12].state)

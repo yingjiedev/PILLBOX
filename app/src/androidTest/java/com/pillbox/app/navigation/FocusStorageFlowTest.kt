@@ -34,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -129,6 +130,63 @@ class FocusStorageFlowTest {
         assertTrue(disk.rows.isEmpty())
         show("本周还没有完成的专注记录")
         assertReopenedTotals(0, 0)
+    }
+
+    @Test
+    fun countdownSettlesOnTodayAndRetriesTheSameRecord() {
+        launch()
+        openFocus()
+        show("自由计时").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("1")
+        show("开始专注").performClick()
+        awaitWrites()
+        val started = disk.rows.single()
+        assertEquals(60, started.targetSeconds)
+        assertEquals(FocusStatus.RUNNING, started.status)
+
+        compose.runOnIdle {
+            timer.advanceSeconds(20)
+            clock.advanceSeconds(20)
+        }
+        openToday()
+        show("进行中")
+        show("已完成 0 段会话")
+
+        disk.fail = true
+        compose.runOnIdle {
+            timer.advanceSeconds(55)
+            clock.advanceSeconds(55)
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("已完成 1 段会话")).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitWrites()
+        absent("进行中")
+        show("本周累计 1 分钟 · 1 段")
+        notice(SAVE_ERROR)
+        assertEquals(started, disk.rows.single())
+
+        retry()
+        val completed = disk.rows.single()
+        assertEquals(started.id, completed.id)
+        assertEquals(FocusStatus.COMPLETED, completed.status)
+        assertEquals(60, completed.activeSeconds)
+        openFocus()
+        show("1 段已完成")
+        show("月累计 1 分钟")
+        assertReopenedTotals(60, 1)
+    }
+
+    @Test
+    fun emptyCustomDurationStartsFreeCounting() {
+        launch()
+        openFocus()
+        show("自由计时").performClick()
+        show("00:00")
+        show("开始专注").performClick()
+        awaitWrites()
+        show("结束")
+        assertNull(disk.rows.single().targetSeconds)
     }
 
     @Test

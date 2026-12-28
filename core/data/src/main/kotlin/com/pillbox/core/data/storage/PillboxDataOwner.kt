@@ -39,6 +39,7 @@ interface BusinessDataCleaner {
 class PillboxDataOwner(
     private val cleaner: BusinessDataCleaner,
     private val reminderScheduler: ReminderScheduler,
+    private val clearScope: suspend (suspend () -> Unit) -> Unit = { clear -> clear() },
 ) : DataOwner {
 
     private val targets = CopyOnWriteArrayList<DataClearTarget>()
@@ -53,7 +54,9 @@ class PillboxDataOwner(
         targets.remove(target)
     }
 
-    override suspend fun clearAll() {
+    override suspend fun clearAll() = clearScope { clearData() }
+
+    private suspend fun clearData() {
         // 数据库事务挂起期间页面可能销毁，仍需复位发起清除时的模块。
         val registered = targets.toList()
         // 1. 先取消通知，避免清除后仍收到旧提醒。

@@ -68,6 +68,7 @@ class PillboxApplication : Application() {
         PillboxStorage.create(
             context = this,
             reminderScheduler = reminderScheduler,
+            clearScope = { clear -> reminderCoordinator.whileClearingData(clear) },
         )
     }
 
@@ -90,6 +91,7 @@ class PillboxApplication : Application() {
             clock = medicationClock,
             scheduler = reminderScheduler,
             pillbox = pillbox,
+            onScheduleFailure = { Log.w(TAG, "系统提醒安排未完成") },
         )
     }
 

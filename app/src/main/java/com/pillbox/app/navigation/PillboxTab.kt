@@ -1,12 +1,12 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,14 +36,14 @@ enum class PillboxTab(
     MEDBOX(
         title = "药盒",
         description = "药盒页，查看当前药板与服药记录",
-        selectedIcon = Icons.Filled.Medication,
-        unselectedIcon = Icons.Outlined.Medication,
+        selectedIcon = Icons.Filled.Work,
+        unselectedIcon = Icons.Outlined.WorkOutline,
     ),
     PERIOD(
         title = "经期",
         description = "经期页，查看月历与状态快记",
-        selectedIcon = Icons.Filled.CalendarMonth,
-        unselectedIcon = Icons.Outlined.CalendarMonth,
+        selectedIcon = Icons.Filled.WaterDrop,
+        unselectedIcon = Icons.Outlined.WaterDrop,
     ),
     FOCUS(
         title = "专注",

@@ -6,6 +6,11 @@ import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 提醒协调器。
@@ -27,7 +32,13 @@ class ReminderCoordinator(
      * 窗口之外的日期由打开应用与后台兜底重排补上。
      */
     private val windowDays: Int = DEFAULT_WINDOW_DAYS,
+    private val onScheduleFailure: () -> Unit = {},
 ) : ReminderControl {
+
+    private val scheduleResult = MutableStateFlow(ReminderScheduleStatus.IDLE)
+    override val scheduleStatus = scheduleResult.asStateFlow()
+    private val clearLock = Mutex()
+    private var clearing = false
 
     override fun settings(): ReminderSettings = pillbox.reminderSettings()
 
@@ -55,22 +66,39 @@ class ReminderCoordinator(
      */
     @Synchronized
     override fun refresh() {
-        // 读取失败不是空计划。写入尚未确认时保留最后一次成功排期。
-        if (pillbox.storageState.value != StorageState.SAVED) return
+        if (clearing || pillbox.storageState.value != StorageState.SAVED) return
         val today = clock.today()
         val through = today.plusDays((windowDays - 1).toLong())
         val plan = pillbox.reminderPlan(today, through)
-        if (plan == null || !plan.enabled) {
-            scheduler.cancelAll()
-            return
+        if (pillbox.storageState.value != StorageState.SAVED) return
+        scheduleResult.value = try {
+            if (plan == null || !plan.enabled) {
+                scheduler.cancelAll()
+                ReminderScheduleStatus.IDLE
+            } else {
+                scheduler.schedule(plan)
+                if (plan.dates.isEmpty()) ReminderScheduleStatus.IDLE
+                else if (scheduler.exactAlarmAllowed()) ReminderScheduleStatus.SCHEDULED
+                else ReminderScheduleStatus.MAY_BE_DELAYED
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            onScheduleFailure()
+            ReminderScheduleStatus.FAILED
         }
-        // 计划里保留今天，即便今天的触发时刻已经过去：平台层会跳过排闹钟，
-        // 但把今天算在计划内，才不会把已经发出的当天通知当成「计划被移除」而撤掉。
-        scheduler.schedule(plan)
     }
 
-    /** 取消全部排期；清除数据后使用。 */
-    fun cancelAll() = scheduler.cancelAll()
+    /** 清除流程先撤销系统排期，直到存储和内存复位后才允许重新读取计划。 */
+    suspend fun whileClearingData(clear: suspend () -> Unit) = clearLock.withLock {
+        synchronized(this) { clearing = true }
+        try {
+            clear()
+        } finally {
+            synchronized(this) { clearing = false }
+        }
+        refresh()
+    }
 
     companion object {
         /** 默认排期窗口：今天起 7 天。 */

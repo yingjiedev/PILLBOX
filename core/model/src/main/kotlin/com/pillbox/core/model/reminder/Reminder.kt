@@ -3,6 +3,7 @@ package com.pillbox.core.model.reminder
 import com.pillbox.core.model.contract.WriteResult
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 提醒设置，单例。
@@ -54,6 +55,14 @@ enum class PermissionState {
 
     /** 尚未询问。 */
     NOT_REQUESTED,
+}
+
+/** 最新一次系统排期的结果，与设置是否已落库独立。 */
+enum class ReminderScheduleStatus {
+    IDLE,
+    SCHEDULED,
+    MAY_BE_DELAYED,
+    FAILED,
 }
 
 /**
@@ -108,6 +117,8 @@ interface ReminderScheduler {
  * 由实现方给出结论，界面据此提示用户。
  */
 interface ReminderControl {
+
+    val scheduleStatus: StateFlow<ReminderScheduleStatus>
 
     /** 当前提醒设置。 */
     fun settings(): ReminderSettings

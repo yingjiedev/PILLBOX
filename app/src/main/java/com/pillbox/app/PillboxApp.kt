@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -105,6 +108,14 @@ fun PillboxApp(
 
     val today by observeLocalDate(medicationClock)
 
+    // 全部页面共享前台计时；从锁屏或后台回来立即核对当前会话。
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(focus, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            focus.runForegroundTimer()
+        }
+    }
+
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
     DisposableEffect(storage, pillbox, period, focus, reminder) {
@@ -141,7 +152,7 @@ fun PillboxApp(
                         modifier = Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         PillboxBottomBar(
                             selectedTab = selectedTab,
@@ -198,7 +209,7 @@ fun PillboxApp(
                                 periodReady = periodState.isLoaded,
                                 today = today,
                                 onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
-                                onOpenBackfill = { date ->
+                                onOpenPillDate = { date ->
                                     // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
                                     if (navController.currentBackStackEntry == entry) {
                                         navController.navigate(PillboxRoute.pillboxDate(date))
@@ -348,11 +359,11 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,
-        onStart = { handle(focus.start(it)) },
-        onPause = { handle(focus.pause()) },
-        onResume = { handle(focus.resume()) },
-        onFinish = { handle(focus.finish()) },
-        onCancel = { handle(focus.cancel()) },
+        onStart = { seconds -> handle(if (seconds == null) focus.startFree() else focus.start(seconds)) },
+        onPause = { handle(focus.pause(it)) },
+        onResume = { handle(focus.resume(it)) },
+        onFinish = { handle(focus.finish(it)) },
+        onCancel = { handle(focus.cancel(it)) },
         onPreviousWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).minusWeeks(1) },
         onNextWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).plusWeeks(1) },
         onSelectHistoryDate = { selectedHistoryDate = it },
@@ -410,7 +421,7 @@ private fun TodayDestination(
     periodReady: Boolean,
     today: LocalDate,
     onOpenMedbox: () -> Unit,
-    onOpenBackfill: (LocalDate) -> Unit,
+    onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
     onOpenSymptom: (LocalDate) -> Unit,
     onOpenFocus: () -> Unit,
@@ -427,7 +438,7 @@ private fun TodayDestination(
             period = period.todaySummary(),
             focus = focus.todaySummary(),
             thumbnail = pillbox.thumbnail(today),
-            // 专注模块的写入信号变化后重新统计，今日页与专注页读同一份记录。
+            // 自动结算也发出写入信号，今日页留在前台即可更新日、周统计。
             focusWeek = focus.weekSummary(today),
         )
     }
@@ -444,7 +455,7 @@ private fun TodayDestination(
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
         },
         onOpenMedbox = onOpenMedbox,
-        onOpenBackfill = onOpenBackfill,
+        onOpenPillDate = onOpenPillDate,
         onOpenPeriod = onOpenPeriod,
         onOpenSymptom = onOpenSymptom,
         onOpenFocus = onOpenFocus,

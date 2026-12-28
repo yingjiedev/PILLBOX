@@ -105,5 +105,8 @@ sealed interface PeriodTodaySummary {
         val startDate: LocalDate,
         val endDate: LocalDate,
         val daysSinceEnd: Int,
-    ) : PeriodTodaySummary
+    ) : PeriodTodaySummary {
+        /** 一个自然日内开始、结束也计一天。 */
+        val durationDays: Long get() = endDate.toEpochDay() - startDate.toEpochDay() + 1
+    }
 }

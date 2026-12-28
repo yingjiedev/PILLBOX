@@ -7,6 +7,7 @@ import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxStore
 import com.pillbox.core.model.store.StorageState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -163,6 +164,49 @@ class ReminderCoordinatorTest {
         assertNull(scheduler.lastPlan)
     }
 
+    @Test
+    fun `系统排期失败不改变已保存的设置且重试读取最新计划`() {
+        lateinit var control: ReminderCoordinator
+        val medication = PillboxService(clock, store) { control.refresh() }
+        control = ReminderCoordinator(clock, scheduler, medication)
+        medication.createBoard(clock.today(), 13).value()
+        scheduler.scheduleFailure = true
+        val oldTime = LocalTime.of(21, 0)
+        assertEquals(ReminderSettings(true, oldTime), control.update(true, oldTime).value())
+        assertEquals(ReminderScheduleStatus.FAILED, control.scheduleStatus.value)
+        assertEquals(ReminderSettings(true, oldTime), store.records.value.reminderSettings)
+
+        val newTime = LocalTime.of(20, 45)
+        control.update(true, newTime).value()
+        val saved = store.records.value
+        scheduler.scheduleFailure = false
+        control.refresh()
+        assertEquals(ReminderScheduleStatus.SCHEDULED, control.scheduleStatus.value)
+        assertEquals(newTime, scheduler.lastPlan?.time)
+        assertEquals(saved, store.records.value)
+    }
+
+    @Test
+    fun `清除在途时拒绝重排旧计划且撤销失败可以重试`() = runBlocking {
+        givenBoard()
+        givenReminderTime(LocalTime.of(21, 0))
+        coordinator.refresh()
+        coordinator.whileClearingData {
+            scheduler.cancelAll()
+            coordinator.refresh()
+            assertNull(scheduler.lastPlan)
+            service.onDataCleared()
+        }
+        assertEquals(1, scheduler.scheduleCount)
+        assertEquals(ReminderScheduleStatus.IDLE, coordinator.scheduleStatus.value)
+        scheduler.cancelFailure = true
+        coordinator.refresh()
+        assertEquals(ReminderScheduleStatus.FAILED, coordinator.scheduleStatus.value)
+        scheduler.cancelFailure = false
+        coordinator.refresh()
+        assertEquals(ReminderScheduleStatus.IDLE, coordinator.scheduleStatus.value)
+    }
+
     private fun givenBoard() {
         service.createBoard(LocalDate.of(2026, 12, 7), 13).value()
     }
@@ -183,6 +227,8 @@ private class TestClock(
 
 /** 记录排期与取消调用的假调度器。 */
 private class RecordingScheduler : ReminderScheduler {
+    var scheduleFailure = false
+    var cancelFailure = false
     var lastPlan: ReminderPlan? = null
         private set
     var scheduleCount: Int = 0
@@ -191,11 +237,13 @@ private class RecordingScheduler : ReminderScheduler {
         private set
 
     override fun schedule(plan: ReminderPlan) {
+        if (scheduleFailure) error("synthetic scheduling failure")
         scheduleCount++
         lastPlan = plan
     }
 
     override fun cancelAll() {
+        if (cancelFailure) error("synthetic cancellation failure")
         cancelAllCount++
         lastPlan = null
     }

@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.pillbox.app.PillboxApplication
+import com.pillbox.core.model.reminder.ReminderScheduleStatus
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,7 +28,11 @@ class ReminderRescheduleWorker(
         app.pillbox.awaitLoaded()
         if (!app.pillbox.storageState.value.isLoaded) return Result.retry()
         app.reminderCoordinator.refresh()
-        return Result.success()
+        return if (app.reminderCoordinator.scheduleStatus.value == ReminderScheduleStatus.FAILED) {
+            Result.retry()
+        } else {
+            Result.success()
+        }
     }
 
     companion object {

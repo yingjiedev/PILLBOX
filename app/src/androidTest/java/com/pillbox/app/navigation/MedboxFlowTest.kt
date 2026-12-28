@@ -96,8 +96,9 @@ class MedboxFlowTest {
     fun backfillsDecemberFifthWithTheActualTime() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
-            .performScrollTo().performClick()
+            .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
         tap("保存记录")
@@ -110,9 +111,9 @@ class MedboxFlowTest {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
         // 点阵里的每一粒由读屏描述定位：粒序、日期、类型与状态在同一个节点上。
-        compose.onNodeWithContentDescription("第 12 粒", substring = true)
-            .performScrollTo()
-            .performClick()
+        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，未记录")
+            .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("22:15")
         tap("保存记录")
@@ -125,6 +126,20 @@ class MedboxFlowTest {
         compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
         compose.onNodeWithText("实际服用 2026-12-07 00:05:00").assertIsDisplayed()
         assertEquals(LocalDate.parse("2026-12-06"), store.records.value.logs.single().date)
+    }
+
+    @Test
+    fun recentDoseOpensItsPlanAndTheFullBoardRemainsReachable() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithContentDescription("确认下一板").assertDoesNotExist()
+        compose.onNodeWithContentDescription("服药记录，2026-12-06，第 12 粒，活性片，未记录")
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
+        tap("关闭")
+        compose.onNodeWithText("查看药板").performScrollTo().performClick()
+        compose.onNodeWithText("当前药板").assertIsDisplayed()
+        assertEquals(0, store.records.value.logs.size)
     }
 
     @Test

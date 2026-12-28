@@ -25,6 +25,18 @@ class ReminderStateStore(context: Context) {
             .apply()
     }
 
+    /** 部分排期或撤销失败时，下次仍需检查这些日期的系统闹钟。 */
+    fun cleanupDates(): Set<Long> = prefs.getStringSet(KEY_CLEANUP, emptySet())
+        .orEmpty()
+        .mapNotNull { it.toLongOrNull() }
+        .toSet()
+
+    fun trackCleanup(days: Set<Long>) {
+        if (cleanupDates() == days) return
+        // 先记下可能触及的日期，进程在系统调用后退出也能继续清理。
+        check(prefs.edit().putStringSet(KEY_CLEANUP, days.map(Long::toString).toSet()).commit())
+    }
+
     /** 已发出通知的日期（epochDay）。 */
     fun notifiedDates(): Set<Long> = prefs.getStringSet(KEY_NOTIFIED, emptySet())
         .orEmpty()
@@ -51,6 +63,7 @@ class ReminderStateStore(context: Context) {
         prefs.edit()
             .remove(KEY_SCHEDULED)
             .remove(KEY_NOTIFIED)
+            .remove(KEY_CLEANUP)
             .apply()
     }
 
@@ -58,6 +71,7 @@ class ReminderStateStore(context: Context) {
         const val FILE_NAME = "pillbox_reminders"
         const val KEY_SCHEDULED = "scheduled_dates"
         const val KEY_NOTIFIED = "notified_dates"
+        const val KEY_CLEANUP = "cleanup_dates"
         const val KEY_ASKED_PERMISSION = "asked_permission"
     }
 }

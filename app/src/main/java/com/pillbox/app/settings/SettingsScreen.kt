@@ -1,7 +1,9 @@
 package com.pillbox.app.settings
 
 import android.util.Log
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -36,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.PillboxHeader
+import com.pillbox.core.model.privacy.ReminderNotificationText
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -91,18 +96,12 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PillboxHeader(
-            title = "设置",
-            subtitle = "隐私默认与本机数据",
-            trailing = {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                    )
-                }
-            },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+            }
+            Text("设置", style = MaterialTheme.typography.headlineLarge)
+        }
 
         PrivacyCard(
             settings = settings,
@@ -247,7 +246,7 @@ private fun PrivacyCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "隐私默认",
+                text = "提醒隐私",
                 style = MaterialTheme.typography.titleMedium,
                 color = PillboxColor.OnSurface,
             )
@@ -269,6 +268,7 @@ private fun PrivacyCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .toggleable(
                             value = enabled,
                             enabled = !busy,
@@ -297,6 +297,18 @@ private fun PrivacyCard(
                     }
                     Switch(checked = enabled, onCheckedChange = null)
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(PillboxColor.Outline, MaterialTheme.shapes.medium)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Notifications, contentDescription = null, tint = PillboxColor.Period)
+                    Text(
+                        if (enabled) "锁屏上将显示服药详情" else ReminderNotificationText.GENERIC_TITLE,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             }
         }
     }
@@ -313,11 +325,13 @@ private fun DataCard(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "本机数据",
-                style = MaterialTheme.typography.titleMedium,
-                color = PillboxColor.OnSurface,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = PillboxColor.Focus)
+                Text("本机数据", style = MaterialTheme.typography.titleMedium)
+            }
             Text(
                 text = "服药、出血、症状与专注记录只保存在本机，" +
                     "不参与云备份与设备迁移。",
@@ -328,7 +342,8 @@ private fun DataCard(
                 enabled = !busy,
                 onClick = onClearRequested,
             ) {
-                Text("清除本机数据", color = MaterialTheme.colorScheme.error)
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Text("清除本机数据", modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
             }
         }
     }

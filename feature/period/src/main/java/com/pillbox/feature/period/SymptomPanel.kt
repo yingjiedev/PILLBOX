@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.YearMonthPickerButton
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
@@ -41,6 +43,7 @@ import com.pillbox.core.model.contract.levels
 import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.period.SymptomDay
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * 每日快记面板。
@@ -57,6 +60,8 @@ import java.time.LocalDate
 @Composable
 fun SymptomPanel(
     date: LocalDate,
+    today: LocalDate,
+    onSelectMonth: (YearMonth) -> Unit,
     symptom: SymptomDay?,
     onSelect: (SymptomField, SymptomLevel?) -> Unit,
     modifier: Modifier = Modifier,
@@ -71,18 +76,32 @@ fun SymptomPanel(
                 modifier = headerModifier,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(
+                            text = if (date == today) "今日状态快记" else "状态快记",
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = PillboxColor.OnSurface,
+                        )
+                    }
+                    YearMonthPickerButton(
+                        value = YearMonth.from(date),
+                        onSelect = onSelectMonth,
+                        actionLabel = "选择快记年月",
+                    )
+                }
                 Text(
-                    text = "今日状态快记",
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = PillboxColor.OnSurface,
-                )
-                Text(
-                    text = "${formatDay(date)} 的四项状态，每项可单独填写",
+                    text = if (date > today) "${formatDay(date)}还没到，未来日期不能提前填写快记。"
+                    else "${formatDay(date)} 的四项状态，每项可单独填写",
                     style = MaterialTheme.typography.bodySmall,
                     color = PillboxColor.OnSurfaceVariant,
                 )
             }
+            if (date > today) return@Column
 
             SymptomField.entries.forEach { field ->
                 SymptomFieldRow(
@@ -110,46 +129,43 @@ private fun SymptomFieldRow(
     onSelect: (SymptomLevel?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(field.tileColor())
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clearAndSetSemantics {}
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(text = field.emoji(), style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(
-                text = "${field.label} · ",
-                modifier = Modifier.clearAndSetSemantics {},
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-            // 当前取值用文字说明，未填写时明确写「未填写」。
-            Text(
-                text = current?.label ?: "未填写",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (current == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clearAndSetSemantics {}
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.7f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = field.emoji(), style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    text = "${field.label} · ${current?.label ?: "未填写"}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (current == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
+                    modifier = Modifier.clearAndSetSemantics {
                         contentDescription = "${field.label}当前取值：${current?.label ?: "未填写"}"
                     },
-            )
+                )
+            }
             if (current != null) {
                 TextButton(
                     onClick = { onSelect(null) },
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = "清除${field.label}",

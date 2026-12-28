@@ -17,6 +17,7 @@ import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.testing.SampleData
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -55,6 +56,49 @@ class RoomFocusStorePersistenceTest {
             it.awaitLoaded()
             assertEquals(FocusStorageState.SAVED, it.storageState.value)
         }
+    }
+
+    @Test
+    fun restoredCountdownKeepsSavedProgressAndSettlesOnceAcrossNewYear() = runBlocking {
+        val clock = MutableClock(SampleData.at(2026, 12, 31, 23, 59), ZoneId.of("Asia/Shanghai"))
+        val firstTimer = FakeMonotonicTimer()
+        val initial = RoomFocusStore(RoomFocusSessionStore(db))
+        val focus = FocusService(clock, initial, firstTimer)
+        focus.awaitLoaded()
+        val session = (focus.start(60) as WriteResult.Ok).value
+        firstTimer.advanceSeconds(20)
+        clock.advanceSeconds(20)
+        focus.flush()
+        initial.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, initial.storageState.value)
+
+        // 进程退出后跨年。只恢复已保存的 20 秒，重开时另起单调时钟。
+        clock.advanceSeconds(3_600)
+        val nextTimer = FakeMonotonicTimer()
+        val disk = reopen()
+        val restored = FocusService(clock, disk, nextTimer)
+        restored.awaitLoaded()
+        assertEquals(20, restored.todaySummary().running?.elapsedSeconds)
+        clock.advanceSeconds(55)
+        nextTimer.advanceSeconds(55)
+        restored.flush()
+        restored.flush()
+        val finished = (restored.finish(session.id) as WriteResult.Ok).value
+        assertEquals(60, finished.activeSeconds)
+        assertEquals(FocusStatus.COMPLETED, finished.status)
+        disk.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, disk.storageState.value)
+
+        val finalStore = reopen()
+        assertEquals(listOf(finished), finalStore.sessions.value)
+        val after = FocusService(clock, finalStore, FakeMonotonicTimer())
+        assertEquals(0, after.todaySummary().sessionCount)
+        assertEquals(60, after.monthSummary(YearMonth.of(2026, 12)).totalSeconds)
+        assertEquals(0, after.monthSummary(YearMonth.of(2027, 1)).totalSeconds)
+        after.onDataCleared()
+        after.flush()
+        finalStore.awaitPendingWrites()
+        assertTrue(reopen().sessions.value.isEmpty())
     }
 
     @Test
