@@ -40,6 +40,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -92,6 +96,8 @@ fun MedboxScreen(
     var showGuidance by remember { mutableStateOf(false) }
     val boardHeader = remember { BringIntoViewRequester() }
     val reminderPanel = remember { BringIntoViewRequester() }
+    val reminderFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
@@ -180,7 +186,12 @@ fun MedboxScreen(
                 onOpenDate = ::selectDate,
                 onShowBoard = { scope.launch { boardHeader.bringIntoView() } },
                 onReminder = if (reminder == null) null else {
-                    { scope.launch { reminderPanel.bringIntoView() } }
+                    {
+                        scope.launch {
+                            reminderPanel.bringIntoView()
+                            if (inputMode.inputMode == InputMode.Keyboard) reminderFocus.requestFocus()
+                        }
+                    }
                 },
                 scheduleFailed = reminder?.scheduleStatus?.collectAsState()?.value == ReminderScheduleStatus.FAILED,
             )
@@ -281,7 +292,7 @@ fun MedboxScreen(
                 ReminderCard(
                     control = it,
                     settings = view.reminderSettings,
-                    modifier = Modifier.bringIntoViewRequester(reminderPanel),
+                    modifier = Modifier.bringIntoViewRequester(reminderPanel).focusRequester(reminderFocus),
                 )
             }
         }

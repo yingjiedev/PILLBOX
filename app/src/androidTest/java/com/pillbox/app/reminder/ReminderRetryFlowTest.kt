@@ -1,14 +1,21 @@
 package com.pillbox.app.reminder
 
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,15 +60,20 @@ class ReminderRetryFlowTest {
         reminder.refresh()
         val period = PeriodService(clock, InMemoryPeriodStore(), medication = pillbox)
         val focus = FocusService(clock, InMemoryFocusStore())
+        lateinit var inputMode: InputModeManager
         compose.setContent {
+            inputMode = LocalInputModeManager.current
             PillboxTheme {
                 PillboxApp(app.storage, pillbox, period, focus, clock, reminder = reminder)
             }
         }
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         compose.onNodeWithText("提醒未安排，查看设置")
-            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed().assertIsFocused()
         compose.onNodeWithText("服药提醒").assertIsDisplayed()
         compose.onNode(hasText("20:45") and hasAnySibling(hasText("提醒时间")))
             .performScrollTo().assertIsDisplayed()

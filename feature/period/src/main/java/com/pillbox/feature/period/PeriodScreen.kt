@@ -53,6 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -166,10 +170,18 @@ fun PeriodScreen(
     val calendarRequester = remember { BringIntoViewRequester() }
     val bleedingRequester = remember { BringIntoViewRequester() }
     val symptomRequester = remember { BringIntoViewRequester() }
+    val inputMode = LocalInputModeManager.current
+    val symptomFocus = remember { FocusRequester() }
+    val bleedingFocus = remember { FocusRequester() }
 
     // 只滚到标题会让操作区留在屏幕外。把标题下面的一屏一起带入视口。
     suspend fun reveal(header: BringIntoViewRequester) {
         header.bringIntoView(Rect(0f, 0f, 1f, scrollState.viewportSize.toFloat()))
+        // 只滚动时，键盘仍留在页首，下一次 Tab 会把用户带回月历。
+        if (inputMode.inputMode == InputMode.Keyboard) {
+            val target = if (header == symptomRequester) symptomFocus else bleedingFocus
+            target.requestFocus()
+        }
     }
 
     var pendingEntry by rememberSaveable { mutableStateOf(initialSection != PeriodSection.CALENDAR) }
@@ -266,6 +278,7 @@ fun PeriodScreen(
             onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
             onEdit = { editing = it },
             onDelete = { pendingDelete = it },
+            modifier = Modifier.focusRequester(bleedingFocus),
             headerModifier = Modifier.bringIntoViewRequester(bleedingRequester),
         )
 
@@ -277,6 +290,7 @@ fun PeriodScreen(
             onSelect = { field, value ->
                 refresh(period.setSymptom(selected, field, value))
             },
+            modifier = Modifier.focusRequester(symptomFocus),
             headerModifier = Modifier.bringIntoViewRequester(symptomRequester),
         )
 
@@ -623,9 +637,10 @@ private fun SelectedDateCard(
     onEnd: (BleedingPeriod) -> Unit,
     onEdit: (BleedingPeriod) -> Unit,
     onDelete: (BleedingPeriod) -> Unit,
+    modifier: Modifier,
     headerModifier: Modifier,
 ) {
-    PillboxCard {
+    PillboxCard(modifier = modifier) {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

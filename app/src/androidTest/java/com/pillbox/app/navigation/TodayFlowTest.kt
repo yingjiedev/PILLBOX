@@ -359,8 +359,10 @@ class TodayFlowTest {
     fun quickPeriodActionsRevealTheRequestedSectionAndReturnHome() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         compose.onNodeWithContentDescription("快速记录").performClick()
-        tap("记录症状")
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("记录症状").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("今日状态快记").assertIsDisplayed()
+        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsFocused()
         pressBack()
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录经期")
