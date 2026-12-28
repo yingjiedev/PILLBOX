@@ -63,11 +63,11 @@ class HealthStorageFlowTest {
     @Test
     fun recoverIndependentlyWithoutEmptyHistoryOrUnconfirmedEstimates() {
         launch()
-        absent("去设置药板")
-        absent("无记录")
-        show("开始专注")
+        absent("创建药板")
+        absent("暂无记录")
+        show("开始 25 分钟")
         show("重试经期").assertHeightIsAtLeast(48.dp).performClick()
-        show("无记录")
+        show("暂无记录")
         open(PillboxTab.PERIOD)
         show("经期或药盒记录暂时无法读取，恢复后会重新估算。")
         show("重试药盒").assertHeightIsAtLeast(48.dp).performClick()
@@ -95,7 +95,7 @@ class HealthStorageFlowTest {
         show("重试药盒").performClick()
         absent("重试药盒")
         open(PillboxTab.TODAY)
-        show("已服用")
+        show("已于 10:00 服用")
         assertEquals(clock.today(), pills.records.value.logs.single().date)
         assertEquals(clock.today(), periods.records.value.symptoms.single().date)
     }

@@ -86,16 +86,35 @@ class TodayFlowTest {
     @Test
     fun withoutBoardTheTodayPageOffersSetup() {
         launchAt("2026-12-07T02:00:00Z")
-        compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
-        compose.onNodeWithText("去设置药板").assertIsDisplayed()
+        compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed().performClick()
+        tap("取消")
         // 未建药板时不显示药板缩略图。
         compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         compose.onNodeWithText("建立药板").assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("先建立药板，再逐日记录服药").assertIsDisplayed()
+        compose.onNodeWithText("当天粒序（1–28）").performScrollTo().assertIsDisplayed()
         assertTrue(store.records.value.boards.isEmpty())
+    }
+
+    @Test
+    fun configuredTodayKeepsTheSameThreeTasksAfterRecordingAndUndo() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 14)
+        fun checkToday() {
+            compose.onNodeWithText("12月7日  周一").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription("2026年12月7日，周一，今天").assertDoesNotExist()
+            listOf("药盒", "经期", "专注").forEach { title ->
+                compose.onNodeWithText(title).assertHeightIsAtLeast(48.dp).assertIsDisplayed()
+            }
+        }
+        checkToday()
+        compose.onNodeWithText("标记已服用").assertHeightIsAtLeast(48.dp).performClick()
+        checkToday()
+        compose.onNodeWithText("已于 10:00 服用").assertHasNoClickAction()
+        compose.onNodeWithText("撤销记录").assertHeightIsAtLeast(48.dp).performClick()
+        checkToday()
+        compose.onNodeWithText("标记已服用").assertIsDisplayed()
     }
 
     @Test
@@ -105,7 +124,7 @@ class TodayFlowTest {
         compose.onNodeWithText("21:00 提醒").performScrollTo().assertIsDisplayed()
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
             .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
@@ -124,10 +143,10 @@ class TodayFlowTest {
 
         compose.onNodeWithText("标记已服用").performScrollTo().performTouchInput { doubleClick() }
         compose.onNodeWithText("已于 10:00 服用").assertHasNoClickAction()
-        compose.onNodeWithText("已服用").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("标记已服用").assertDoesNotExist()
         assertEquals(1, store.records.value.logs.count { it.date == today })
         compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("25 分钟").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("撤销记录").performScrollTo().performClick()
         compose.onNodeWithText("未记录").performScrollTo().assertIsDisplayed()
@@ -204,6 +223,9 @@ class TodayFlowTest {
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("第 13 粒")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("第 13 粒").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("未记录").performScrollTo().assertIsDisplayed()
         dateButton.assertDoesNotExist()
@@ -293,6 +315,7 @@ class TodayFlowTest {
     @Test
     fun weekAcrossNewYearOpensTheRequestedDateWithoutRecordingADose() {
         launchAt("2027-01-01T02:00:00Z", startingIndex = 13)
+        tap("1月1日  周五")
         compose.onNodeWithContentDescription("2027年1月1日，周五，今天").assertIsSelected()
         val yesterday = compose.onNodeWithContentDescription("2026年12月31日，周四")
             .performScrollTo().assertIsDisplayed()
@@ -312,6 +335,7 @@ class TodayFlowTest {
     @Test
     fun datePickerCanBeCancelledAndOpensTheLocalCalendarDay() {
         launchAt("2026-12-06T16:01:00Z", startingIndex = 13)
+        tap("12月7日  周一")
         val month = compose.onNodeWithContentDescription("选择服药日期，2026年12月")
         month.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithContentDescription("2026年12月6日，星期日")
@@ -368,7 +392,7 @@ class TodayFlowTest {
         tap("记录经期")
         compose.onNodeWithText("尚未记录结束日，不会自动补齐。").assertIsDisplayed()
         pressBack()
-        compose.onNodeWithText("第 2 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -385,11 +409,11 @@ class TodayFlowTest {
     fun showsPeriodAndFocusSummaries() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        // 经期瓦片：昨天开始出血，今天是第 2 天。
-        compose.onNodeWithText("第 2 天").performScrollTo().assertIsDisplayed()
+        // 经期任务：昨天开始出血，今天是第 2 天。
+        compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
-        // 专注瓦片：当日累计时长。
-        compose.onNodeWithText("25 分钟").performScrollTo().assertIsDisplayed()
+        // 专注任务：当日累计时长。
+        compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已完成 1 段会话").performScrollTo().assertIsDisplayed()
     }
 
@@ -397,7 +421,7 @@ class TodayFlowTest {
     fun startsAFocusSessionFromTheTodayPage() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        compose.onNodeWithText("开始专注").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("开始 25 分钟").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("进行中").performScrollTo().assertIsDisplayed()
     }
 

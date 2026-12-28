@@ -1,8 +1,13 @@
 package com.pillbox.app.navigation
 
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -88,14 +94,14 @@ class MedboxFlowTest {
     @Test
     fun createsAnOpenedPackAndShowsMarkAndUndoOnToday() {
         launchAt("2026-12-07T02:00:00Z")
-        compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
+        compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.MEDBOX)
         tap("建立药板")
         compose.onNodeWithText("当天粒序（1–28）").performTextReplacement("13")
         tap("保存药板")
 
-        tap("今天 · 第 13 粒 · 未记录")
         tap("标记已服用")
+        compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("实际服用 2026-12-07 10:00:00").assertIsDisplayed()
         tap("关闭")
         openTab(PillboxTab.TODAY)
@@ -103,7 +109,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("已服用").assertIsDisplayed()
 
         openTab(PillboxTab.MEDBOX)
-        tap("今天 · 第 13 粒 · 已服用")
+        compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()
         tap("撤销记录")
         tap("关闭")
         openTab(PillboxTab.TODAY)
@@ -114,7 +120,7 @@ class MedboxFlowTest {
     fun backfillsDecemberFifthWithTheActualTime() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
             .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
@@ -129,7 +135,7 @@ class MedboxFlowTest {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
         // 点阵里的每一粒由读屏描述定位：粒序、日期、类型与状态在同一个节点上。
-        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，未记录")
             .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
@@ -155,7 +161,7 @@ class MedboxFlowTest {
             .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
         tap("关闭")
-        compose.onNodeWithText("查看药板").performScrollTo().performClick()
+        compose.onNodeWithText("查看全部记录").performScrollTo().performClick()
         compose.onNodeWithText("当前药板").assertIsDisplayed()
         assertEquals(0, store.records.value.logs.size)
     }
@@ -187,7 +193,7 @@ class MedboxFlowTest {
         tap("保存药板")
 
         // 新板成为当前板；今天的最后一粒仍属于上一板，通过「今天」入口补记。
-        tap("今天 · 上一板 · 第 28 粒 · 未记录")
+        compose.onNodeWithContentDescription("今天 · 上一板 · 第 28 粒 · 未记录", substring = true).performScrollTo().performClick()
         tap("标记已服用")
         compose.onNodeWithText("实际服用 2026-12-22 10:00:00").assertIsDisplayed()
         tap("关闭")
@@ -204,21 +210,41 @@ class MedboxFlowTest {
         compose.onNodeWithText("标记已服用").assertIsDisplayed()
     }
 
-    private fun launchAt(instant: String, startingIndex: Int? = null, openReminder: Boolean = false) {
+    @Test
+    fun narrowTimelineKeepsTheWholeCheckInButtonAfterTextWraps() {
+        launchAt("2026-12-27T13:08:00Z", startingIndex = 14, narrow = true)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("标记已服用").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription("今天 · 第 14 粒 · 已服用", substring = true).assertExists()
+    }
+
+    private fun launchAt(
+        instant: String,
+        startingIndex: Int? = null,
+        openReminder: Boolean = false,
+        narrow: Boolean = false,
+    ) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         val focus = FocusService(clock, InMemoryFocusStore())
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         compose.setContent {
-            PillboxTheme {
-                PillboxApp(
-                    storage = app.storage,
-                    pillbox = pillbox,
-                    period = PeriodService(clock, InMemoryPeriodStore()),
-                    focus = focus,
-                    medicationClock = clock,
-                    pendingDate = if (openReminder) clock.today() else null,
-                )
+            val density = LocalDensity.current
+            val display = if (narrow) Density(density.density, 2f) else density
+            CompositionLocalProvider(LocalDensity provides display) {
+                Box(if (narrow) Modifier.width(320.dp) else Modifier) {
+                    PillboxTheme {
+                        PillboxApp(
+                            storage = app.storage,
+                            pillbox = pillbox,
+                            period = PeriodService(clock, InMemoryPeriodStore()),
+                            focus = focus,
+                            medicationClock = clock,
+                            pendingDate = if (openReminder) clock.today() else null,
+                        )
+                    }
+                }
             }
         }
     }

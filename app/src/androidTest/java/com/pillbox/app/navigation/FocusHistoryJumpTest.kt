@@ -68,10 +68,10 @@ class FocusHistoryJumpTest {
             now = leapDay.plusDays(1),
         )
         show("月统计").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        show("2024 年 3 月")
+        show("2024年3月")
         show("下个月").assertIsNotEnabled()
         show("上个月").performClick()
-        show("2024 年 2 月")
+        show("2024年2月")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         show("月累计 1 分钟")
         show("完成 3 段 · 活跃 2 天")

@@ -171,6 +171,7 @@ class PeriodReviewNavigationTest {
     @Test
     fun movingOneColumnKeepsTheSelectedDayAndOpensItsOwnSymptoms() {
         launch(large = true)
+        show("查看完整月历").performClick()
         option("向前一列").performClick()
         compose.onNodeWithContentDescription("2026 年 12 月 8 日，", substring = true)
             .performScrollTo().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()

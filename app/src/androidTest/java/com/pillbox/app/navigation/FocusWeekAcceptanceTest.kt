@@ -294,7 +294,7 @@ class FocusWeekAcceptanceTest {
     }
 
     private fun assertToday(duration: String, count: Int, week: String) {
-        show(duration)
+        show("今日 $duration")
         show("已完成 $count 段会话")
         show(week)
     }

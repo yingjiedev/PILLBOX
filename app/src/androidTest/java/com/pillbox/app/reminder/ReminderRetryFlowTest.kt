@@ -182,7 +182,7 @@ class ReminderRetryFlowTest {
         compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
         compose.onNodeWithText("20:45 提醒").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("每日提醒  20:45").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("20:45  每日提醒").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -192,7 +192,7 @@ class ReminderRetryFlowTest {
         assertWarning("提醒未安排，查看设置")
         openTab(PillboxTab.MEDBOX)
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
-        compose.onNodeWithText("提醒未安排，查看设置")
+        compose.onNodeWithText("时间已保存，提醒未安排")
             .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed().assertIsFocused()

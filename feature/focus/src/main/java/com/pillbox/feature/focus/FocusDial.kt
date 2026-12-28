@@ -1,5 +1,8 @@
 package com.pillbox.feature.focus
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,8 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -26,17 +31,30 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.theme.PillboxColor
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** 待机时花朵在弧顶。计时后按实际已用时间定位，不从界面动画反推时长。 */
+// 给短时倒计时留更多刻度。15 分钟在弧顶，180 分钟在终点。
+private fun dialPosition(minutes: Int) = 1.1f * minutes / (minutes + 18f)
+private fun dialMinutes(position: Float) = (18f * position / (1.1f - position)).roundToInt().coerceIn(1, 180)
+
+private fun Offset.degrees() = Math.toDegrees(atan2(y, x).toDouble()).toFloat()
+
+/** 计时后按实际已用时间定位，不从界面动画反推时长。 */
 @Composable
 internal fun FocusDial(
     diameter: Dp,
@@ -44,14 +62,45 @@ internal fun FocusDial(
     label: String,
     detail: String,
     progress: Float? = null,
+    durationMinutes: Int? = null,
+    onMinutes: ((Int) -> Unit)? = null,
 ) {
+    val setMinutes by rememberUpdatedState(onMinutes)
+    val cursor by rememberUpdatedState(durationMinutes?.let(::dialPosition))
+    val dial = if (onMinutes == null) Modifier else Modifier.pointerInput(Unit) {
+        // 在外圈起拖才调整时长，表盘中央仍可纵向滚动页面。
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val center = Offset(size.width / 2f, size.width / 2f)
+            if ((down.position - center).getDistance() !in size.width * .34f..size.width * .5f) return@awaitEachGesture
+            var lastAngle = (down.position - center).degrees()
+            var position = cursor ?: .5f
+            drag(down.id) { change ->
+                val angle = (change.position - center).degrees()
+                val delta = (angle - lastAngle + 540f) % 360f - 180f
+                lastAngle = angle
+                position = (position + delta / 270f).coerceIn(0f, 1f)
+                setMinutes?.invoke(dialMinutes(position))
+                change.consume()
+            }
+        }
+    }
     BoxWithConstraints(
-        modifier = Modifier.size(diameter, diameter * .92f).flowerArc(progress),
+        modifier = Modifier.size(diameter, diameter * .92f).flowerArc(progress, cursor).then(dial)
+            .semantics(mergeDescendants = true) {
+                if (onMinutes != null && durationMinutes != null) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(durationMinutes.toFloat(), 1f..180f, 178)
+                    stateDescription = "$durationMinutes 分钟"
+                    setProgress { value ->
+                        onMinutes(value.roundToInt().coerceIn(1, 180))
+                        true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         val unit = maxWidth
         Column(
-            modifier = Modifier.semantics(mergeDescendants = true) {},
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(unit * .018f),
         ) {
@@ -92,14 +141,14 @@ private fun DialCaption(text: String, width: Dp, height: Dp) {
     )
 }
 
-private fun Modifier.flowerArc(progress: Float?) = drawWithCache {
+private fun Modifier.flowerArc(progress: Float?, position: Float?) = drawWithCache {
     val w = size.width
     val center = Offset(w * .5f, w * .50f)
     val radius = w * .426f
     val thickness = w * .055f
     val arcStart = 135f
     val arcSweep = 270f
-    val filled = arcSweep * (progress?.coerceIn(0f, 1f) ?: .5f)
+    val filled = arcSweep * (progress?.coerceIn(0f, 1f) ?: position ?: .5f)
     val angle = Math.toRadians((arcStart + filled).toDouble())
     val cursor = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * radius
     val bounds = center - Offset(radius, radius)
@@ -143,6 +192,14 @@ private fun Modifier.flowerArc(progress: Float?) = drawWithCache {
         if (filled > 0f) {
             drawArc(rose, arcStart, filled, false, bounds, extent, style = band)
             drawArc(satin, arcStart, filled, false, bounds, extent, style = band)
+        }
+        if (progress == null) {
+            for (index in 0..36) {
+                val theta = Math.toRadians((arcStart + arcSweep * index / 36).toDouble())
+                val unit = Offset(cos(theta).toFloat(), sin(theta).toFloat())
+                drawLine(Color(0xFFCA9EB9), center + unit * (radius - w * .041f),
+                    center + unit * (radius - w * if (index % 6 == 0) .075f else .056f), 1.dp.toPx())
+            }
         }
         translate(cursor.x, cursor.y) {
             drawCircle(shadow, petalLength * 1.45f, Offset.Zero)

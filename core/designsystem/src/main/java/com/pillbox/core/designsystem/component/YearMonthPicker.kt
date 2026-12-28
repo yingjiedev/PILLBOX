@@ -115,9 +115,9 @@ fun YearMonthPickerButton(
         colors = ButtonDefaults.textButtonColors(contentColor = PillboxColor.OnSurface),
     ) {
         Text(
-            text = label,
+            text = if (LocalDensity.current.fontScale > 1.4f) label.replace(" ", "") else label,
             modifier = Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.titleMedium,
+            style = if (LocalDensity.current.fontScale > 1.4f) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Icon(Icons.Default.ArrowDropDown, contentDescription = null)

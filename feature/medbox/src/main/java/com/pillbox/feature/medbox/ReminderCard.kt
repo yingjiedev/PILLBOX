@@ -68,6 +68,15 @@ class ReminderUiState internal constructor(
             else -> null
         }
 
+    internal val canRetry: Boolean
+        get() = permission == PermissionState.GRANTED && channelEnabled &&
+            scheduleStatus == ReminderScheduleStatus.FAILED
+
+    internal fun retry() {
+        control.refresh()
+        readAvailability()
+    }
+
     internal fun readAvailability() {
         permission = control.permissionState()
         channelEnabled = control.notificationChannelEnabled()
@@ -185,6 +194,7 @@ internal fun ReminderCard(
                     )
                     Text(
                         text = when {
+                            enabled && state.warning != null -> "已保存提醒设置，请检查下方提示"
                             enabled -> "已开启，点通知去打卡"
                             settings.time != null -> "已关闭，保留上次设置的时间"
                             else -> "开启时可选择提醒时间"
@@ -234,10 +244,7 @@ internal fun ReminderCard(
                     color = MaterialTheme.colorScheme.error,
                 )
                 TextButton(
-                    onClick = {
-                        control.refresh()
-                        state.readAvailability()
-                    },
+                    onClick = state::retry,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("重试提醒")

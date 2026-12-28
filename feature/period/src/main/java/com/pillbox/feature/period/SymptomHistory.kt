@@ -173,7 +173,7 @@ private fun SymptomFilterDialog(
  *
  * 未填写的项不出现，这样一眼能看出那天填了几项。
  */
-private fun SymptomDay.summary(): String {
+internal fun SymptomDay.summary(): String {
     val parts = SymptomField.entries.mapNotNull { field ->
         levelOf(field)?.let { "${field.label}：${it.label}" }
     }

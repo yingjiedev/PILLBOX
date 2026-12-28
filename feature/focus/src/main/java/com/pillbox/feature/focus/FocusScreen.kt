@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -22,10 +25,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,10 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -105,12 +118,12 @@ fun FocusScreen(
     var mode by rememberSaveable { mutableIntStateOf(0) }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val enlarged = LocalDensity.current.fontScale >= 1.5f
-        val diameter = minOf(maxWidth * .91f, 400.dp, maxHeight * if (enlarged) .401f else .62f)
+        val compact = LocalDensity.current.fontScale > 1.4f && maxHeight < 650.dp
+        val diameter = minOf(maxWidth, if (compact) 228.dp else 400.dp, maxHeight * .62f)
             .coerceAtLeast(minOf(maxWidth - 28.dp, 226.dp))
         val spacing = if (maxHeight > 690.dp) 16.dp else 8.dp
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(scrollState)
+            modifier = Modifier.fillMaxSize().imePadding().verticalScroll(scrollState)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
@@ -258,12 +271,21 @@ private fun IdleTimer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FocusDial(
-            diameter = diameter,
-            clock = formatClockTime(targetSeconds ?: 0),
-            label = if (free) "正计时" else "专注计时",
-            detail = "今日已专注 ${formatDuration(total)}",
-        )
+        val typing = mode == 1 && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        if (!typing) {
+            FocusDial(
+                diameter = diameter,
+                clock = formatClockTime(targetSeconds ?: 0),
+                label = when {
+                    free -> "正计时"
+                    mode == 1 && valid && LocalDensity.current.fontScale > 1.4f -> "倒计时 · $minutes 分钟"
+                    else -> "倒计时"
+                },
+                detail = "今日已专注 ${formatDuration(total)}",
+                durationMinutes = minutes?.takeIf { mode == 1 && valid },
+                onMinutes = if (mode == 1) { value -> customMinutesInput = value.toString() } else null,
+            )
+        }
 
         if (mode == 0) {
             BoxWithConstraints(Modifier.widthIn(max = 376.dp).fillMaxWidth()) {
@@ -286,23 +308,55 @@ private fun IdleTimer(
                 }
             }
         } else {
-            OutlinedTextField(
-                value = customMinutesInput,
-                onValueChange = { input ->
-                    customMinutesInput = input.filter { it.isDigit() }.take(3)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("自定义分钟（选填）") },
-                placeholder = { Text("留空时正计时") },
-                suffix = { Text("分钟") },
-                singleLine = true,
-                isError = !valid,
-                supportingText = {
-                    if (!valid) {
-                        Text("请输入 $MIN_MINUTES–$MAX_MINUTES 分钟")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            val focus = LocalFocusManager.current
+            Row(Modifier.widthIn(max = 370.dp).fillMaxWidth().padding(vertical = if (typing) 0.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val value = minutes ?: 0
+                IconButton(
+                    onClick = { customMinutesInput = if (value <= 1) "" else (value - 1).coerceAtMost(MAX_MINUTES).toString() },
+                    enabled = value > 0,
+                    modifier = Modifier.size(56.dp).background(Color.White, CircleShape),
+                ) { Icon(Icons.Outlined.Remove, "减少一分钟", Modifier.size(30.dp)) }
+                BasicTextField(
+                    value = customMinutesInput,
+                    onValueChange = { customMinutesInput = it.filter(Char::isDigit).take(3) },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
+                        .background(Color.White.copy(alpha = .78f), CircleShape)
+                        .border(1.dp, if (valid) PillboxColor.Accent else MaterialTheme.colorScheme.error, CircleShape)
+                        .semantics {
+                            contentDescription = "自定义分钟，留空正计时"
+                            if (!valid) error("请输入 1–180 分钟")
+                        },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        textAlign = if (free || LocalDensity.current.fontScale > 1.4f) TextAlign.Center else TextAlign.End,
+                        color = PillboxColor.Accent,
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    decorationBox = { field ->
+                        Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+                            if (free) Text("正计时", color = PillboxColor.Accent)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Box(Modifier.widthIn(max = if (LocalDensity.current.fontScale > 1.4f) 96.dp else 68.dp)) { field() }
+                                if (!free && LocalDensity.current.fontScale <= 1.4f) {
+                                    Text("分钟", Modifier.padding(start = 6.dp, end = 18.dp), style = MaterialTheme.typography.titleMedium, color = PillboxColor.Accent)
+                                }
+                            }
+                        }
+                    },
+                )
+                IconButton(
+                    onClick = { customMinutesInput = (value + 1).toString() },
+                    enabled = value < MAX_MINUTES,
+                    modifier = Modifier.size(56.dp).background(Color.White, CircleShape),
+                ) { Icon(Icons.Outlined.Add, "增加一分钟", Modifier.size(30.dp)) }
+            }
+            if (!valid || typing || free) Text(
+                if (!valid) "请输入 1–180 分钟" else "点中间输入 1–180 分钟，留空正计时",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (valid) PillboxColor.OnSurfaceVariant else MaterialTheme.colorScheme.error,
             )
         }
 

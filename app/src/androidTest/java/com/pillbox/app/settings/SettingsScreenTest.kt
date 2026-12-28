@@ -2,8 +2,8 @@ package com.pillbox.app.settings
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -43,14 +43,14 @@ class SettingsScreenTest {
         }
 
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("锁屏通知显示详细内容").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("详细提醒").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("你有一条提醒").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("锁屏通知显示详细内容").performScrollTo().assertIsOff().performClick()
-        composeRule.onNodeWithText("锁屏通知显示详细内容").assertIsOn()
+        composeRule.onNodeWithText("详细提醒").performScrollTo().assertIsNotSelected().performClick()
+        composeRule.onNodeWithText("详细提醒").assertIsSelected()
 
         composeRule.waitUntil(5_000) { store.current.showReminderDetailsOnLockScreen }
-        composeRule.onNodeWithText("12月27日 · 第 14 粒（活性片）").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("12月27日\n第 14 粒（活性片）").performScrollTo().assertIsDisplayed()
     }
 
     @Test
