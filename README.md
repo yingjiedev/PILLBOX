@@ -1,6 +1,8 @@
 # PILLBOX
 
-PILLBOX 是一款开发中的中文 Android 应用，把优思悦服药提醒、经期与症状记录、专注计时放在一起。
+PILLBOX 是一款中文 Android 应用，把优思悦服药提醒、经期与症状记录、专注计时放在一起。
+
+[下载 Android 安装包](https://github.com/yingjiedev/PILLBOX/releases/latest) · 支持 Android 8.0 及以上。正式版与调试版独立保存数据，安装正式版不会迁移调试版记录。
 
 | 页面 | 首版功能 |
 | --- | --- |
@@ -35,7 +37,7 @@ PILLBOX 是一款开发中的中文 Android 应用，把优思悦服药提醒、
 
 启动后底部为「今日、药盒、经期、专注」四个入口。
 
-开发顺序、依赖关系与验收条件见 [Issue 规划](docs/issue-plan.md)。跨模块的日期规则、记录标识、存储与时钟边界、今日页接口见 [跨模块约定](docs/module-contracts.md)，可接线的样例见 [合成数据与期望值](docs/test-scenarios.md)。首版真机验收使用 [验收清单](docs/acceptance/checklist.md) 与 [合成数据](docs/acceptance/synthetic-data.md)，结果记入 [首版发布记录](docs/release-record.md)。进度在 GitHub 跟踪，见 [产品路线图](https://github.com/yingjiedev/PILLBOX/issues/1) 和 [里程碑](https://github.com/yingjiedev/PILLBOX/milestones)。
+开发顺序、依赖关系与验收条件见 [Issue 规划](docs/issue-plan.md)。跨模块的日期规则、记录标识、存储与时钟边界、今日页接口见 [跨模块约定](docs/module-contracts.md)，可接线的样例见 [合成数据与期望值](docs/test-scenarios.md)。首版真机验收使用 [验收清单](docs/acceptance/checklist.md) 与 [合成数据](docs/acceptance/synthetic-data.md)，结果记入 [Android 发布记录](docs/release-record.md)。进度在 GitHub 跟踪，见 [产品路线图](https://github.com/yingjiedev/PILLBOX/issues/1) 和 [里程碑](https://github.com/yingjiedev/PILLBOX/milestones)。
 
 ## 协议
 
