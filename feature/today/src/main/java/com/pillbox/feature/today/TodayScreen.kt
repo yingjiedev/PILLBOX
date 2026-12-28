@@ -47,6 +47,8 @@ fun TodayScreen(
     onUndo: () -> Unit,
     onStartFocus: () -> Unit,
     onOpenMedbox: () -> Unit,
+    reminderWarning: String?,
+    onOpenReminder: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
     onQuickPeriod: (LocalDate, PeriodSection) -> Unit,
@@ -64,7 +66,11 @@ fun TodayScreen(
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = maxHeight < 630.dp
-        val gap = if (compact) 6.dp else 16.dp
+        val gap = when {
+            compact -> 6.dp
+            maxHeight >= 740.dp -> 24.dp
+            else -> 14.dp
+        }
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
@@ -79,7 +85,10 @@ fun TodayScreen(
                 onAdd = { showQuickAdd = true },
             )
             if (pillReady) {
-                MedicationCard(overview.medication, onMarkTaken, onUndo, onOpenMedbox, onOpenPillDate)
+                MedicationCard(
+                    overview.medication, onMarkTaken, onUndo, onOpenMedbox, onOpenPillDate,
+                    reminderWarning, onOpenReminder,
+                )
                 medicationError?.let {
                     Text(
                         it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },

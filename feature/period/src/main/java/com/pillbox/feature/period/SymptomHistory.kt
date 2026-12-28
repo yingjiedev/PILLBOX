@@ -137,7 +137,7 @@ private fun SymptomFilterDialog(
                 review.symptomBreakdown.forEach { breakdown ->
                     val field = breakdown.field
                     PillboxSectionTitle("${field.label} · 已填 ${breakdown.filledDays} 天", Modifier.padding(vertical = 8.dp))
-                    breakdown.daysByLevel.forEach { (level, count) ->
+                    breakdown.daysByLevel.entries.sortedByDescending { it.value }.forEach { (level, count) ->
                         val option = SymptomFilter(field, level)
                         val active = option == filter
                         Row(
@@ -150,7 +150,12 @@ private fun SymptomFilterDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("${level.label} · $count 天", Modifier.weight(1f), color = PillboxColor.OnSurface)
+                            Text(
+                                "${level.label} · $count 天",
+                                Modifier.weight(1f),
+                                color = if (count == 0) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
+                                style = if (count == 0) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                            )
                             if (active) Icon(Icons.Default.Check, null, tint = PillboxColor.OnAccentContainer)
                         }
                     }

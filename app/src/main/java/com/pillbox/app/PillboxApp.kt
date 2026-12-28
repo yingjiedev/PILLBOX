@@ -73,6 +73,8 @@ import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.focus.SessionEditorDialog
 import com.pillbox.feature.medbox.MedboxScreen
+import com.pillbox.feature.medbox.ReminderUiState
+import com.pillbox.feature.medbox.rememberReminderUiState
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
@@ -101,6 +103,7 @@ fun PillboxApp(
     onDateHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val reminderState = reminder?.let { rememberReminderUiState(it) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
@@ -145,7 +148,7 @@ fun PillboxApp(
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
 
-    PillboxPageBackground {
+    PillboxPageBackground(focus = selectedTab == PillboxTab.FOCUS && showBottomBar) {
         Scaffold(
             containerColor = Color.Transparent,
             bottomBar = {
@@ -211,6 +214,13 @@ fun PillboxApp(
                                 pillReady = pillState.isLoaded,
                                 periodReady = periodState.isLoaded,
                                 today = today,
+                                reminderWarning = reminderState?.warning,
+                                onOpenReminder = {
+                                    if (navController.currentBackStackEntry == entry) {
+                                        navController.navigate(PillboxRoute.PILLBOX)
+                                        navController.currentBackStackEntry?.savedStateHandle?.set(OPEN_REMINDER, true)
+                                    }
+                                },
                                 onOpenMedbox = { navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true } },
                                 onOpenPillDate = { date ->
                                     // 转场期间旧页面仍可能收到点击，只允许当前的今日页发起跳转。
@@ -233,13 +243,16 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(PillboxRoute.PILLBOX) {
+                    composable(PillboxRoute.PILLBOX) { entry ->
+                        val openReminder by entry.savedStateHandle.getStateFlow(OPEN_REMINDER, false).collectAsState()
                         key(dataGeneration.intValue) {
                             if (pillState.isLoaded) MedboxDestination(
                                 pillbox, medicationClock, today, date = null,
                                 onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                                 onOpenCurrentBoard = {},
-                                reminder = reminder,
+                                openReminder = openReminder,
+                                onReminderOpened = { entry.savedStateHandle[OPEN_REMINDER] = false },
+                                reminder = reminderState,
                             )
                         }
                     }
@@ -257,7 +270,7 @@ fun PillboxApp(
                                         navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
                                     }
                                 },
-                                reminder = reminder,
+                                reminder = reminderState,
                             )
                         }
                     }
@@ -370,7 +383,11 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,
-        onStart = { seconds -> handle(if (seconds == null) focus.startFree() else focus.start(seconds)) },
+        onStart = { seconds ->
+            val result = if (seconds == null) focus.startFree() else focus.start(seconds)
+            handle(result)
+            result is WriteResult.Ok
+        },
         onPause = { handle(focus.pause(it)) },
         onResume = { handle(focus.resume(it)) },
         onFinish = { handle(focus.finish(it)) },
@@ -432,6 +449,8 @@ private fun TodayDestination(
     pillReady: Boolean,
     periodReady: Boolean,
     today: LocalDate,
+    reminderWarning: String?,
+    onOpenReminder: () -> Unit,
     onOpenMedbox: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
@@ -476,6 +495,8 @@ private fun TodayDestination(
         onStartFocus = {
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
         },
+        reminderWarning = reminderWarning,
+        onOpenReminder = onOpenReminder,
         onOpenMedbox = onOpenMedbox,
         onOpenPillDate = onOpenPillDate,
         onOpenPeriod = onOpenPeriod,
@@ -485,6 +506,8 @@ private fun TodayDestination(
     )
 }
 
+private const val OPEN_REMINDER = "openReminder"
+
 @Composable
 private fun MedboxDestination(
     pillbox: PillboxService,
@@ -493,11 +516,16 @@ private fun MedboxDestination(
     date: LocalDate?,
     onOpenDate: (LocalDate) -> Unit,
     onOpenCurrentBoard: () -> Unit,
-    reminder: ReminderControl?,
+    reminder: ReminderUiState?,
+    openReminder: Boolean = false,
+    onReminderOpened: () -> Unit = {},
 ) {
     val view by remember(pillbox, date, today) { pillbox.observeBoard(date, today) }
         .collectAsState(initial = pillbox.boardView(date, today))
-    MedboxScreen(view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard, reminder = reminder)
+    MedboxScreen(
+        view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard,
+        reminder = reminder, openReminder = openReminder, onReminderOpened = onReminderOpened,
+    )
 }
 
 @Composable

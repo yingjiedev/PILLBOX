@@ -11,10 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -29,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,13 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.SevenColumnGrid
-import com.pillbox.core.designsystem.component.YearMonthPickerButton
+import com.pillbox.core.designsystem.component.LocalDayPicker
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.medbox.PillboxThumbnailState
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.YearMonth
 
 @Composable
 internal fun TodayCalendar(
@@ -98,8 +92,8 @@ internal fun TodayCalendar(
                     Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp))
                 }
             }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-            IconButton(onClick = onAdd) { Icon(Icons.Outlined.Add, "快速记录", Modifier.size(27.dp)) }
+            IconButton(modifier = Modifier.size(48.dp), onClick = onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+            IconButton(modifier = Modifier.size(48.dp), onClick = onAdd) { Icon(Icons.Outlined.Add, "快速记录", Modifier.size(27.dp)) }
         }
         WeekDates(today, board, onOpenDate)
     }
@@ -167,60 +161,28 @@ internal fun ChooseDate(
     var draft by rememberSaveable(today, backfill) {
         mutableStateOf(if (backfill) board?.latestMissingDateBefore(today) ?: lastDate else today)
     }
-    val month = YearMonth.from(draft)
-    val grid = rememberLazyGridState()
-    LaunchedEffect(month) { grid.scrollToItem(draft.dayOfMonth - 1) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PillboxColor.Surface,
         title = { Text(if (backfill) "选择补记日期" else "选择服药日期", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                YearMonthPickerButton(
-                    value = month,
-                    maximum = YearMonth.from(lastDate),
-                    onSelect = { draft = it.atDay(draft.dayOfMonth.coerceAtMost(it.lengthOfMonth())).coerceAtMost(lastDate) },
-                    actionLabel = "选择服药年月",
-                )
+            LocalDayPicker(
+                selected = draft,
+                lastDate = lastDate,
+                actionLabel = "选择服药年月",
+                onSelect = { draft = it },
+                describe = { board?.doseDescription(it) },
+            ) {
                 if (backfill) {
                     val status = board?.doseDescription(draft) ?: "前往药盒查看"
+                    Text("仅可补记昨天及以前", style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
                     Text(
                         "${draft.monthValue} 月 ${draft.dayOfMonth} 日 · $status",
                         Modifier.padding(vertical = 6.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PillboxColor.OnSurfaceVariant,
                     )
-                }
-                val cellSize = with(LocalDensity.current) { maxOf(48.dp, 24.sp.toDp() + 10.dp) }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(cellSize),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
-                    state = grid,
-                ) {
-                    items(minOf(month.atEndOfMonth(), lastDate).dayOfMonth) { index ->
-                        val date = month.atDay(index + 1)
-                        val active = date == draft
-                        val weekday = "一二三四五六日"[date.dayOfWeek.value - 1]
-                        Box(
-                            modifier = Modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
-                                .then(if (active) Modifier.background(PillboxColor.Action) else Modifier)
-                                .selectable(selected = active, role = Role.RadioButton) { draft = date }
-                                .semantics {
-                                    board?.doseDescription(date)?.let { stateDescription = it }
-                                    contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日，星期$weekday"
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                date.dayOfMonth.toString(),
-                                Modifier.clearAndSetSemantics {},
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) PillboxColor.OnAction else PillboxColor.OnSurface,
-                            )
-                        }
-                    }
                 }
             }
         },
@@ -232,7 +194,12 @@ internal fun ChooseDate(
                     containerColor = PillboxColor.Action,
                     contentColor = PillboxColor.OnAction,
                 ),
-            ) { Text("查看药盒") }
+            ) {
+                val recorded = backfill && board?.slots?.any {
+                    it.date == draft && it.writable && it.state == PillboxThumbnailState.TAKEN
+                } == true
+                Text(if (recorded) "查看或更正" else "查看药盒")
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }

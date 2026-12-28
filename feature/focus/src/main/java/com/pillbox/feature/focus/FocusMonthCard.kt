@@ -54,7 +54,7 @@ internal fun FocusMonthCard(
                 Text(
                     text = "月累计 ${formatDuration(summary.totalSeconds)}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PillboxColor.Focus,
+                    color = PillboxColor.Accent,
                 )
                 Text(
                     text = "完成 ${summary.sessionCount} 段 · 活跃 ${summary.activeDayCount} 天",

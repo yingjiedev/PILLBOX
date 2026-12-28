@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -41,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.ReminderNotificationText
+import java.time.LocalDate
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -97,7 +100,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(modifier = Modifier.size(48.dp), onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
             }
             Text("设置", style = MaterialTheme.typography.headlineLarge)
@@ -290,7 +293,7 @@ private fun PrivacyCard(
                             color = PillboxColor.OnSurface,
                         )
                         Text(
-                            text = "关闭时通知只显示通用措辞，不出现日期与粒序。",
+                            text = "开启后显示日期、粒序和药片类型。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PillboxColor.OnSurfaceVariant,
                         )
@@ -304,10 +307,13 @@ private fun PrivacyCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Outlined.Notifications, contentDescription = null, tint = PillboxColor.Period)
-                    Text(
-                        if (enabled) "锁屏上将显示服药详情" else ReminderNotificationText.GENERIC_TITLE,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    // 仅用固定示例，预览不读取用户的药板或服药记录。
+                    val preview = ReminderNotificationText.of(settings, LocalDate.of(2026, 12, 27), 14, PillKind.ACTIVE)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("通知示例", style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
+                        Text(preview.title, style = MaterialTheme.typography.titleMedium)
+                        Text(preview.body, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                    }
                 }
             }
         }
@@ -338,13 +344,16 @@ private fun DataCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = PillboxColor.OnSurfaceVariant,
             )
-            TextButton(
-                enabled = !busy,
-                onClick = onClearRequested,
-            ) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text("清除本机数据", modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
-            }
+        }
+    }
+    PillboxCard {
+        TextButton(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            enabled = !busy,
+            onClick = onClearRequested,
+        ) {
+            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Text("清除本机数据", modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
         }
     }
 }

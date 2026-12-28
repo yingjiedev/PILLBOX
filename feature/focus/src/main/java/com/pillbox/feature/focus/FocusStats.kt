@@ -59,7 +59,7 @@ internal fun FocusWeekCard(
                 Text(
                     text = "本周累计 " + formatDuration(week.totalSeconds),
                     style = MaterialTheme.typography.titleMedium,
-                    color = PillboxColor.Focus,
+                    color = PillboxColor.Accent,
                 )
                 week.days.forEach { day ->
                     FocusDayRow(day.date, day.totalSeconds, day.sessionCount)

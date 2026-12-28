@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -131,10 +130,7 @@ private fun SymptomFieldRow(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(field.tileColor())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -147,7 +143,7 @@ private fun SymptomFieldRow(
                         .size(32.dp)
                         .clearAndSetSemantics {}
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.7f)),
+                        .background(field.tileColor()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(text = field.emoji(), style = MaterialTheme.typography.bodyMedium)
@@ -237,7 +233,7 @@ private fun SymptomChoice(
         contentColor = if (selected) PillboxColor.PeriodOnContainer else PillboxColor.OnSurfaceVariant,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) PillboxColor.Period else PillboxColor.Outline,
+            color = if (selected) PillboxColor.Period else PillboxColor.Track,
         ),
     ) {
         Text(

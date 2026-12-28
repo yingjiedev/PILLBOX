@@ -110,7 +110,9 @@ private val PillboxColorScheme = lightColorScheme(
     onSurface = PillboxColor.OnSurface,
     surfaceVariant = PillboxColor.Background,
     onSurfaceVariant = PillboxColor.OnSurfaceVariant,
-    outline = PillboxColor.Outline,
+    outline = PillboxColor.ControlOutline,
+    surfaceContainerHigh = PillboxColor.Surface,
+    surfaceContainerHighest = PillboxColor.Track,
     outlineVariant = PillboxColor.Divider,
 )
 

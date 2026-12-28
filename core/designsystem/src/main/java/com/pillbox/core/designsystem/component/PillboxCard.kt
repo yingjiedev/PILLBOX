@@ -33,7 +33,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 fun PillboxCard(
     modifier: Modifier = Modifier,
     containerColor: Color = PillboxColor.Surface,
-    elevation: Dp = 1.dp,
+    elevation: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     Card(

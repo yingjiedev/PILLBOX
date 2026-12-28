@@ -1,5 +1,6 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -82,6 +83,52 @@ class FocusStorageFlowTest {
         openToday()
         show("本周累计 25 分钟 · 1 段")
         show("开始专注")
+    }
+
+    @Test
+    fun startingFromScrolledHistoryRevealsTimerAndPauseWithoutPullingBackLater() {
+        launch()
+        openFocus()
+        show("历史会话")
+        show("开始专注").performClick()
+        // 不调用 show，直接验证启动后的视口。
+        compose.onNodeWithText("25:00").assertIsDisplayed()
+        compose.onNodeWithText("暂停").assertIsDisplayed()
+
+        show("历史会话")
+        compose.runOnIdle {
+            timer.advanceSeconds(1)
+            clock.advanceSeconds(1)
+            focus.pause(checkNotNull(focus.todaySummary().running).id)
+        }
+        compose.onNodeWithText("历史会话").assertIsDisplayed()
+        show("继续")
+    }
+
+    @Test
+    fun dialAndSessionRowsPauseAndResumeTogether() {
+        launch()
+        openFocus()
+        show("开始专注").performClick()
+        compose.runOnIdle {
+            timer.advanceSeconds(660)
+            clock.advanceSeconds(660)
+        }
+        show("暂停").performClick()
+        awaitWrites()
+        // 表盘、今日时段、历史明细共同展示暂停状态。
+        compose.onAllNodes(hasText("已暂停")).assertCountEquals(3)
+        absent("进行中")
+        compose.runOnIdle {
+            timer.advanceSeconds(120)
+            clock.advanceSeconds(120)
+        }
+        show("14:00")
+        show("继续").performClick()
+        awaitWrites()
+        absent("已暂停")
+        compose.onAllNodes(hasText("进行中")).assertCountEquals(2)
+        show("14:00")
     }
 
     @Test

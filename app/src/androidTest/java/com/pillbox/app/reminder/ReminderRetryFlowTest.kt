@@ -1,5 +1,6 @@
 package com.pillbox.app.reminder
 
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -10,13 +11,14 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -44,31 +46,82 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ReminderRetryFlowTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val store = InMemoryPillboxStore()
+    private val scheduler = FailingScheduler()
+    private lateinit var inputMode: InputModeManager
 
-    @Test
-    fun savedTimeRemainsVisibleAndRetryOnlySchedulesTheSavedPlan() {
+    private fun launchApp() {
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
-        val store = InMemoryPillboxStore()
         val pillbox = PillboxService(clock, store)
         pillbox.createBoard(clock.today(), 13)
         pillbox.updateReminder(true, LocalTime.of(20, 45))
-        val saved = store.records.value
-        val scheduler = FailingScheduler()
         val reminder = ReminderCoordinator(clock, scheduler, pillbox)
         reminder.refresh()
         val period = PeriodService(clock, InMemoryPeriodStore(), medication = pillbox)
         val focus = FocusService(clock, InMemoryFocusStore())
-        lateinit var inputMode: InputModeManager
         compose.setContent {
             inputMode = LocalInputModeManager.current
             PillboxTheme {
                 PillboxApp(app.storage, pillbox, period, focus, clock, reminder = reminder)
             }
         }
-        val tab = PillboxTab.MEDBOX
+    }
+
+    private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+    }
+
+    private fun returnFromSettings(change: () -> Unit) {
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.onActivity { change() }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    private fun assertWarning(text: String) {
+        compose.onNodeWithText("设定时间  20:45").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("20:45 提醒").assertDoesNotExist()
+    }
+
+    @Test
+    fun deniedPermissionAndClosedChannelRemainActionableAndRecoverOnResume() {
+        scheduler.failing = false
+        scheduler.permission = PermissionState.DENIED
+        launchApp()
+        assertWarning("通知未开启，查看设置")
+        compose.onNodeWithText("通知未开启，查看设置").performClick()
+        // 不手动滚动，验证从首页直达设置入口。
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
+        compose.onNodeWithText("去系统设置").performScrollTo().assertIsDisplayed()
+        assertWarning("通知未开启，查看设置")
+
+        returnFromSettings {
+            scheduler.permission = PermissionState.GRANTED
+            scheduler.channelEnabled = false
+        }
+        assertWarning("提醒渠道已关闭，查看设置")
+        compose.onNodeWithText("打开每日提醒渠道设置").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.TODAY)
+        assertWarning("提醒渠道已关闭，查看设置")
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        compose.onNodeWithText("撤销记录").performScrollTo().assertIsDisplayed()
+
+        returnFromSettings { scheduler.channelEnabled = true }
+        compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
+        compose.onNodeWithText("20:45 提醒").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("每日提醒  20:45").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun savedTimeRemainsVisibleAndRetryOnlySchedulesTheSavedPlan() {
+        launchApp()
+        val saved = store.records.value
+        assertWarning("提醒未安排，查看设置")
+        openTab(PillboxTab.MEDBOX)
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         compose.onNodeWithText("提醒未安排，查看设置")
             .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -89,6 +142,8 @@ class ReminderRetryFlowTest {
     }
 
     private class FailingScheduler : ReminderScheduler {
+        var permission = PermissionState.GRANTED
+        var channelEnabled = true
         var failing = true
         var latest: ReminderPlan? = null
 
@@ -98,8 +153,9 @@ class ReminderRetryFlowTest {
         }
 
         override fun cancelAll() = Unit
-        override fun permissionState() = PermissionState.GRANTED
+        override fun permissionState() = permission
+        override fun notificationChannelEnabled() = channelEnabled
         override fun requestPermission(callback: (PermissionState) -> Unit) =
-            callback(PermissionState.GRANTED)
+            callback(permission)
     }
 }

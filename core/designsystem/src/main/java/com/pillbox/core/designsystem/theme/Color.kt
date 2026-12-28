@@ -1,16 +1,15 @@
 package com.pillbox.core.designsystem.theme
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /** 浅色操作区配深色文字，记录状态同时用文案和形状区分。 */
 object PillboxColor {
     val BackgroundTop = Color(0xFFFFF9FC)
     val BackgroundBottom = Color(0xFFF0F2FF)
-    val BackgroundGlow = Color(0x50F8DEED)
+    val BackgroundGlow = Color(0xB0F8DEED)
     val Background = Color(0xFFF9F6FB)
     val Surface = Color.White
+    val ControlOutline = Color(0xFF87798B)
     val Outline = Color(0xFFEFEAF1)
     val Divider = Color(0xFFE9E5EF)
     val OnSurface = Color(0xFF211522)
@@ -39,15 +38,4 @@ object PillboxColor {
     val TileSand = Color(0xFFFDF4DF)
     val TileMint = Color(0xFFE7F5EE)
     val TileLilac = Color(0xFFEFEDFA)
-}
-
-object PillboxGradient {
-    val background = Brush.verticalGradient(
-        colors = listOf(PillboxColor.BackgroundTop, PillboxColor.BackgroundBottom),
-    )
-    val glow = Brush.radialGradient(
-        colors = listOf(PillboxColor.BackgroundGlow, Color.Transparent),
-        center = Offset.Zero,
-        radius = 900f,
-    )
 }

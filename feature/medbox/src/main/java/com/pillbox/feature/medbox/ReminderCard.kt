@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,53 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+/** 全应用共享一次系统能力读取，避免授权回调与页面摘要各自保留旧状态。 */
+class ReminderUiState internal constructor(
+    internal val control: ReminderControl,
+    schedule: State<ReminderScheduleStatus>,
+) {
+    internal val scheduleStatus by schedule
+    internal var permission by mutableStateOf(control.permissionState())
+        private set
+    internal var channelEnabled by mutableStateOf(control.notificationChannelEnabled())
+        private set
+    internal var exactAllowed by mutableStateOf(control.exactAlarmAllowed())
+        private set
+
+    val warning: String?
+        get() = when {
+            permission != PermissionState.GRANTED -> "通知未开启，查看设置"
+            !channelEnabled -> "提醒渠道已关闭，查看设置"
+            scheduleStatus == ReminderScheduleStatus.FAILED -> "提醒未安排，查看设置"
+            !exactAllowed || scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED -> "提醒可能延迟，查看设置"
+            else -> null
+        }
+
+    internal fun readAvailability() {
+        permission = control.permissionState()
+        channelEnabled = control.notificationChannelEnabled()
+        exactAllowed = control.exactAlarmAllowed()
+    }
+}
+
+@Composable
+fun rememberReminderUiState(control: ReminderControl): ReminderUiState {
+    val schedule = control.scheduleStatus.collectAsState()
+    val state = remember(control) { ReminderUiState(control, schedule) }
+    LaunchedEffect(state, state.scheduleStatus) { state.readAvailability() }
+    // 从系统设置返回后，权限或渠道变化时补排提醒，避免每次切换页面都重排。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val permission = state.permission
+        val channel = state.channelEnabled
+        val exact = state.exactAllowed
+        state.readAvailability()
+        if (permission != state.permission || channel != state.channelEnabled || exact != state.exactAllowed) {
+            control.refresh()
+        }
+    }
+    return state
+}
+
 /**
  * 服药提醒设置。
  *
@@ -50,36 +98,19 @@ import java.time.format.DateTimeFormatter
  * 权限与精确闹钟由平台层给出结论，界面只做提示与入口。
  */
 @Composable
-fun ReminderCard(
-    control: ReminderControl,
+internal fun ReminderCard(
+    state: ReminderUiState,
+    settings: ReminderSettings,
     modifier: Modifier = Modifier,
-    settings: ReminderSettings = control.settings(),
 ) {
     val context = LocalContext.current
-    var permission by remember(control) { mutableStateOf(control.permissionState()) }
-    var channelEnabled by remember(control) { mutableStateOf(control.notificationChannelEnabled()) }
+    val control = state.control
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    var exactAllowed by remember(control) { mutableStateOf(control.exactAlarmAllowed()) }
-    val scheduleStatus by control.scheduleStatus.collectAsState()
-
-    fun readAvailability() {
-        permission = control.permissionState()
-        channelEnabled = control.notificationChannelEnabled()
-        exactAllowed = control.exactAlarmAllowed()
-    }
-
-    LaunchedEffect(scheduleStatus) { readAvailability() }
-
-    // 从系统设置返回时，按最新计划重排并读取实际排期能力。
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        control.refresh()
-        readAvailability()
-    }
 
     fun requestNotificationPermission() {
         control.requestPermission { result ->
             if (result == PermissionState.GRANTED) control.refresh()
-            readAvailability()
+            state.readAvailability()
         }
     }
 
@@ -98,8 +129,8 @@ fun ReminderCard(
                 val result = control.update(targetEnabled, LocalTime.of(hour, minute))
                 if (result is WriteResult.Ok) {
                     message = null
-                    readAvailability()
-                    if (targetEnabled && permission == PermissionState.NOT_REQUESTED) {
+                    state.readAvailability()
+                    if (targetEnabled && state.permission == PermissionState.NOT_REQUESTED) {
                         requestNotificationPermission()
                     }
                 } else {
@@ -139,9 +170,9 @@ fun ReminderCard(
                             val result = control.update(checked, null)
                             if (result is WriteResult.Ok) {
                                 message = null
-                                readAvailability()
+                                state.readAvailability()
                                 // 首次开启时申请通知权限，避免提醒排了却发不出来。
-                                if (checked && permission == PermissionState.NOT_REQUESTED) {
+                                if (checked && state.permission == PermissionState.NOT_REQUESTED) {
                                     requestNotificationPermission()
                                 }
                             } else if (result == WriteResult.Error(WriteResult.Reason.INVALID_REMINDER_TIME)) {
@@ -199,7 +230,7 @@ fun ReminderCard(
                 }
             }
 
-            if (scheduleStatus == ReminderScheduleStatus.FAILED) {
+            if (state.scheduleStatus == ReminderScheduleStatus.FAILED) {
                 Text(
                     text = "系统安排提醒未完成。",
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -209,7 +240,7 @@ fun ReminderCard(
                 TextButton(
                     onClick = {
                         control.refresh()
-                        readAvailability()
+                        state.readAvailability()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
@@ -217,7 +248,7 @@ fun ReminderCard(
                 }
             }
 
-            if (permission != PermissionState.GRANTED) {
+            if (state.permission != PermissionState.GRANTED) {
                 Text(
                     text = "应用通知未开启，服药提醒无法送达。",
                     style = MaterialTheme.typography.bodyMedium,
@@ -225,7 +256,7 @@ fun ReminderCard(
                 )
                 // 还没问过才弹系统对话框；已被拒绝或系统根本不支持运行时授权时，
                 // 只能由用户去系统设置打开。
-                if (permission == PermissionState.NOT_REQUESTED) {
+                if (state.permission == PermissionState.NOT_REQUESTED) {
                     TextButton(onClick = { requestNotificationPermission() }) {
                         Text("开启通知权限")
                     }
@@ -234,7 +265,7 @@ fun ReminderCard(
                         Text("去系统设置")
                     }
                 }
-            } else if (!channelEnabled) {
+            } else if (!state.channelEnabled) {
                 Text(
                     text = "系统已关闭「每日提醒」通知渠道，服药提醒无法送达。",
                     style = MaterialTheme.typography.bodyMedium,
@@ -245,8 +276,8 @@ fun ReminderCard(
                 }
             }
 
-            if (permission == PermissionState.GRANTED && channelEnabled &&
-                (!exactAllowed || scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED)
+            if (state.permission == PermissionState.GRANTED && state.channelEnabled &&
+                (!state.exactAllowed || state.scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED)
             ) {
                 Text(
                     text = "系统暂时无法安排精确提醒，实际送达时间可能延迟。",

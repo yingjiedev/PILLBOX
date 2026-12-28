@@ -68,6 +68,24 @@ class MedboxFlowTest {
     }
 
     @Test
+    fun datePickerKeepsLeapDayLocalAndDoesNotCommitTheBoard() {
+        launchAt("2028-02-29T02:00:00Z")
+        openTab(PillboxTab.MEDBOX)
+        tap("建立药板")
+        compose.onNodeWithContentDescription("选择开始记录日期").performScrollTo()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription("2028年2月28日，星期一").performScrollTo().performClick()
+        tap("返回输入")
+        compose.onNodeWithText("2028-02-29").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("选择开始记录日期").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("2028年2月29日，星期二").assertIsSelected()
+        tap("选用日期")
+        compose.onNodeWithText("2028-02-29").performScrollTo().assertIsDisplayed()
+        tap("取消")
+        compose.onNodeWithText("还没有设置药板").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun createsAnOpenedPackAndShowsMarkAndUndoOnToday() {
         launchAt("2026-12-07T02:00:00Z")
         compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
