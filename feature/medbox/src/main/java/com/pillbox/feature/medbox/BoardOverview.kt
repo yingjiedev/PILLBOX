@@ -55,7 +55,7 @@ internal fun BoardOverview(
     onOpenDate: (LocalDate) -> Unit,
     onShowBoard: () -> Unit,
     onReminder: (() -> Unit)?,
-    scheduleFailed: Boolean,
+    reminderWarning: String?,
 ) {
     val board = view.board ?: return
     val count = view.slots.count { it.log != null }
@@ -75,9 +75,11 @@ internal fun BoardOverview(
             ) {
                 Icon(Icons.Outlined.Notifications, null, tint = PillboxColor.Period)
                 Column(Modifier.weight(1f)) {
-                    Text(if (reminder == null) "未设置每日提醒" else "每日提醒  ${reminder.format(clockFormat)}")
-                    if (scheduleFailed) {
-                        Text("提醒未安排，查看设置", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    if (reminder != null && reminderWarning != null) {
+                        Text("设定时间  ${reminder.format(clockFormat)}")
+                        Text(reminderWarning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text(if (reminder == null) "未设置每日提醒" else "每日提醒  ${reminder.format(clockFormat)}")
                     }
                 }
                 if (onReminder != null) Icon(Icons.Outlined.ChevronRight, null, tint = PillboxColor.OnSurfaceVariant)
@@ -108,7 +110,7 @@ internal fun BoardOverview(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .clickable(role = Role.Button) { onOpenDate(slot.date) }
                     .padding(vertical = 12.dp),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = PillboxColor.OnSurfaceVariant,
             )
         } else if (view.isCurrent) {
@@ -144,7 +146,7 @@ private fun RecentRecord(slot: PillSlot, today: LocalDate, onClick: () -> Unit) 
     val actual = slot.log?.actualTime()
     val time = actual?.format(clockFormat)
     val label = if (actual != null && actual.toLocalDate() != slot.date) {
-        "${actual.monthValue}月${actual.dayOfMonth}日 $time"
+        "${actual.toLocalDate().recordLabel(today)} $time"
     } else time ?: slot.status(today)
     FlowRow(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
@@ -156,7 +158,7 @@ private fun RecentRecord(slot: PillSlot, today: LocalDate, onClick: () -> Unit) 
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("${slot.date.monthValue}月${slot.date.dayOfMonth}日")
+        Text(slot.date.recordLabel(today))
         Text("第 ${slot.index} 粒")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f, fill = false), color = PillboxColor.OnSurfaceVariant)
@@ -170,7 +172,10 @@ private fun RecentRecord(slot: PillSlot, today: LocalDate, onClick: () -> Unit) 
     }
 }
 
-/** 仅药盒页使用。*/
+private fun LocalDate.recordLabel(today: LocalDate): String =
+    if (year == today.year) "${monthValue}月${dayOfMonth}日" else "${year}年${monthValue}月${dayOfMonth}日"
+
+/** 仅药盒页使用。 */
 @Composable
 private fun BoardIllustration() {
     Canvas(Modifier.size(104.dp)) {

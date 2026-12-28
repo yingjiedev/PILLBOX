@@ -85,6 +85,26 @@ class FocusStorageFlowTest {
     }
 
     @Test
+    fun startingFromScrolledHistoryRevealsTimerAndPauseWithoutPullingBackLater() {
+        launch()
+        openFocus()
+        show("历史会话")
+        show("开始专注").performClick()
+        // 不调用 show，直接验证启动后的视口。
+        compose.onNodeWithText("25:00").assertIsDisplayed()
+        compose.onNodeWithText("暂停").assertIsDisplayed()
+
+        show("历史会话")
+        compose.runOnIdle {
+            timer.advanceSeconds(1)
+            clock.advanceSeconds(1)
+            focus.pause(checkNotNull(focus.todaySummary().running).id)
+        }
+        compose.onNodeWithText("历史会话").assertIsDisplayed()
+        show("继续")
+    }
+
+    @Test
     fun quickStartFinishEditAndDeleteRetryTheSameSessionAcrossTabs() {
         launch()
         disk.fail = true

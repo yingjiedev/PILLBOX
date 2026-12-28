@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -164,6 +165,7 @@ fun YearMonthPickerDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        modifier = Modifier.size(48.dp),
                         onClick = { year?.let { yearText = (it - 1).toString() } },
                         enabled = year != null && year > minimum.year,
                     ) {
@@ -183,6 +185,7 @@ fun YearMonthPickerDialog(
                         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     )
                     IconButton(
+                        modifier = Modifier.size(48.dp),
                         onClick = { year?.let { yearText = (it + 1).toString() } },
                         enabled = year != null && year < maximum.year,
                     ) {

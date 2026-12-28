@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.CalendarDateField
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxSectionTitle
 import com.pillbox.core.designsystem.component.PillboxStatusChip
@@ -270,17 +271,16 @@ fun SessionEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("更正归属日或时长后，日、周和月统计会一起更新。")
-                OutlinedTextField(
+                Text("原记录 · ${session.date} · ${formatDuration(session.activeSeconds)}")
+                CalendarDateField(
+                    label = "计入哪一天",
                     value = dateText,
+                    fallback = minOf(session.date, maxDate),
+                    maximum = maxDate,
                     onValueChange = {
                         dateText = it
                         error = null
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("归属日期") },
-                    supportingText = { Text("YYYY-MM-DD · 不晚于 " + maxDate) },
-                    singleLine = true,
                 )
                 OutlinedTextField(
                     value = minutesText,
@@ -289,7 +289,7 @@ fun SessionEditorDialog(
                         error = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("实际时长") },
+                    label = { Text("专注时长") },
                     suffix = { Text("分钟") },
                     supportingText = { Text("1–" + MAX_EDIT_MINUTES + " 分钟") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

@@ -23,7 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -34,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
-import com.pillbox.core.designsystem.theme.PillboxGradient
 
 /**
  * 页面标题。
@@ -73,28 +76,40 @@ fun PillboxPageHeader(
     }
 }
 
-/**
- * 页面背景：粉白渐变 + 左上角柔光。
- *
- * 所有页面共用一层背景，卡片与悬浮底栏直接叠在上面。
- */
+/** 整个窗口共用底色，状态栏、内容和底栏之间没有接缝。 */
 @Composable
 fun PillboxPageBackground(
     modifier: Modifier = Modifier,
+    focus: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(PillboxGradient.background),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(PillboxGradient.glow),
-        )
-        content()
-    }
+        modifier.fillMaxSize().drawWithCache {
+            val w = size.width
+            val h = minOf(size.height * .42f, 350.dp.toPx())
+            val wash = Brush.verticalGradient(
+                0f to if (focus) Color(0xFFE8ECFF) else PillboxColor.BackgroundTop,
+                .54f to if (focus) Color(0xFFF6F7FF) else PillboxColor.Background,
+                1f to PillboxColor.BackgroundBottom,
+            )
+            val glow = Brush.radialGradient(
+                listOf(if (focus) Color(0xAACAD2FF) else PillboxColor.BackgroundGlow, Color.Transparent),
+                center = Offset(w * .86f, h * .13f),
+                radius = (w * .86f).coerceAtLeast(1f),
+            )
+            val fold = Path().apply {
+                moveTo(0f, h * .51f)
+                cubicTo(.46f * w, h * .06f, .54f * w, h * .67f, w, h * .14f)
+                cubicTo(.57f * w, h * .89f, .46f * w, h * .08f, 0f, h * .51f)
+            }
+            onDrawBehind {
+                drawRect(wash)
+                drawRect(glow)
+                drawPath(fold, Color.White.copy(alpha = .24f))
+                drawPath(fold, Color.White.copy(alpha = .52f), style = Stroke(.7.dp.toPx()))
+            }
+        },
+    ) { content() }
 }
 
 /** 数据瓦片：标签、可选强调点与一个大号数值。 */

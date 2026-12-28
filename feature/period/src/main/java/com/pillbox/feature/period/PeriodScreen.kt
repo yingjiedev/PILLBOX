@@ -203,13 +203,13 @@ fun PeriodScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PillboxPageHeader(
             title = "经期",
             trailing = {
-                IconButton(onClick = { openSymptom(today) }) {
+                IconButton(modifier = Modifier.size(48.dp), onClick = { openSymptom(today) }) {
                     Icon(Icons.Outlined.AddCircleOutline, contentDescription = "记录今天的症状")
                 }
             },
@@ -256,6 +256,19 @@ fun PeriodScreen(
             }
         }
 
+        SelectedDateCard(
+            selected = selected,
+            today = today,
+            intervals = selectedPeriods,
+            onSymptom = { openSymptom(selected) },
+            onStart = { refresh(period.startBleeding(selected)) },
+            onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
+            onEdit = { editing = it },
+            onDelete = { pendingDelete = it },
+            modifier = Modifier.focusRequester(bleedingFocus),
+            headerModifier = Modifier.bringIntoViewRequester(bleedingRequester),
+        )
+
         PeriodMonthReviewCard(
             month = month,
             review = review,
@@ -269,18 +282,6 @@ fun PeriodScreen(
         )
 
         PeriodEstimateCard(estimate = estimate)
-
-        SelectedDateCard(
-            selected = selected,
-            today = today,
-            intervals = selectedPeriods,
-            onStart = { refresh(period.startBleeding(selected)) },
-            onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
-            onEdit = { editing = it },
-            onDelete = { pendingDelete = it },
-            modifier = Modifier.focusRequester(bleedingFocus),
-            headerModifier = Modifier.bringIntoViewRequester(bleedingRequester),
-        )
 
         SymptomPanel(
             date = selected,
@@ -396,7 +397,7 @@ private fun MonthNavigation(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onPrevious, enabled = month > FirstPickerMonth) {
+            IconButton(modifier = Modifier.size(48.dp), onClick = onPrevious, enabled = month > FirstPickerMonth) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = "上个月",
@@ -408,7 +409,7 @@ private fun MonthNavigation(
                 actionLabel = "选择月历年月",
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onNext, enabled = month < LastPickerMonth) {
+            IconButton(modifier = Modifier.size(48.dp), onClick = onNext, enabled = month < LastPickerMonth) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "下个月",
@@ -583,10 +584,9 @@ private fun CalendarCell(
 /** 实际记录用连续色带表示，虚线表示估算。 */
 @Composable
 private fun CalendarLegend(showEstimate: Boolean) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -596,7 +596,7 @@ private fun CalendarLegend(showEstimate: Boolean) {
                     .background(PillboxColor.PeriodContainer),
             )
             Text(
-                text = "　经期",
+                text = " 已记录出血",
                 style = MaterialTheme.typography.bodySmall,
                 color = PillboxColor.OnSurfaceVariant,
             )
@@ -618,7 +618,7 @@ private fun CalendarLegend(showEstimate: Boolean) {
                         },
                 )
                 Text(
-                    text = "　预测经期",
+                    text = " 估算日期",
                     style = MaterialTheme.typography.bodySmall,
                     color = PillboxColor.OnSurfaceVariant,
                 )
@@ -633,6 +633,7 @@ private fun SelectedDateCard(
     selected: LocalDate,
     today: LocalDate,
     intervals: List<BleedingPeriod>,
+    onSymptom: () -> Unit,
     onStart: () -> Unit,
     onEnd: (BleedingPeriod) -> Unit,
     onEdit: (BleedingPeriod) -> Unit,
@@ -648,6 +649,11 @@ private fun SelectedDateCard(
             PillboxHeader(
                 title = formatDay(selected),
                 modifier = headerModifier,
+                trailing = {
+                    if (selected <= today) {
+                        TextButton(onClick = onSymptom) { Text("记症状") }
+                    }
+                },
                 subtitle = buildString {
                     append(weekdayName(selected))
                     if (selected == today) append(" · 今天")

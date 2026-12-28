@@ -62,6 +62,8 @@ internal fun MedicationCard(
     onUndo: () -> Unit,
     onOpenMedbox: () -> Unit,
     onOpenDate: (LocalDate) -> Unit,
+    reminderWarning: String?,
+    onOpenReminder: () -> Unit,
 ) {
     Column {
         BoxWithConstraints(
@@ -77,6 +79,7 @@ internal fun MedicationCard(
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.FillWidth,
                     alignment = Alignment.TopCenter,
+                    alpha = .86f,
                 )
             }
             val minHeight = if (illustrated) (maxWidth / 1.7f).coerceIn(206.dp, 285.dp) else 0.dp
@@ -86,10 +89,10 @@ internal fun MedicationCard(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (medication is MedicationOverview.Scheduled) {
-                    DoseSummary(medication, Modifier.padding(bottom = 14.dp))
+                    DoseSummary(medication, reminderWarning, onOpenReminder, Modifier.padding(bottom = 14.dp))
                     when {
                         medication.canMark -> Action("标记已服用", onMarkTaken)
-                        medication.takenAt != null -> TakenTime(medication)
+                        medication.takenAt != null -> TakenTime(medication, onUndo)
                         else -> Text("这一天的记录只能回看，不能再修改。", color = PillboxColor.OnSurfaceVariant)
                     }
                 } else {
@@ -99,23 +102,20 @@ internal fun MedicationCard(
                             .fillMaxWidth(if (illustrated) .53f else 1f),
                         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                     ) {
-                        Text("优思悦", style = MaterialTheme.typography.titleMedium)
+                        Text(if (setup) "优思悦 · 28 粒" else "优思悦", style = MaterialTheme.typography.titleMedium)
                         Text(
                             if (setup) "还没有设置药板" else "今天没有计划",
                             style = MaterialTheme.typography.headlineMedium,
                         )
+                    }
+                    if (setup) {
+                        Text("经期和专注可独立使用", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
                     }
                     Action(if (setup) "去设置药板" else "去药盒", onOpenMedbox)
                 }
             }
         }
 
-        // 同一位置的第二次点击不能撤销刚写入的记录。
-        if (medication.canUndo) {
-            TextButton(onClick = onUndo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("撤销记录")
-            }
-        }
         medication.backfillDate?.let { date ->
             val label = date.format(DateTimeFormatter.ofPattern("uuuu 年 M 月 d 日", Locale.CHINA))
             TextButton(
@@ -134,7 +134,12 @@ internal fun MedicationCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DoseSummary(dose: MedicationOverview.Scheduled, modifier: Modifier) {
+private fun DoseSummary(
+    dose: MedicationOverview.Scheduled,
+    reminderWarning: String?,
+    onOpenReminder: () -> Unit,
+    modifier: Modifier,
+) {
     Column(
         modifier = modifier.padding(start = 4.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -142,6 +147,7 @@ private fun DoseSummary(dose: MedicationOverview.Scheduled, modifier: Modifier) 
         Text("优思悦 · ${dose.pillKind.label}", style = MaterialTheme.typography.titleMedium)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -153,17 +159,29 @@ private fun DoseSummary(dose: MedicationOverview.Scheduled, modifier: Modifier) 
                     append(" 粒")
                 },
                 style = MaterialTheme.typography.titleLarge.copy(lineHeight = 50.sp),
-                modifier = Modifier.alignByBaseline(),
             )
             Text(
                 if (dose.takenAt != null) "已服用" else "未记录",
-                modifier = Modifier.alignByBaseline(),
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val warning = reminderWarning.takeIf { dose.reminderTime != null }
+        Row(
+            modifier = if (warning == null) Modifier else Modifier
+                .clickable(role = Role.Button, onClickLabel = "设置服药提醒", onClick = onOpenReminder)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Icon(Icons.Outlined.Notifications, null, Modifier.size(23.dp), tint = PillboxColor.Period)
-            Text(reminderText(dose.reminderTime), style = MaterialTheme.typography.bodyLarge)
+            Column {
+                if (warning == null) {
+                    Text(reminderText(dose.reminderTime), style = MaterialTheme.typography.bodyLarge)
+                } else {
+                    Text("设定时间  ${dose.reminderTime?.format(DateTimeFormatter.ofPattern("HH:mm"))}", style = MaterialTheme.typography.bodyLarge)
+                    Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }
@@ -183,10 +201,28 @@ private fun Action(label: String, onClick: () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TakenTime(dose: MedicationOverview.Scheduled) {
+private fun TakenTime(dose: MedicationOverview.Scheduled, onUndo: () -> Unit) {
+    // 确认结果占用原按钮的高度，撤销单独靠右，避免双击中部立即撤销。
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        TakenReceipt(dose)
+        if (dose.canUndo) {
+            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("撤销记录")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TakenReceipt(dose: MedicationOverview.Scheduled) {
     Row(
-        Modifier.fillMaxWidth().background(Color.White.copy(alpha = .72f), CircleShape)
+        Modifier.background(Color.White.copy(alpha = .78f), CircleShape)
             .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

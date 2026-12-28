@@ -169,6 +169,18 @@ class PeriodReviewNavigationTest {
     }
 
     @Test
+    fun movingOneColumnKeepsTheSelectedDayAndOpensItsOwnSymptoms() {
+        launch(large = true)
+        option("向前一列").performClick()
+        compose.onNodeWithContentDescription("2026 年 12 月 8 日，", substring = true)
+            .performScrollTo().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        show("记症状").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("12 月 8 日 的四项状态，每项可单独填写").assertIsDisplayed()
+        compose.onNodeWithContentDescription("痛经当前取值：轻度痛经").performScrollTo().assertIsDisplayed()
+        assertEquals(records, store.records.value)
+    }
+
+    @Test
     fun clockRollbackKeepsPreviouslyRecordedFutureDateReadOnly() {
         val date = clock.today().plusDays(1)
         val snapshot = PeriodRecords(

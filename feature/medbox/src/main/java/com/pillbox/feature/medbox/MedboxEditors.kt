@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.CalendarDateField
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
@@ -57,9 +58,13 @@ internal fun BoardEditor(
                 if (previous == null) {
                     Text("选定开始记录的日期和当天对应的粒序。已开封的药板也可以从当前粒开始记录。")
                 } else {
-                    Text("请按你的安排确认下一板第 1 粒的日期。确认后，上一板的服药记录将只读。")
+                    Text("请确认下一板第 1 粒的日期。")
+                    Text(
+                        if (previous.endDate == today) "换板后，今天的最后一粒当天仍可修改，其余记录只读。"
+                        else "换板后，上一板的服药记录将只读。",
+                    )
                 }
-                DateField(if (previous == null) "开始记录日期" else "下一板第 1 粒日期", dateText) {
+                CalendarDateField(if (previous == null) "开始记录日期" else "下一板第 1 粒日期", dateText, firstAllowed ?: today) {
                     dateText = it
                     error = null
                 }
@@ -115,7 +120,7 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("归属计划 ${slot.date} · 第 ${slot.index} 粒")
-                DateField("实际服用日期", dateText) {
+                CalendarDateField("实际服用日期", dateText, original?.toLocalDate() ?: slot.date) {
                     dateText = it
                     error = null
                 }
@@ -162,18 +167,6 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
             }) { Text("保存记录") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("取消") } },
-    )
-}
-
-@Composable
-private fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        supportingText = { Text("YYYY-MM-DD") },
-        singleLine = true,
     )
 }
 

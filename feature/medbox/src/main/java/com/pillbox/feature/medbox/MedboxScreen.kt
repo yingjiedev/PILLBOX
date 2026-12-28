@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxPageHeader
@@ -64,8 +68,6 @@ import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
-import com.pillbox.core.model.reminder.ReminderControl
-import com.pillbox.core.model.reminder.ReminderScheduleStatus
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
@@ -86,7 +88,9 @@ fun MedboxScreen(
     onOpenDate: (LocalDate) -> Unit,
     onOpenCurrentBoard: () -> Unit,
     modifier: Modifier = Modifier,
-    reminder: ReminderControl? = null,
+    reminder: ReminderUiState? = null,
+    openReminder: Boolean = false,
+    onReminderOpened: () -> Unit = {},
 ) {
     val board = view.board
     var selectedDate by rememberSaveable(requestedDate) {
@@ -100,6 +104,20 @@ fun MedboxScreen(
     val inputMode = LocalInputModeManager.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
+
+    suspend fun showReminder() {
+        reminderPanel.bringIntoView()
+        if (inputMode.inputMode == InputMode.Keyboard) reminderFocus.requestFocus()
+    }
+
+    LaunchedEffect(openReminder, reminder, board != null) {
+        if (openReminder && reminder != null && board != null) {
+            // 跨页直达时先等卡片完成首次布局，避免定位请求被未挂载的节点忽略。
+            withFrameNanos { }
+            showReminder()
+            onReminderOpened()
+        }
+    }
 
     var monthKey by rememberSaveable(requestedDate) {
         mutableStateOf(requestedDate?.let { YearMonth.from(it).toString() })
@@ -126,17 +144,17 @@ fun MedboxScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PillboxPageHeader(
             title = "药盒",
             subtitle = if (board == null) "先建立药板，再逐日记录服药" else null,
             trailing = {
-                if (board == null || view.canStartNextBoard) IconButton(onClick = { showBoardEditor = true }) {
+                if (board != null && view.canStartNextBoard) IconButton(modifier = Modifier.size(48.dp), onClick = { showBoardEditor = true }) {
                     Icon(
                         imageVector = Icons.Outlined.Add,
-                        contentDescription = if (board == null) "建立药板" else "确认下一板",
+                        contentDescription = "确认下一板",
                         tint = PillboxColor.OnSurface,
                         modifier = Modifier.size(26.dp),
                     )
@@ -185,15 +203,8 @@ fun MedboxScreen(
                 today = today,
                 onOpenDate = ::selectDate,
                 onShowBoard = { scope.launch { boardHeader.bringIntoView() } },
-                onReminder = if (reminder == null) null else {
-                    {
-                        scope.launch {
-                            reminderPanel.bringIntoView()
-                            if (inputMode.inputMode == InputMode.Keyboard) reminderFocus.requestFocus()
-                        }
-                    }
-                },
-                scheduleFailed = reminder?.scheduleStatus?.collectAsState()?.value == ReminderScheduleStatus.FAILED,
+                onReminder = if (reminder == null) null else ({ scope.launch { showReminder() } }),
+                reminderWarning = reminder?.warning,
             )
 
             PillboxCard {
@@ -217,6 +228,18 @@ fun MedboxScreen(
                         )
                     }
 
+                    if (todaySlot != null && todaySlot.boardId == board.id) {
+                        Text(
+                            "今天 · 第 ${todaySlot.index} 粒",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PillboxColor.Accent,
+                        )
+                    }
+                    Text(
+                        "第 1–${board.activeCount} 粒为活性片，其余为安慰剂",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceVariant,
+                    )
                     PillGrid(view.slots, today, selectedSlot?.date, ::selectDate)
 
                     if (view.canStartNextBoard) {
@@ -290,7 +313,7 @@ fun MedboxScreen(
         if (board != null) {
             reminder?.let {
                 ReminderCard(
-                    control = it,
+                    state = it,
                     settings = view.reminderSettings,
                     modifier = Modifier.bringIntoViewRequester(reminderPanel).focusRequester(reminderFocus),
                 )
@@ -330,7 +353,7 @@ fun MedboxScreen(
     if (showGuidance) {
         AlertDialog(
             onDismissRequest = { showGuidance = false },
-            title = { Text("漏服补救指南") },
+            title = { Text("用药帮助") },
             text = { Text(MEDICATION_GUIDANCE) },
             confirmButton = {
                 TextButton(onClick = { showGuidance = false }) { Text("知道了") }
@@ -353,7 +376,7 @@ private fun PillGrid(
     onSelect: (LocalDate) -> Unit,
 ) {
     val labelSize = MaterialTheme.typography.labelSmall.fontSize
-    val labelWidth = with(LocalDensity.current) { labelSize.toDp() * 3.5f }
+    val labelWidth = with(LocalDensity.current) { labelSize.toDp() * 3.1f }
     val todayColumn = slots.indexOfFirst { it.date == today }.takeIf { it >= 0 }?.rem(7)
     SevenColumnGrid(minCellWidth = labelWidth, selectedColumn = todayColumn) {
         slots.chunked(PILL_COLUMNS).forEachIndexed { rowIndex, row ->
@@ -436,6 +459,7 @@ private fun PillDot(
         Box(
             modifier = Modifier
                 .size(46.dp)
+                .then(if (isToday) Modifier.border(2.dp, PillboxColor.Accent, CircleShape) else Modifier)
                 .clip(CircleShape)
                 .then(
                     if (ring) {
@@ -500,7 +524,7 @@ private fun PillDot(
             }
         }
         Text(
-            text = "${slot.date.monthValue}/${slot.date.dayOfMonth}\n${slot.kind.label}",
+            text = "${slot.date.monthValue}/${slot.date.dayOfMonth}",
             modifier = Modifier.clearAndSetSemantics {},
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
@@ -529,30 +553,37 @@ private fun BoardStatsCard(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatColumn(
-                    label = "活性粉片",
-                    value = "$activeTaken",
-                    total = activeTotal,
-                    modifier = Modifier.weight(1f),
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stack = with(LocalDensity.current) { maxWidth < 244.sp.toDp() }
+                val stats = listOf(
+                    "活性粉片" to "$activeTaken / $activeTotal",
+                    "安慰白片" to "$placeboTaken / $placeboTotal",
+                    "每日提醒" to reminderTime,
                 )
-                VerticalRule()
-                StatColumn(
-                    label = "安慰白片",
-                    value = "$placeboTaken",
-                    total = placeboTotal,
-                    modifier = Modifier.weight(1f),
-                )
-                VerticalRule()
-                StatColumn(
-                    label = "每日提醒",
-                    value = reminderTime,
-                    total = null,
-                    modifier = Modifier.weight(1f),
-                )
+                if (stack) {
+                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        stats.forEach { (label, value) ->
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        stats.forEachIndexed { index, (label, value) ->
+                            if (index > 0) VerticalRule()
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
+                    }
+                }
             }
             Box(
                 modifier = Modifier
@@ -566,45 +597,9 @@ private fun BoardStatsCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "漏服补救指南",
+                    text = "用药帮助",
                     style = MaterialTheme.typography.titleMedium,
                     color = PillboxColor.OnAccentContainer,
-                )
-            }
-        }
-    }
-}
-
-/** 统计栏的一列：大号数值与总数。 */
-@Composable
-private fun StatColumn(
-    label: String,
-    value: String,
-    total: Int?,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = PillboxColor.OnSurfaceVariant,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = PillboxColor.OnSurface,
-            )
-            if (total != null) {
-                Text(
-                    text = "/$total",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceMuted,
-                    modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
         }

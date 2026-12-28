@@ -42,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningState
@@ -167,6 +168,7 @@ private fun PeriodTile(summary: PeriodTodaySummary, onOpen: () -> Unit, modifier
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FocusTile(summary: FocusTodaySummary, onOpen: () -> Unit, onStart: () -> Unit, modifier: Modifier) {
     SummaryTile("今日专注", Icons.Outlined.Timer, PillboxColor.Focus, PillboxColor.FocusContainer, onOpen, modifier) {
@@ -176,15 +178,18 @@ private fun FocusTile(summary: FocusTodaySummary, onOpen: () -> Unit, onStart: (
             summary.running?.state == RunningState.PAUSED -> "已暂停"
             else -> "进行中"
         }
-        Text(
-            action,
+        FlowRow(
             Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
-                .then(if (summary.canStart) Modifier.clickable(role = Role.Button, onClick = onStart) else Modifier)
-                .padding(vertical = 12.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = PillboxColor.Focus,
-        )
+                .then(if (summary.canStart) Modifier.clickable(role = Role.Button, onClick = onStart) else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(action, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = PillboxColor.Focus)
+            if (summary.canStart) {
+                Text("· ${FocusPreset.QUICK_START_SECONDS / 60} 分钟", style = MaterialTheme.typography.bodySmall, color = PillboxColor.Focus)
+            }
+        }
     }
 }
 

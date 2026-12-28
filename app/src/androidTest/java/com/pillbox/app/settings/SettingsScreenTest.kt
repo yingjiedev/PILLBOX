@@ -45,10 +45,12 @@ class SettingsScreenTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("锁屏通知显示详细内容").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("锁屏通知显示详细内容").assertIsOff().performClick()
+        composeRule.onNodeWithText("你有一条提醒").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("锁屏通知显示详细内容").performScrollTo().assertIsOff().performClick()
         composeRule.onNodeWithText("锁屏通知显示详细内容").assertIsOn()
 
         composeRule.waitUntil(5_000) { store.current.showReminderDetailsOnLockScreen }
+        composeRule.onNodeWithText("12月27日 · 第 14 粒（活性片）").performScrollTo().assertIsDisplayed()
     }
 
     @Test
