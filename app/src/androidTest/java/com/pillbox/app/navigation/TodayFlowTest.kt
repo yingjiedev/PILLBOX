@@ -91,6 +91,11 @@ class TodayFlowTest {
         // 未建药板时不显示药板缩略图。
         compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        compose.onNodeWithText("补记服药").assertDoesNotExist()
+        compose.onNodeWithText("建立药板").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("先建立药板，再逐日记录服药").assertIsDisplayed()
+        assertTrue(store.records.value.boards.isEmpty())
     }
 
     @Test
@@ -324,14 +329,56 @@ class TodayFlowTest {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
         compose.onNodeWithContentDescription("快速记录").performClick()
-        compose.onNodeWithText("补记服药").assertIsDisplayed()
-        compose.onNodeWithText("记录经期").assertIsDisplayed()
-        compose.onNodeWithText("记录症状").assertIsDisplayed()
+        listOf("补记服药", "记录经期", "记录症状").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
         tap("补记服药")
-        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
-            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("2026年12月6日，星期日")
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "第 12 粒，未记录"))
+        compose.onNodeWithContentDescription("2026年12月7日，星期一").assertDoesNotExist()
+        compose.onNodeWithContentDescription("2026年12月5日，星期六").performClick()
+        compose.onNodeWithText("12 月 5 日 · 第 11 粒，未记录").assertIsDisplayed()
+        tap("查看药盒")
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun quickBackfillRespectsTheYearBoundaryAndCancelsWithoutWriting() {
+        launchAt("2026-12-31T16:01:00Z", startingIndex = 13)
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("补记服药")
+        compose.onNodeWithContentDescription("2026年12月31日，星期四").assertIsSelected()
+        tap("取消")
+        compose.onNode(isDialog()).assertDoesNotExist()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun quickPeriodActionsRevealTheRequestedSectionAndReturnHome() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithText("记录症状").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("今日状态快记").assertIsDisplayed()
+        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsFocused()
+        pressBack()
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("记录经期")
+        compose.onNodeWithText("尚未记录结束日，不会自动补齐。").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText("第 2 天").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun staleHomeCannotMarkYesterdayAfterMidnight() {
+        val clock = MutableClock(Instant.parse("2026-12-07T15:59:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 13, setup = {})
+        compose.runOnIdle { clock.advanceToNextMidnight() }
+        tap("标记已服用")
+        compose.onNodeWithText("日期已变化，请核对今天的药板后再记录。").performScrollTo().assertIsDisplayed()
+        assertTrue(store.records.value.logs.isEmpty())
     }
 
     @Test

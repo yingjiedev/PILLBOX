@@ -42,6 +42,7 @@ class FocusCountdownTest {
         val completed = store.sessions.value.single()
         assertEquals(FocusStatus.COMPLETED, completed.status)
         assertEquals(60, completed.activeSeconds)
+        assertEquals(started.startedAt.plusSeconds(60), completed.endedAt)
         assertEquals(started.date, completed.date)
         assertEquals(WriteResult.Ok(completed), focus.finish(started.id))
         assertEquals(0, focus.todaySummary().sessionCount)
@@ -54,6 +55,59 @@ class FocusCountdownTest {
         assertEquals(1, month.sessionCount)
         assertEquals(0, focus.weekSummary(clock.today()).totalSeconds)
         assertEquals(0, focus.monthSummary(YearMonth.from(clock.today())).totalSeconds)
+    }
+
+    @Test
+    fun `午夜后唤醒不把午夜前到点的会话显示为跨日`() = runTest {
+        val started = (focus.start(20) as WriteResult.Ok).value
+        advanceClocks(7)
+        focus.flush()
+        advanceClocks(120)
+
+        backgroundScope.launch { focus.runForegroundTimer() }
+        runCurrent()
+        focus.flush()
+
+        val completed = store.sessions.value.single()
+        assertEquals(started.startedAt.plusSeconds(20), completed.endedAt)
+        assertEquals(20, completed.activeSeconds)
+        assertEquals(1, focus.weekSummary(started.date).sessionCount)
+        assertNull(focus.todaySummary().carryOver)
+        assertNull(focus.todaySummary().running)
+    }
+
+    @Test
+    fun `恢复时先收到过期取消仍按暂停后的截止时点完成且只结算一次`() {
+        val started = (focus.start(20) as WriteResult.Ok).value
+        advanceClocks(7)
+        focus.pause(started.id)
+        advanceClocks(60)
+        focus.resume(started.id)
+        advanceClocks(30)
+
+        repeat(2) { focus.cancel(started.id) }
+        focus.flush()
+        val completed = store.sessions.value.single()
+        assertEquals(FocusStatus.COMPLETED, completed.status)
+        assertEquals(started.startedAt.plusSeconds(80), completed.endedAt)
+        assertEquals(20, completed.activeSeconds)
+        assertEquals(completed, focus.todaySummary().carryOver)
+        assertEquals(WriteResult.Ok(completed), focus.finish(started.id))
+    }
+
+    @Test
+    fun `重开后迟到的结束只扣本次运行超时部分`() {
+        val started = (focus.start(60) as WriteResult.Ok).value
+        advanceClocks(20)
+        focus.flush()
+        advanceClocks(3_600)
+
+        val reopened = FocusService(clock, FakeFocusStore(store.sessions.value), timer)
+        assertEquals(20, reopened.todaySummary().running?.elapsedSeconds)
+        advanceClocks(90)
+        val completed = (reopened.finish(started.id) as WriteResult.Ok).value
+        assertEquals(started.startedAt.plusSeconds(3_660), completed.endedAt)
+        assertEquals(60, completed.activeSeconds)
     }
 
     @Test

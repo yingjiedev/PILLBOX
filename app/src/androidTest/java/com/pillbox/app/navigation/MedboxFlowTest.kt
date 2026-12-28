@@ -154,7 +154,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         tap("关闭")
         compose.onNodeWithContentDescription(tabDescription(PillboxTab.MEDBOX)).assertIsSelected()
-        tap("返回当前药板")
+        compose.onNodeWithText("返回当前药板").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("2026-12-23 至 2027-01-19").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 9 粒，2026-12-31，活性片，计划中").assertExists()
         compose.onNodeWithContentDescription("第 10 粒，2027-01-01，活性片，计划中").assertExists()
@@ -169,7 +169,7 @@ class MedboxFlowTest {
         tap("保存药板")
 
         // 新板成为当前板；今天的最后一粒仍属于上一板，通过「今天」入口补记。
-        tap("今天 · 第 28 粒 · 未记录")
+        tap("今天 · 上一板 · 第 28 粒 · 未记录")
         tap("标记已服用")
         compose.onNodeWithText("实际服用 2026-12-22 10:00:00").assertIsDisplayed()
         tap("关闭")

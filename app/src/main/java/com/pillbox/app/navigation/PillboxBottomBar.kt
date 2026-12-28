@@ -1,5 +1,7 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,7 +79,14 @@ private fun PillboxBottomBarItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentColor = if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurface
+    val contentColor = animateColorAsState(
+        if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurface,
+        tween(160), label = "导航文字",
+    ).value
+    val selection = animateColorAsState(
+        if (selected) PillboxColor.AccentContainer else PillboxColor.AccentContainer.copy(alpha = 0f),
+        tween(160), label = "导航选中背景",
+    ).value
 
     Column(
         modifier = modifier
@@ -96,7 +104,7 @@ private fun PillboxBottomBarItem(
                 role = Role.Tab,
             )
             .clip(CircleShape)
-            .background(if (selected) PillboxColor.AccentContainer else Color.Transparent)
+            .background(selection)
             .heightIn(min = 54.dp)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

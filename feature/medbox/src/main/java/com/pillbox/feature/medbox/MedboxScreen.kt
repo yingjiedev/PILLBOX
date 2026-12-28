@@ -40,6 +40,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +65,7 @@ import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxView
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.reminder.ReminderScheduleStatus
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.StorageState
 import java.time.LocalDate
@@ -90,6 +95,9 @@ fun MedboxScreen(
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
     var showGuidance by remember { mutableStateOf(false) }
     val boardHeader = remember { BringIntoViewRequester() }
+    val reminderPanel = remember { BringIntoViewRequester() }
+    val reminderFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
@@ -167,11 +175,25 @@ fun MedboxScreen(
                 }
             }
         } else {
+            if (!view.isCurrent) {
+                TextButton(onClick = onOpenCurrentBoard, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("返回当前药板")
+                }
+            }
             BoardOverview(
                 view = view,
                 today = today,
                 onOpenDate = ::selectDate,
                 onShowBoard = { scope.launch { boardHeader.bringIntoView() } },
+                onReminder = if (reminder == null) null else {
+                    {
+                        scope.launch {
+                            reminderPanel.bringIntoView()
+                            if (inputMode.inputMode == InputMode.Keyboard) reminderFocus.requestFocus()
+                        }
+                    }
+                },
+                scheduleFailed = reminder?.scheduleStatus?.collectAsState()?.value == ReminderScheduleStatus.FAILED,
             )
 
             PillboxCard {
@@ -195,9 +217,6 @@ fun MedboxScreen(
                         )
                     }
 
-                    if (!view.isCurrent) {
-                        TextButton(onClick = onOpenCurrentBoard) { Text("返回当前药板") }
-                    }
                     PillGrid(view.slots, today, selectedSlot?.date, ::selectDate)
 
                     if (view.canStartNextBoard) {
@@ -269,7 +288,13 @@ fun MedboxScreen(
 
         // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
         if (board != null) {
-            reminder?.let { ReminderCard(control = it, settings = view.reminderSettings) }
+            reminder?.let {
+                ReminderCard(
+                    control = it,
+                    settings = view.reminderSettings,
+                    modifier = Modifier.bringIntoViewRequester(reminderPanel).focusRequester(reminderFocus),
+                )
+            }
         }
     }
 
@@ -329,7 +354,8 @@ private fun PillGrid(
 ) {
     val labelSize = MaterialTheme.typography.labelSmall.fontSize
     val labelWidth = with(LocalDensity.current) { labelSize.toDp() * 3.5f }
-    SevenColumnGrid(minCellWidth = labelWidth) {
+    val todayColumn = slots.indexOfFirst { it.date == today }.takeIf { it >= 0 }?.rem(7)
+    SevenColumnGrid(minCellWidth = labelWidth, selectedColumn = todayColumn) {
         slots.chunked(PILL_COLUMNS).forEachIndexed { rowIndex, row ->
             Text(
                 text = weekLabel(rowIndex),

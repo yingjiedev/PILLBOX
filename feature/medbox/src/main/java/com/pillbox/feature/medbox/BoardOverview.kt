@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -53,6 +54,8 @@ internal fun BoardOverview(
     today: LocalDate,
     onOpenDate: (LocalDate) -> Unit,
     onShowBoard: () -> Unit,
+    onReminder: (() -> Unit)?,
+    scheduleFailed: Boolean,
 ) {
     val board = view.board ?: return
     val count = view.slots.count { it.log != null }
@@ -62,9 +65,22 @@ internal fun BoardOverview(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (view.isCurrent) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val action = if (onReminder == null) Modifier else Modifier
+                .clickable(role = Role.Button, onClickLabel = "设置服药提醒", onClick = onReminder)
+                .heightIn(min = 48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().then(action),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Icon(Icons.Outlined.Notifications, null, tint = PillboxColor.Period)
-                Text(if (reminder == null) "未设置每日提醒" else "每日提醒  ${reminder.format(clockFormat)}")
+                Column(Modifier.weight(1f)) {
+                    Text(if (reminder == null) "未设置每日提醒" else "每日提醒  ${reminder.format(clockFormat)}")
+                    if (scheduleFailed) {
+                        Text("提醒未安排，查看设置", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (onReminder != null) Icon(Icons.Outlined.ChevronRight, null, tint = PillboxColor.OnSurfaceVariant)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,11 +99,12 @@ internal fun BoardOverview(
             }
             if (LocalDensity.current.fontScale <= 1.3f) BoardIllustration()
         }
-        BoardProgressBar(count, board.pillCount)
+        key(board.id) { BoardProgressBar(count, board.pillCount) }
         val slot = view.todaySlot
         if (view.isCurrent && slot != null) {
+            val label = if (slot.boardId == board.id) "今天" else "今天 · 上一板"
             Text(
-                "今天 · 第 ${slot.index} 粒 · ${slot.status(today)}",
+                "$label · 第 ${slot.index} 粒 · ${slot.status(today)}",
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .clickable(role = Role.Button) { onOpenDate(slot.date) }
                     .padding(vertical = 12.dp),

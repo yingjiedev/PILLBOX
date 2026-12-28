@@ -11,8 +11,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.pillbox.app.R
 import com.pillbox.core.model.privacy.NotificationText
+import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderNotification
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 
 /**
  * 服药提醒通知。
@@ -25,8 +27,30 @@ object ReminderNotifier {
     /** 通知渠道 ID。 */
     const val CHANNEL_ID: String = "pillbox_reminder"
 
+    private var detailsRevision = 0L
+
+    /** 读库期间允许关闭详情。若读取与关闭交错，旧快照只能产生通用提醒。 */
+    internal suspend fun deliverWithPrivacy(
+        read: suspend () -> PrivacySettings,
+        deliver: (PrivacySettings) -> Unit,
+    ) {
+        val revision = synchronized(this) { detailsRevision }
+        val settings = try {
+            read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            PrivacySettings()
+        }
+        synchronized(this) {
+            deliver(if (revision == detailsRevision) settings else PrivacySettings())
+        }
+    }
+
     /** 关闭详细内容时，已显示的详细通知也要同时撤下。 */
+    @Synchronized
     fun hidePostedDetails(context: Context) {
+        detailsRevision++
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications.filter {
             it.notification.channelId == CHANNEL_ID &&

@@ -17,6 +17,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -134,6 +136,36 @@ class ReminderSchedulerTest {
         assertEquals(ReminderNotificationText.GENERIC_TITLE, generic.title)
         assertEquals(ReminderNotificationText.GENERIC_BODY, generic.body)
         assertTrue(!generic.body.contains("13"))
+    }
+
+    @Test
+    fun 读取中关闭锁屏详情后旧快照只能发送通用提醒() = runBlocking {
+        val details = PrivacySettings(showReminderDetailsOnLockScreen = true)
+        val delivered = mutableListOf<PrivacySettings>()
+        ReminderNotifier.deliverWithPrivacy(read = {
+            // 模拟数据库已读取旧值，用户在返回结果前关闭了锁屏详情。
+            ReminderNotifier.hidePostedDetails(context)
+            details
+        }) { delivered.add(it) }
+        assertEquals(listOf(PrivacySettings()), delivered)
+
+        ReminderNotifier.deliverWithPrivacy(read = { details }) { delivered.add(it) }
+        assertEquals(listOf(PrivacySettings(), details), delivered)
+    }
+
+    @Test
+    fun 隐私读取失败时回退通用提醒但广播超时不再投递() = runBlocking {
+        val delivered = mutableListOf<PrivacySettings>()
+        ReminderNotifier.deliverWithPrivacy(read = { error("synthetic read failure") }) {
+            delivered.add(it)
+        }
+        val cancelled = runCatching {
+            ReminderNotifier.deliverWithPrivacy(read = { throw CancellationException("timeout") }) {
+                delivered.add(it)
+            }
+        }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
+        assertEquals(listOf(PrivacySettings()), delivered)
     }
 
     @Test

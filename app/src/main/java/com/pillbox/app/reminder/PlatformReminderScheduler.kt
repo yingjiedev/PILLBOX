@@ -65,7 +65,10 @@ class PlatformReminderScheduler internal constructor(
     override fun schedule(plan: ReminderPlan) {
         val previous = knownDates()
         val current = plan.dates.map { it.toEpochDay() }.toSet()
-        val scheduled = state.scheduledDates().intersect(current).toMutableSet()
+        // 时钟回拨或时区切换后，已提醒日期仍属当前计划，保留通知但不再唤醒设备。
+        val notified = current.intersect(state.notifiedDates())
+        val pending = plan.copy(dates = plan.dates.filterNot { it.toEpochDay() in notified })
+        val scheduled = state.scheduledDates().intersect(current - notified).toMutableSet()
         state.trackCleanup(previous + current)
         state.setScheduledDates(scheduled)
         // 计划里被移除的日期：取消闹钟，并撤掉已经发出的通知。
@@ -73,12 +76,13 @@ class PlatformReminderScheduler internal constructor(
             cancelAlarm(day)
             cancelNotification(day)
         }
+        notified.forEach(::cancelAlarm)
         try {
-            lastScheduleUsedFallback = !tryScheduleExact(plan, scheduled)
+            lastScheduleUsedFallback = !tryScheduleExact(pending, scheduled)
             if (lastScheduleUsedFallback) {
                 // 撤权可能取消这一轮已成功设置的精确闹钟。重排整个窗口。
                 scheduled.clear()
-                scheduleDates(plan, scheduled) { triggerAt, intent ->
+                scheduleDates(pending, scheduled) { triggerAt, intent ->
                     alarms.setInexact(triggerAt, intent)
                     true
                 }
@@ -105,7 +109,8 @@ class PlatformReminderScheduler internal constructor(
         lastScheduleUsedFallback = false
     }
 
-    private fun knownDates(): Set<Long> = state.scheduledDates() + state.notifiedDates() + state.cleanupDates()
+    // cleanupDates 保留计划内已投递和未清理的日期。历史去重记录无需在每次刷新时重复撤销。
+    private fun knownDates(): Set<Long> = state.scheduledDates() + state.cleanupDates()
 
     /** 与重排和清除串行，防止已经取消的广播再次显示通知。 */
     @Synchronized
