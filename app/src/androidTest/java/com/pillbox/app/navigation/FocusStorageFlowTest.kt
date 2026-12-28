@@ -1,15 +1,23 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -135,7 +143,7 @@ class FocusStorageFlowTest {
     fun quickStartFinishEditAndDeleteRetryTheSameSessionAcrossTabs() {
         launch()
         disk.fail = true
-        show("开始专注").performClick()
+        show("开始 25 分钟").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
         openFocus()
@@ -225,6 +233,40 @@ class FocusStorageFlowTest {
     }
 
     @Test
+    fun invalidDurationDisablesStartAndSteppingUpdatesTheCountdown() {
+        launch()
+        openFocus()
+        show("自由计时").performClick()
+        val input = compose.onNode(hasSetTextAction())
+        input.performScrollTo().performTextReplacement("181")
+        show("请输入 1–180 分钟")
+        show("开始专注").assertIsNotEnabled()
+        input.performTextReplacement("14")
+        input.performImeAction()
+        compose.onNodeWithContentDescription("增加一分钟").performScrollTo().performClick()
+        show("15:00")
+        show("开始专注").performClick()
+        awaitWrites()
+        assertEquals(900, disk.rows.single().targetSeconds)
+    }
+
+    @Test
+    fun draggingTheFlowerAdjustsTheSameMinutesAsTheAccessibleDial() {
+        launch()
+        openFocus()
+        show("自由计时").performClick()
+        val input = compose.onNode(hasSetTextAction())
+        input.performScrollTo().performTextReplacement("15")
+        input.performImeAction()
+        show("15:00").performTouchInput {
+            swipe(Offset(width * .5f, width * .08f), Offset(width * .60f, width * .09f))
+        }
+        show("18:00").performSemanticsAction(SemanticsActions.SetProgress) { it(25f) }
+        show("25:00")
+        input.assert(hasText("25"))
+    }
+
+    @Test
     fun emptyCustomDurationStartsFreeCounting() {
         launch()
         openFocus()
@@ -264,7 +306,7 @@ class FocusStorageFlowTest {
         assertTrue(disk.rows.isEmpty())
         absent(SAVE_ERROR)
         absent("重试")
-        show("开始专注")
+        show("开始 25 分钟")
         openFocus()
         show("还没有历史记录")
         show("这个月还没有完成的专注记录。")
@@ -275,7 +317,7 @@ class FocusStorageFlowTest {
     fun failedClearHasItsOwnRetryAndNeverReplaysTheFailedSave() {
         launch()
         disk.fail = true
-        show("开始专注").performClick()
+        show("开始 25 分钟").performClick()
         awaitWrites()
         compose.runOnIdle { focus.onDataCleared() }
         awaitWrites()
@@ -283,7 +325,7 @@ class FocusStorageFlowTest {
         notice("专注记录未能完全清除，请重试。")
         retry()
         assertEquals(0, disk.writes)
-        show("开始专注")
+        show("开始 25 分钟")
     }
 
     private fun assertReopenedTotals(seconds: Int, count: Int) {

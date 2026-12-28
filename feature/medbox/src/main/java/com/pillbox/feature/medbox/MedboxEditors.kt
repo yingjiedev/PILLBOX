@@ -36,7 +36,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun BoardEditor(
+fun BoardEditor(
     previous: PillBoard?,
     today: LocalDate,
     module: PillboxService,

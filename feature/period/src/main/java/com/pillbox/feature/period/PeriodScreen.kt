@@ -1,8 +1,10 @@
 package com.pillbox.feature.period
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,31 +18,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,19 +57,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
@@ -77,9 +83,9 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.FirstPickerMonth
 import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.designsystem.component.SevenColumnGrid
-import com.pillbox.core.designsystem.component.PillboxHeader
 import com.pillbox.core.designsystem.component.PillboxPageHeader
+import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
@@ -89,10 +95,8 @@ import com.pillbox.core.model.period.MonthGrid
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.reviewMonth
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -103,6 +107,7 @@ import kotlinx.coroutines.launch
  * 经期模块拥有出血区间；页面只负责选中日期、切月与把写操作交给模块。
  * 选中日期是症状面板（#7）的唯一输入，由本页维护并通过 [initialDate] 支持深链进入。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PeriodScreen(
     period: PeriodService,
@@ -114,7 +119,7 @@ fun PeriodScreen(
     // 月历、月度回顾与快记从同一个日期派生，切月时不会读到前一个月的选中日。
     var selected by rememberSaveable(initialDate) { mutableStateOf(initialDate) }
     val month = YearMonth.from(selected)
-    var editing by remember { mutableStateOf<BleedingPeriod?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -164,7 +169,7 @@ fun PeriodScreen(
         else target.atDay(selected.dayOfMonth.coerceAtMost(target.lengthOfMonth()))
     }
 
-    var tab by rememberSaveable { mutableStateOf(if (initialSection == PeriodSection.SYMPTOMS) 1 else 0) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     // 首次填写或清空最后一项时，上方回顾会伸缩。沿用快记到页尾的距离。
     var symptomBottomOffset by remember(selected) { mutableStateOf<Int?>(null) }
@@ -203,7 +208,7 @@ fun PeriodScreen(
 
     fun openSymptom(date: LocalDate) {
         selected = date
-        tab = 1
+
         scope.launch { reveal(symptomRequester) }
     }
 
@@ -217,65 +222,136 @@ fun PeriodScreen(
         PillboxPageHeader(
             title = "经期",
             trailing = {
-                IconButton(modifier = Modifier.size(48.dp), onClick = { openSymptom(today) }) {
-                    Icon(Icons.Outlined.AddCircleOutline, contentDescription = "记录今天的症状")
-                }
+                YearMonthPickerButton(
+                    value = month, onSelect = ::showMonth, actionLabel = "选择月历年月",
+                    modifier = Modifier.widthIn(max = 196.dp),
+                )
             },
         )
-
-        PeriodTabs(
-            selected = tab,
-            onSelect = { index ->
-                tab = index
-                scope.launch {
-                    when (index) {
-                        0 -> calendarRequester.bringIntoView()
-                        else -> reveal(symptomRequester)
+        val monday = selected.with(DayOfWeek.MONDAY)
+        val weekDates = remember(monday, records, today) {
+            (0L..6L).map { monday.plusDays(it) }.filter { day ->
+                records.periods.any { day >= it.startDate && day <= (it.endDate ?: today) }
+            }.toSet()
+        }
+        PillboxCard(Modifier.bringIntoViewRequester(calendarRequester)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (expanded) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { showMonth(month.minusMonths(1)) }, enabled = month > FirstPickerMonth) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上个月")
+                        }
+                        TextButton(onClick = { selected = today }) { Text("回到今天") }
+                        IconButton(onClick = { showMonth(month.plusMonths(1)) }, enabled = month < LastPickerMonth) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下个月")
+                        }
                     }
                 }
-            },
-        )
-
-        PillboxCard(modifier = Modifier.bringIntoViewRequester(calendarRequester)) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MonthNavigation(
-                    month = month,
-                    showToday = selected != today,
-                    onSelect = ::showMonth,
-                    onPrevious = { showMonth(month.minusMonths(1)) },
-                    onNext = { showMonth(month.plusMonths(1)) },
-                    onToday = { selected = today },
-                )
                 SevenColumnGrid(selectedColumn = selected.dayOfWeek.value - 1) {
                     WeekdayHeader()
-                    MonthCalendar(
-                        month = month,
-                        today = today,
-                        selected = selected,
-                        bleedingDates = review.bleedingByDate.keys,
-                        estimatedDates = estimatedDates,
-                        onSelect = { selected = it },
-                    )
+                    if (expanded) {
+                        MonthCalendar(month, today, selected, review.bleedingByDate.keys, estimatedDates,
+                            onSelect = { selected = it })
+                    } else {
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { column ->
+                                val date = monday.plusDays(column.toLong())
+                                CalendarCell(
+                                    date, date == today, date == selected, date in weekDates,
+                                    date.minusDays(1) in weekDates, date.plusDays(1) in weekDates,
+                                    date in estimatedDates, onClick = { selected = date },
+                                    modifier = Modifier.weight(1f), week = true,
+                                    enabled = YearMonth.from(date) in FirstPickerMonth..LastPickerMonth,
+                                )
+                            }
+                        }
+                    }
                 }
-                CalendarLegend(showEstimate = estimate.hasRange)
+                if (expanded || estimate.hasRange) CalendarLegend(showEstimate = estimate.hasRange)
+                Column(
+                    Modifier.fillMaxWidth().focusRequester(bleedingFocus)
+                        .bringIntoViewRequester(bleedingRequester).padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val first = selectedPeriods.firstOrNull()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val largeText = LocalDensity.current.fontScale > 1.4f
+                            val date = if (largeText) formatDay(selected).replace(" ", "") else formatDay(selected)
+                            Text("$date ${weekdayName(selected)}",
+                                style = if (largeText) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge)
+                            when {
+                                selected > today && first == null -> Text("未来日期还没有出血记录，也不能提前记录。")
+                                first == null -> Text("该日没有出血记录。", color = PillboxColor.OnSurfaceVariant)
+                                else -> {
+                                    Text("出血第 ${selected.toEpochDay() - first.startDate.toEpochDay() + 1} 天",
+                                        style = MaterialTheme.typography.titleMedium, color = PillboxColor.OnSurfaceVariant)
+                                    if (selectedPeriods.size == 1) IntervalSummary(first, today)
+                                }
+                            }
+                        }
+                        if (LocalDensity.current.fontScale < 1.4f) {
+                            Image(painterResource(R.drawable.period_drop), null, Modifier.fillMaxWidth(.32f))
+                        }
+                    }
+                    selectedPeriods.forEachIndexed { index, interval ->
+                        if (index > 0) HorizontalDivider(color = PillboxColor.Divider)
+                        if (selectedPeriods.size > 1) IntervalSummary(interval, today)
+                        if (selected > today) {
+                            Text("未来日期的已有记录仅供查看。")
+                        } else {
+                            if (interval.isOngoing) {
+                                Text("尚未记录结束日，不会自动补齐。", style = MaterialTheme.typography.bodySmall)
+                                PillboxPrimaryButton("结束于 ${formatDay(selected)}", {
+                                    refresh(period.upsertPeriod(interval.copy(endDate = selected)))
+                                })
+                                TextButton(onClick = { editingId = interval.id }) { Text("编辑出血记录") }
+                            } else {
+                                PillboxPrimaryButton("编辑出血记录", { editingId = interval.id })
+                            }
+                        }
+                    }
+                    if (selected <= today && first == null) {
+                        PillboxPrimaryButton("记录 ${formatDay(selected)}开始出血", { refresh(period.startBleeding(selected)) })
+                    }
+                }
             }
         }
-
-        SelectedDateCard(
-            selected = selected,
-            today = today,
-            intervals = selectedPeriods,
-            onSymptom = { openSymptom(selected) },
-            onStart = { refresh(period.startBleeding(selected)) },
-            onEnd = { interval -> refresh(period.upsertPeriod(interval.copy(endDate = selected))) },
-            onEdit = { editing = it },
-            onDelete = { pendingDelete = it },
-            modifier = Modifier.focusRequester(bleedingFocus),
-            headerModifier = Modifier.bringIntoViewRequester(bleedingRequester),
-        )
+        if (selected <= today) {
+            PillboxCard {
+                FlowRow(Modifier.fillMaxWidth().padding(18.dp).heightIn(min = 68.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("当天症状", style = MaterialTheme.typography.titleLarge)
+                        Text(selectedSymptom?.summary() ?: "暂无快记", color = PillboxColor.OnSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedButton(onClick = { openSymptom(selected) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.Add, null)
+                        Text("记症状")
+                    }
+                }
+            }
+        }
+        PillboxCard {
+            Row(Modifier.fillMaxWidth().clickable {
+                expanded = !expanded
+                scope.launch { scrollState.scrollTo(0) }
+            }.padding(horizontal = 18.dp).heightIn(min = 62.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (expanded) "收起完整月历" else "查看完整月历",
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight, null)
+            }
+        }
+        if (!expanded && selected != today) {
+            TextButton(onClick = { selected = today }) { Text("回到今天") }
+        }
+        if (selected <= today && selectedPeriods.isNotEmpty() && selectedPeriods.none { it.isOngoing }) {
+            TextButton(onClick = { refresh(period.startBleeding(selected)) }) { Text("在此日再记一段出血") }
+        }
 
         PeriodMonthReviewCard(
             month = month,
@@ -283,7 +359,7 @@ fun PeriodScreen(
             selected = selected,
             onViewBleeding = { date ->
                 selected = date
-                tab = 0
+
                 scope.launch { reveal(bleedingRequester) }
             },
             onViewSymptom = ::openSymptom,
@@ -322,14 +398,19 @@ fun PeriodScreen(
         )
     }
 
-    editing?.let { target ->
+    records.periods.firstOrNull { it.id == editingId }?.let { target ->
         EditPeriodDialog(
             period = target,
             today = today,
-            onDismiss = { editing = null },
+            onDismiss = { editingId = null },
+            onDelete = { pendingDelete = target },
             onSave = { startDate, endDate ->
-                refresh(period.upsertPeriod(target.copy(startDate = startDate, endDate = endDate)))
-                editing = null
+                val result = period.upsertPeriod(target.copy(startDate = startDate, endDate = endDate))
+                if (result is WriteResult.Ok) {
+                    selected = selected.coerceIn(startDate, endDate ?: today)
+                    editingId = null
+                }
+                result is WriteResult.Ok
             },
         )
     }
@@ -342,6 +423,7 @@ fun PeriodScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        editingId = null
                         refresh(period.deletePeriod(target.id))
                         pendingDelete = null
                     },
@@ -351,88 +433,6 @@ fun PeriodScreen(
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
             },
         )
-    }
-}
-
-/** 页面页签：周期日历与症状记录。 */
-@Composable
-private fun PeriodTabs(
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        PERIOD_TABS.forEachIndexed { index, label ->
-            val active = index == selected
-            Column(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    color = if (active) PillboxColor.OnSurface else PillboxColor.OnSurfaceMuted,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (active) PillboxColor.Accent else Color.Transparent),
-                )
-            }
-        }
-    }
-}
-
-/** 切月与回到今天。 */
-@Composable
-private fun MonthNavigation(
-    month: YearMonth,
-    showToday: Boolean,
-    onSelect: (YearMonth) -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onToday: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(modifier = Modifier.size(48.dp), onClick = onPrevious, enabled = month > FirstPickerMonth) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "上个月",
-                )
-            }
-            YearMonthPickerButton(
-                value = month,
-                onSelect = onSelect,
-                actionLabel = "选择月历年月",
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(modifier = Modifier.size(48.dp), onClick = onNext, enabled = month < LastPickerMonth) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "下个月",
-                )
-            }
-        }
-        if (showToday) {
-            TextButton(
-                onClick = onToday,
-                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
-            ) { Text("回到今天") }
-        }
     }
 }
 
@@ -464,6 +464,8 @@ private fun MonthCalendar(
     selected: LocalDate,
     bleedingDates: Set<LocalDate>,
     estimatedDates: Set<LocalDate>,
+    rangeStart: LocalDate? = null,
+    rangeEnd: LocalDate? = null,
     onSelect: (LocalDate) -> Unit,
 ) {
     val grid = remember(month) { MonthGrid(month) }
@@ -485,7 +487,9 @@ private fun MonthCalendar(
                         CalendarCell(
                             date = date,
                             isToday = date == today,
-                            isSelected = date == selected,
+                            isSelected = if (rangeStart == null) date == selected else date == rangeStart || date == rangeEnd,
+                            editor = rangeStart != null,
+                            enabled = rangeStart == null || date <= today,
                             isBleeding = date in bleedingDates,
                             joinsPrevious = column > 0 && date.minusDays(1) in bleedingDates,
                             joinsNext = column < 6 && date.plusDays(1) in bleedingDates,
@@ -514,12 +518,16 @@ private fun CalendarCell(
     isEstimated: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    week: Boolean = false,
+    editor: Boolean = false,
+    enabled: Boolean = true,
 ) {
     // 实际出血与估算用不同的读屏文案：一个是事实，一个是推测。
     val description = buildString {
         append("${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，${weekdayName(date)}")
         if (isToday) append("，今天")
-        if (isBleeding) {
+        if (editor) insert(0, "编辑日期，")
+        if (isBleeding && !editor) {
             append("，已记录出血")
             // 落在估算区间内但已实际记录时，优先说明事实。
             if (isEstimated) append("，也在估算范围内")
@@ -529,6 +537,7 @@ private fun CalendarCell(
     }
 
     val dayColor = when {
+        !enabled -> PillboxColor.OnSurfaceMuted.copy(alpha = .45f)
         isSelected -> Color.White
         isBleeding -> PillboxColor.OnAccentContainer
         isEstimated -> PillboxColor.PeriodOnContainer
@@ -539,7 +548,7 @@ private fun CalendarCell(
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .selectable(selected = isSelected, onClick = onClick)
+            .selectable(selected = isSelected, enabled = enabled, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -547,9 +556,13 @@ private fun CalendarCell(
             val start = if (joinsPrevious) 0.dp else 24.dp
             val end = if (joinsNext) 0.dp else 24.dp
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 34.dp)
+                Modifier.fillMaxWidth().align(if (week) Alignment.BottomCenter else Alignment.Center)
+                    .heightIn(min = if (week) 4.dp else 34.dp)
                     .background(PillboxColor.PeriodContainer, RoundedCornerShape(start, end, end, start)),
             )
+        }
+        if (week && isToday && !isSelected) {
+            Box(Modifier.align(Alignment.BottomCenter).size(6.dp).background(PillboxColor.Accent, CircleShape))
         }
         Box(
             modifier = Modifier
@@ -557,7 +570,7 @@ private fun CalendarCell(
                 .clip(CircleShape)
                 .background(if (isSelected) PillboxColor.Period else Color.Transparent)
                 .then(
-                    if (isToday && !isSelected) {
+                    if (isToday && !isSelected && !week) {
                         Modifier.border(BorderStroke(1.dp, PillboxColor.OnSurface), CircleShape)
                     } else Modifier,
                 )
@@ -583,7 +596,7 @@ private fun CalendarCell(
             Text(
                 text = date.dayOfMonth.toString(),
                 modifier = Modifier.clearAndSetSemantics {},
-                style = MaterialTheme.typography.bodyMedium,
+                style = if (week) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                 fontWeight = dayWeight,
                 color = dayColor,
                 textAlign = TextAlign.Center,
@@ -638,257 +651,126 @@ private fun CalendarLegend(showEstimate: Boolean) {
     }
 }
 
-/** 选中日期的出血详情与操作。 */
 @Composable
-private fun SelectedDateCard(
-    selected: LocalDate,
-    today: LocalDate,
-    intervals: List<BleedingPeriod>,
-    onSymptom: () -> Unit,
-    onStart: () -> Unit,
-    onEnd: (BleedingPeriod) -> Unit,
-    onEdit: (BleedingPeriod) -> Unit,
-    onDelete: (BleedingPeriod) -> Unit,
-    modifier: Modifier,
-    headerModifier: Modifier,
-) {
-    PillboxCard(modifier = modifier) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PillboxHeader(
-                title = formatDay(selected),
-                modifier = headerModifier,
-                trailing = {
-                    if (selected <= today) {
-                        TextButton(onClick = onSymptom) { Text("记症状") }
-                    }
-                },
-                subtitle = buildString {
-                    append(weekdayName(selected))
-                    if (selected == today) append(" · 今天")
-                },
-            )
-
-            if (intervals.isEmpty()) {
-                Text(
-                    text = if (selected.isAfter(today)) {
-                        "未来日期还没有出血记录，也不能提前记录。"
-                    } else {
-                        "该日没有出血记录。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceVariant,
-                )
-            } else {
-                intervals.forEachIndexed { index, interval ->
-                    if (index > 0) HorizontalDivider(color = PillboxColor.Divider)
-                    IntervalRow(
-                        interval = interval,
-                        today = today,
-                        selected = selected,
-                        onEnd = { onEnd(interval) },
-                        onEdit = { onEdit(interval) },
-                        onDelete = { onDelete(interval) },
-                    )
-                }
-            }
-
-            if (!selected.isAfter(today) && intervals.none { it.isOngoing }) {
-                OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        if (intervals.isEmpty()) {
-                            "记录 ${formatDay(selected)}开始出血"
-                        } else {
-                            "在此日再记一段出血"
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 一段出血区间在选中日期下的展示与操作。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun IntervalRow(
-    interval: BleedingPeriod,
-    today: LocalDate,
-    selected: LocalDate,
-    onEnd: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    // 可直接浏览往年记录，只求天数，避免把很长的区间逐日展开。
+private fun IntervalSummary(interval: BleedingPeriod, today: LocalDate) {
     val days = (interval.endDate ?: today).toEpochDay() - interval.startDate.toEpochDay() + 1
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = if (interval.isOngoing) {
-                "${formatDay(interval.startDate)} 起 · 持续中（第 ${maxOf(days, 1L)} 天）"
-            } else {
-                "${formatDay(interval.startDate)} – ${formatDay(interval.endDate!!)} · 共 $days 天"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = PillboxColor.OnSurface,
-        )
-        if (interval.isOngoing) {
-            Text(
-                text = "尚未记录结束日，不会自动补齐。",
-                style = MaterialTheme.typography.bodySmall,
-                color = PillboxColor.Period,
-            )
-        }
-        if (selected > today) {
-            Text("未来日期的已有记录仅供查看。", style = MaterialTheme.typography.bodyMedium)
-            return@Column
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (interval.isOngoing) {
-                TextButton(onClick = onEnd) { Text("结束于 ${formatDay(selected)}") }
-            }
-            TextButton(onClick = onEdit) { Text("编辑") }
-            TextButton(onClick = onDelete) { Text("删除") }
-        }
-    }
+    fun day(date: LocalDate) = if (date.year == today.year) formatDay(date) else formatFullDay(date)
+    Text(
+        if (interval.isOngoing) "${day(interval.startDate)} 起 · 持续中（第 ${maxOf(days, 1L)} 天）"
+        else "${day(interval.startDate)} – ${day(interval.endDate!!)} · 共 $days 天",
+        style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant,
+    )
 }
 
-/**
- * 编辑出血区间。
- *
- * 起止日期用系统日历选择，避免手输格式；结束日可清空表示仍在进行。
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditPeriodDialog(
     period: BleedingPeriod,
     today: LocalDate,
     onDismiss: () -> Unit,
-    onSave: (LocalDate, LocalDate?) -> Unit,
+    onDelete: () -> Unit,
+    onSave: (LocalDate, LocalDate?) -> Boolean,
 ) {
-    var startDate by remember { mutableStateOf(period.startDate) }
-    var endDate by remember { mutableStateOf(period.endDate) }
-    var picking by remember { mutableStateOf<DateField?>(null) }
-
-    val invalid = endDate != null && endDate!!.isBefore(startDate)
-    val future = startDate.isAfter(today) || (endDate != null && endDate!!.isAfter(today))
-    val selectableDates = remember(today) {
-        object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                millisToUtcDate(utcTimeMillis) <= today
-
-            override fun isSelectableYear(year: Int): Boolean = year <= today.year
-        }
+    var start by rememberSaveable(period.id) { mutableStateOf(period.startDate) }
+    var end by rememberSaveable(period.id) { mutableStateOf(period.endDate ?: today) }
+    var ongoing by rememberSaveable(period.id) { mutableStateOf(period.isOngoing) }
+    var editingEnd by rememberSaveable(period.id) { mutableStateOf(!ongoing) }
+    val active = if (editingEnd) end else start
+    val latest = YearMonth.from(today)
+    var month by rememberSaveable(period.id) { mutableStateOf(minOf(YearMonth.from(active), latest)) }
+    var failed by remember { mutableStateOf(false) }
+    val last = if (ongoing) today else end
+    val invalid = last < start || last > today || start > today
+    val dates = remember(month, start, last) {
+        (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { it in start..last }.toSet()
     }
-
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("编辑出血区间") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DateField(
-                    label = "开始",
-                    date = startDate,
-                    onClick = { picking = DateField.START },
-                )
-                DateField(
-                    label = "结束",
-                    date = endDate,
-                    emptyLabel = "仍在进行",
-                    onClick = { picking = DateField.END },
-                )
-                if (endDate != null) {
-                    TextButton(onClick = { endDate = null }) {
-                        Text("结束日留空，标记为仍在进行")
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PillboxColor.Surface,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("编辑出血区间", Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineLarge)
+                @Composable
+                fun DateChoice(isEnd: Boolean, modifier: Modifier) {
+                    val date = if (isEnd) end else start
+                    val label = if (isEnd) "结束" else "开始"
+                    val value = when {
+                        isEnd && ongoing -> "仍在进行"
+                        date.year != today.year -> formatFullDay(date)
+                        else -> formatDay(date)
+                    }
+                    val selected = editingEnd == isEnd
+                    Row(modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                        .background(if (selected) PillboxColor.PeriodContainer else Color.Transparent)
+                        .border(if (selected) 2.dp else 1.dp,
+                            if (selected) PillboxColor.Period else PillboxColor.Outline, MaterialTheme.shapes.medium)
+                        .selectable(selected) {
+                            if (isEnd) ongoing = false
+                            editingEnd = isEnd
+                            month = minOf(YearMonth.from(date), latest)
+                        }.padding(8.dp), horizontalArrangement = Arrangement.Center) {
+                        Text("$label  $value", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                if (invalid) {
-                    Text(
-                        text = "结束日期不能早于开始日期。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                if (LocalDensity.current.fontScale > 1.25f || start.year != end.year) {
+                    DateChoice(false, Modifier.fillMaxWidth())
+                    DateChoice(true, Modifier.fillMaxWidth())
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DateChoice(false, Modifier.weight(1f))
+                        DateChoice(true, Modifier.weight(1f))
+                    }
                 }
-                if (future) {
-                    Text(
-                        text = "不能记录今天之后的出血。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                if (!invalid) Text("共 ${last.toEpochDay() - start.toEpochDay() + 1} 天",
+                    color = PillboxColor.Accent, style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { month = month.minusMonths(1) }, enabled = month > FirstPickerMonth) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "编辑区间上个月")
+                    }
+                    YearMonthPickerButton(month, onSelect = { month = it }, maximum = latest,
+                        actionLabel = "选择编辑年月", modifier = Modifier.weight(1f))
+                    IconButton(onClick = { month = month.plusMonths(1) }, enabled = month < latest) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "编辑区间下个月")
+                    }
+                }
+                SevenColumnGrid(selectedColumn = active.dayOfWeek.value - 1) {
+                    WeekdayHeader()
+                    MonthCalendar(month, today, active, dates, emptySet(), rangeEnd = last,
+                        rangeStart = start, onSelect = { date ->
+                            failed = false
+                            if (editingEnd) end = date else {
+                                start = date
+                                editingEnd = !ongoing
+                            }
+                        })
+                }
+                Row(Modifier.fillMaxWidth().toggleable(ongoing, role = Role.Switch) {
+                    ongoing = it
+                    editingEnd = !it
+                    failed = false
+                    month = YearMonth.from(if (it) start else end).coerceAtMost(latest)
+                }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("仍在进行", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Switch(checked = ongoing, onCheckedChange = null)
+                }
+                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.Start)) {
+                    Text("删除这段记录", color = MaterialTheme.colorScheme.error)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(startDate, endDate) },
-                enabled = !invalid && !future,
-            ) { Text("保存") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-
-    picking?.let { field ->
-        val initial = when (field) {
-            DateField.START -> startDate
-            DateField.END -> endDate ?: startDate
-        }.coerceAtMost(today)
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = initial.toUtcMillis(),
-            yearRange = FirstPickerMonth.year..today.year,
-            selectableDates = selectableDates,
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = null },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val picked = state.selectedDateMillis?.let(::millisToUtcDate)
-                        if (picked != null) {
-                            when (field) {
-                                DateField.START -> startDate = picked
-                                DateField.END -> endDate = picked
-                            }
-                        }
-                        picking = null
-                    },
-                ) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { picking = null }) { Text("取消") }
-            },
-        ) {
-            DatePicker(state = state)
-        }
-    }
-}
-
-/** 编辑中的日期字段。 */
-private enum class DateField { START, END }
-
-/** 一行可点击的日期字段。 */
-@Composable
-private fun DateField(
-    label: String,
-    date: LocalDate?,
-    emptyLabel: String = "未设置",
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = PillboxColor.OnSurfaceVariant,
-            modifier = Modifier.width(36.dp),
-        )
-        OutlinedButton(onClick = onClick) {
-            Text(date?.let(::formatFullDay) ?: emptyLabel)
+            if (invalid || failed) Text(when {
+                start > today || last > today -> "不能记录今天之后的出血。"
+                last < start -> "结束日期不能早于开始日期。"
+                else -> "保存失败，请重试。"
+            }, color = MaterialTheme.colorScheme.error)
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss, modifier = Modifier.weight(.36f)) { Text("取消") }
+                PillboxPrimaryButton("保存修改", { failed = !onSave(start, end.takeUnless { ongoing }) },
+                    Modifier.weight(.64f), enabled = !invalid)
+            }
         }
     }
 }
@@ -902,13 +784,3 @@ internal fun formatDay(date: LocalDate): String = "${date.monthValue} 月 ${date
 /** 带年份的日期，用于编辑，例如「2026 年 12 月 7 日」。 */
 internal fun formatFullDay(date: LocalDate): String =
     "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
-/**
- * 日历选择器使用 UTC 零点表示日期，转换时也按 UTC 取日期，不引入设备时区。
- */
-private fun LocalDate.toUtcMillis(): Long =
-    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-private fun millisToUtcDate(millis: Long): LocalDate =
-    Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-
-private val PERIOD_TABS = listOf("周期日历", "症状记录")

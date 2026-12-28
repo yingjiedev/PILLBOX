@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -180,6 +181,9 @@ class PeriodSymptomFlowTest {
 
     private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+        if (tab == PillboxTab.PERIOD && compose.onAllNodesWithText("查看完整月历").fetchSemanticsNodes().isNotEmpty()) {
+            tap("查看完整月历")
+        }
     }
 
     private fun tap(text: String) {

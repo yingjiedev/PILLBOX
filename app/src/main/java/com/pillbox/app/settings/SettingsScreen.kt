@@ -1,21 +1,30 @@
 package com.pillbox.app.settings
 
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -23,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,27 +43,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.pillbox.core.data.storage.DataResetFailedException
+import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
+import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.component.PillboxCard
-import com.pillbox.core.model.medbox.PillKind
-import com.pillbox.core.model.privacy.ReminderNotificationText
-import java.time.LocalDate
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusStorageState
+import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.PrivacySettings
+import com.pillbox.core.model.privacy.ReminderNotificationText
 import com.pillbox.core.model.store.DataOwner
-import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.PrivacySettingsStore
+import com.pillbox.core.model.store.StorageState
+import java.time.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 设置页：隐私默认与清除数据。
@@ -96,7 +109,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 12.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,112 +256,99 @@ private fun PrivacyCard(
     busy: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    PillboxCard {
+    if (settings == null) {
+        CircularProgressIndicator(Modifier.padding(16.dp))
+        Text("正在读取设置")
+        return
+    }
+    val detailed = settings.showReminderDetailsOnLockScreen
+    // 只用固定示例，不从用户药板提取预览内容。
+    val preview = ReminderNotificationText.of(settings, LocalDate.of(2026, 12, 27), 14, PillKind.ACTIVE)
+    Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)) {
+        Image(
+            painterResource(R.drawable.lock_preview), null, Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop,
+        )
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().padding(20.dp, 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "提醒隐私",
-                style = MaterialTheme.typography.titleMedium,
-                color = PillboxColor.OnSurface,
-            )
-
-            if (settings == null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.padding(4.dp))
-                    Text(
-                        text = "正在读取设置",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                }
-            } else {
-                val enabled = settings.showReminderDetailsOnLockScreen
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = enabled,
-                            enabled = !busy,
-                            role = Role.Switch,
-                            onValueChange = onChange,
-                        )
-                        .semantics(mergeDescendants = true) {}
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "锁屏通知显示详细内容",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = PillboxColor.OnSurface,
-                        )
-                        Text(
-                            text = "开启后显示日期、粒序和药片类型。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = PillboxColor.OnSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = enabled, onCheckedChange = null)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().background(PillboxColor.Outline, MaterialTheme.shapes.medium)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = null, tint = PillboxColor.Period)
-                    // 仅用固定示例，预览不读取用户的药板或服药记录。
-                    val preview = ReminderNotificationText.of(settings, LocalDate.of(2026, 12, 27), 14, PillKind.ACTIVE)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("通知示例", style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
-                        Text(preview.title, style = MaterialTheme.typography.titleMedium)
-                        Text(preview.body, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
-                    }
+            Icon(Icons.Outlined.Lock, null, Modifier.size(32.dp), tint = PillboxColor.Accent)
+            Text("锁屏预览", style = MaterialTheme.typography.titleMedium)
+            Row(
+                Modifier.padding(vertical = 14.dp).fillMaxWidth()
+                    .background(Color.White.copy(alpha = .75f), MaterialTheme.shapes.large)
+                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Notifications, null, Modifier.size(30.dp), tint = PillboxColor.Period)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(preview.title, style = MaterialTheme.typography.titleMedium)
+                    Text(preview.body.replace(" · ", "\n"), color = PillboxColor.OnSurfaceVariant)
                 }
             }
         }
     }
+    PillboxCard {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val stack = LocalDensity.current.fontScale > 1.3f
+            val choice: @Composable (Boolean, Modifier) -> Unit = { detail, modifier ->
+                val selected = detailed == detail
+                Row(
+                    modifier.clip(CircleShape)
+                        .background(if (selected) PillboxColor.Accent else PillboxColor.Outline)
+                        .selectable(selected, enabled = !busy, role = Role.RadioButton) {
+                            if (!selected) onChange(detail)
+                        }.heightIn(min = 48.dp).padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (detail) "详细提醒" else "通用提醒", style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) Color.White else PillboxColor.OnSurfaceVariant)
+                    if (selected) Icon(Icons.Outlined.Check, null, Modifier.padding(start = 6.dp), tint = Color.White)
+                }
+            }
+            if (stack) {
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    choice(false, Modifier.fillMaxWidth())
+                    choice(true, Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.background(PillboxColor.Outline, CircleShape).selectableGroup()) {
+                    choice(false, Modifier.weight(1f))
+                    choice(true, Modifier.weight(1f))
+                }
+            }
+            Text(if (busy) "正在保存…" else "立即生效", Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceMuted)
+        }
+    }
 }
 
-/** 本机数据：说明备份策略与清除入口。 */
 @Composable
 private fun DataCard(
     busy: Boolean,
     onClearRequested: () -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
     PillboxCard {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = PillboxColor.Focus)
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp), tint = PillboxColor.Focus)
+            Column(Modifier.weight(1f)) {
                 Text("本机数据", style = MaterialTheme.typography.titleMedium)
+                Text(if (expanded) "服药、出血、症状与专注记录只保存在本机，不参与云备份与设备迁移。" else "仅保存在本机",
+                    color = PillboxColor.OnSurfaceVariant)
             }
-            Text(
-                text = "服药、出血、症状与专注记录只保存在本机，" +
-                    "不参与云备份与设备迁移。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = PillboxColor.OnSurfaceVariant,
-            )
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
+                if (expanded) "收起说明" else "查看存储说明")
         }
     }
     PillboxCard {
         TextButton(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
             enabled = !busy,
             onClick = onClearRequested,
         ) {

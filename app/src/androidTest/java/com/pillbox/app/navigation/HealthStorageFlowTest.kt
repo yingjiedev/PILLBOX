@@ -63,7 +63,7 @@ class HealthStorageFlowTest {
     @Test
     fun recoverIndependentlyWithoutEmptyHistoryOrUnconfirmedEstimates() {
         launch()
-        absent("去设置药板")
+        absent("创建药板")
         absent("无记录")
         show("开始专注")
         show("重试经期").assertHeightIsAtLeast(48.dp).performClick()

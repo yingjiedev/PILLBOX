@@ -4,17 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,8 +49,8 @@ import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
-import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.FocusModule
 import com.pillbox.core.model.contract.PeriodModule
@@ -72,6 +73,7 @@ import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.focus.SessionEditorDialog
+import com.pillbox.feature.medbox.BoardEditor
 import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.medbox.ReminderUiState
 import com.pillbox.feature.medbox.rememberReminderUiState
@@ -205,7 +207,12 @@ fun PillboxApp(
                 ) {
                     composable(PillboxRoute.TODAY) { entry ->
                         key(dataGeneration.intValue) {
+                            var creating by rememberSaveable { mutableStateOf(false) }
+                            if (creating && pillState.isLoaded) {
+                                BoardEditor(null, today, pillbox, onClose = { creating = false }, onSaved = { creating = false })
+                            }
                             TodayDestination(
+                                onCreateBoard = { creating = true },
                                 clock = medicationClock,
                                 pillbox = pillbox,
                                 period = period,
@@ -441,6 +448,7 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
  */
 @Composable
 private fun TodayDestination(
+    onCreateBoard: () -> Unit,
     clock: Clock,
     pillbox: PillboxModule,
     period: PeriodModule,
@@ -484,6 +492,7 @@ private fun TodayDestination(
     }
 
     TodayScreen(
+        onCreateBoard = onCreateBoard,
         medicationError = medicationError,
         overview = overview,
         today = today,

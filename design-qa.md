@@ -1,4 +1,35 @@
-# PILLBOX 方案 1 设计验收
+# 六组选稿在 Android 上的复验
+
+选稿和交互规则见[前端设计规范](docs/design/frontend.md)。本轮用同一组合成数据演练建板、打卡、编辑出血区间、设置倒计时和切换提醒隐私。下表每个链接都指向模拟器截图。
+
+| 选稿 | 常规屏 | 窄屏、两倍字号 | 操作和反馈 |
+| --- | --- | --- | --- |
+| 今日 3 | [首次使用](docs/screenshots/selected-ui/01-home.png) | [任务列表](docs/screenshots/selected-ui/large/01-home.png) | [创建药板](docs/screenshots/selected-ui/02-create.png) → [今日可打卡](docs/screenshots/selected-ui/03-saved.png) |
+| 药盒 3 | [今日第 14 粒，已服 13 粒](docs/screenshots/selected-ui/04-board.png) | [打卡按钮](docs/screenshots/selected-ui/large/04-board.png) | [记录后](docs/screenshots/selected-ui/05-taken.png) → [提醒重试后](docs/screenshots/selected-ui/06-retried.png) |
+| 经期 2 | [选中 25 日](docs/screenshots/selected-ui/08-period.png) | [周历与详情](docs/screenshots/selected-ui/large/08-period.png) | [当天没有出血记录](docs/screenshots/selected-ui/07-week.png) · [展开月历](docs/screenshots/selected-ui/11-month.png) |
+| 编辑组件 2 | [编辑五天区间](docs/screenshots/selected-ui/09-editor.png) | [固定底部操作](docs/screenshots/selected-ui/large/09-editor.png) | [结束日改至 24 日](docs/screenshots/selected-ui/10-modified.png) |
+| 专注 1 | [15 分钟倒计时](docs/screenshots/selected-ui/14-focus.png) | [开始专注](docs/screenshots/selected-ui/large/14-focus.png) | [留空正计时](docs/screenshots/selected-ui/12-free.png) · [输入 0 时禁用开始](docs/screenshots/selected-ui/large/13-invalid.png) · [运行中](docs/screenshots/selected-ui/15-running.png) |
+| 设置 3 | [详细提醒](docs/screenshots/selected-ui/17-preview.png) | [纵向单选](docs/screenshots/selected-ui/large/17-preview.png) | [默认通用提醒](docs/screenshots/selected-ui/16-settings.png) · [清除前确认](docs/screenshots/selected-ui/18-clear.png) |
+
+## 比对说明
+
+- 设备为 Android 15 模拟器 `pillbox9_api35`，API 35，420 dpi。常规屏 1080 × 2400 px、字号 1.0，窄屏 840 × 1820 px、字号 2.0。截图包含系统栏。页面内容取自固定本地日期 2026 年 12 月 27 日，系统栏时钟独立运行。
+- 首次使用样本不含历史记录。其余页面使用 12 月 14 日开始的药板、此前 13 条已服记录、21:00 提醒、12 月 21–25 日出血记录及两段共 45 分钟的专注。排期失败和重试使用测试替身。锁屏预览使用固定示例，不读取个人药板。
+- 保留选稿的三项任务列表、药盒时间线、周历与水滴、区间月历、花瓣表盘和锁屏预览。跨年药板补充结束年份。周回顾、完整药板、历史记录等已有入口保留在主要操作下方。编辑面板保留删除和二次确认。
+- 大字号下隐藏装饰图，药盒日期移入时间线，日历横向分列，编辑面板可滚动，底部按钮固定。专注输入时收起表盘，给键盘和错误提示留出空间。
+
+## 验证范围
+
+- 常规和大字号各走过 5 条流程并采集 18 张截图，上表留存 24 张入口、结果和异常截图。首轮大字号下时间线把打卡按钮挤成了细线，现已按实际内容高度排版，补充宽高至少 48 dp 的回归测试。年月和星期改用紧凑排版，避免最后一个字独占一行。
+- 无障碍验证覆盖日期选中、按钮禁用、编辑焦点、提醒单选和表盘调节语义。截图完成后补充了表盘调节语义。真机 TalkBack 朗读顺序、实际通知投递和厂商锁屏样式仍待验证。
+- 构建与单元测试采用 `:core:model:test :core:testing:test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest`。三个单元测试集共 273 项通过，Android Lint 报告 0 个错误、29 个警告。
+- 模拟器的默认软件渲染进程曾意外退出。改用主机图形渲染后，应用的 126 项设备测试分组通过。经期 22 项，药盒、导航与底栏 22 项，今日 18 项，提醒、设置与备份 27 项，专注历史 17 项，专注与存储 20 项。专注表盘的拖动与无障碍调节分别验证为 15 → 18 → 25 分钟。
+
+final result: passed
+
+---
+
+# 历史验收记录 · PILLBOX 首页方案 1
 
 ## 选稿与样本
 

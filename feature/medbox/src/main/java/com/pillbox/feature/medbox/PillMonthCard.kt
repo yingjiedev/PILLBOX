@@ -85,7 +85,8 @@ private fun PillCalendar(review: PillMonthReview, onSelect: (LocalDate) -> Unit)
     val byDay = review.slots.associateBy { it.date.dayOfMonth }
     val style = MaterialTheme.typography.labelSmall
     val cellWidth = with(LocalDensity.current) { style.fontSize.toDp() * 3.6f }
-    SevenColumnGrid(minCellWidth = cellWidth) {
+    SevenColumnGrid(minCellWidth = cellWidth,
+        selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null) {
         Row(Modifier.fillMaxWidth()) {
             "一二三四五六日".forEach {
                 Text(it.toString(), Modifier.weight(1f), textAlign = TextAlign.Center, style = style)

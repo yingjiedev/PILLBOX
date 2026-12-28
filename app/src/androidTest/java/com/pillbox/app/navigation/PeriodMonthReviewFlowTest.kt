@@ -37,6 +37,26 @@ class PeriodMonthReviewFlowTest {
     val compose = createComposeRule()
 
     @Test
+    fun weekAndRangeEditorKeepDateDraftLocalUntilSaved() {
+        val start = LocalDate.of(2026, 12, 1)
+        launch(PeriodRecords(periods = listOf(BleedingPeriod("range", start, start.plusDays(5)))))
+        tap("收起完整月历")
+        tap("查看 12 月 6 日的出血记录")
+        compose.onNodeWithContentDescription("2026 年 12 月 6 日，周日，已记录出血").assertIsSelected()
+        tap("编辑出血记录")
+        val earlier = compose.onNodeWithContentDescription("编辑日期，2026 年 12 月 4 日，周五")
+        earlier.performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("共 4 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        assertReview("2026 年 12 月", bleeding = 6, symptoms = 0)
+        tap("编辑出血记录")
+        earlier.performScrollTo().performClick()
+        compose.onNodeWithText("保存修改").performClick()
+        assertReview("2026 年 12 月", bleeding = 4, symptoms = 0)
+        compose.onNodeWithContentDescription("2026 年 12 月 4 日，周五，已记录出血").assertIsSelected()
+    }
+
+    @Test
     fun switchesMonthsAndOpensTheOriginalBleedingDate() {
         launch(PeriodRecords(periods = listOf(
             BleedingPeriod("BL-1", LocalDate.parse("2026-11-29"), LocalDate.parse("2026-12-02")),
@@ -44,13 +64,13 @@ class PeriodMonthReviewFlowTest {
 
         assertReview("2026 年 12 月", bleeding = 2, symptoms = 0)
         tap("查看 12 月 2 日的出血记录")
-        compose.onNodeWithText("12 月 2 日").assertIsDisplayed()
+        compose.onNodeWithText("12 月 2 日 周三").assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 2 日，周三，已记录出血").assertIsSelected()
 
         moveMonth("上个月")
         assertReview("2026 年 11 月", bleeding = 2, symptoms = 0)
         tap("查看 11 月 30 日的出血记录")
-        compose.onNodeWithText("11 月 30 日").assertIsDisplayed()
+        compose.onNodeWithText("11 月 30 日 周一").assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 11 月 30 日，周一，已记录出血").assertIsSelected()
 
         moveMonth("下个月")
@@ -77,7 +97,8 @@ class PeriodMonthReviewFlowTest {
         tap("查看 12 月 7 日的出血记录")
         compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天，已记录出血").assertIsSelected()
         compose.onNodeWithText("12 月 2 日 起 · 持续中（第 6 天）").performScrollTo().assertIsDisplayed()
-        tap("删除")
+        tap("编辑出血记录")
+        tap("删除这段记录")
         compose.onNode(hasText("删除") and hasAnyAncestor(isDialog())).performClick()
 
         assertReview("2026 年 12 月", bleeding = 2, symptoms = 1)
@@ -123,6 +144,7 @@ class PeriodMonthReviewFlowTest {
         compose.setContent {
             PillboxTheme { PeriodScreen(period = period, today = clock.today()) }
         }
+        tap("查看完整月历")
     }
 
     private fun assertReview(month: String, bleeding: Int, symptoms: Int) {

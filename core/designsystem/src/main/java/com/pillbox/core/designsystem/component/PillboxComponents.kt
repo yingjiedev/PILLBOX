@@ -26,10 +26,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -228,7 +230,10 @@ fun PillboxPrimaryButton(
                         .background(containerColor)
                         .clickable(role = Role.Button, onClick = onClick)
                 } else {
-                    Modifier.background(PillboxColor.Outline)
+                    Modifier.background(PillboxColor.Outline).semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        disabled()
+                    }
                 },
             ),
         contentAlignment = Alignment.Center,

@@ -204,7 +204,11 @@ fun MedboxScreen(
                 onOpenDate = ::selectDate,
                 onShowBoard = { scope.launch { boardHeader.bringIntoView() } },
                 onReminder = if (reminder == null) null else ({ scope.launch { showReminder() } }),
-                reminderWarning = reminder?.warning,
+                reminderState = reminder,
+                onMark = if (selectedSlot != null) null else { date ->
+                    if (date != clock.today()) "日期已变化，请核对今天的药板后再记录。"
+                    else module.markTaken(date).errorText()
+                },
             )
 
             PillboxCard {

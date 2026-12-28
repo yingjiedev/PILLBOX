@@ -111,7 +111,7 @@ internal fun MedicationCard(
                     if (setup) {
                         Text("经期和专注可独立使用", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
                     }
-                    Action(if (setup) "去设置药板" else "去药盒", onOpenMedbox)
+                    Action(if (setup) "创建药板" else "去药盒", onOpenMedbox)
                 }
             }
         }

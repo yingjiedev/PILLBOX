@@ -34,8 +34,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
+import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.TodayOverview
+import com.pillbox.core.model.today.canStart
 import java.time.LocalDate
 
 /** 周历只负责定位。首页的摘要、打卡和撤销始终属于本地今天。 */
@@ -43,6 +45,7 @@ import java.time.LocalDate
 fun TodayScreen(
     overview: TodayOverview,
     today: LocalDate,
+    onCreateBoard: () -> Unit,
     onMarkTaken: () -> Unit,
     onUndo: () -> Unit,
     onStartFocus: () -> Unit,
@@ -77,6 +80,17 @@ fun TodayScreen(
                 .padding(horizontal = 10.dp, vertical = if (compact) 0.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
+            if (!configured && pillReady && periodReady && focusReady &&
+                overview.period == PeriodTodaySummary.NoRecord &&
+                overview.focus.canStart && overview.focus.totalSeconds == 0
+            ) {
+                FirstDay(
+                    today, onOpenSettings, { showQuickAdd = true }, onCreateBoard,
+                    { onQuickPeriod(today, PeriodSection.BLEEDING) }, onStartFocus,
+                )
+                FocusDetails(overview.focus, overview.focusWeek)
+                return@Column
+            }
             TodayCalendar(
                 today = today,
                 board = overview.thumbnail.takeIf { pillReady },
@@ -86,7 +100,7 @@ fun TodayScreen(
             )
             if (pillReady) {
                 MedicationCard(
-                    overview.medication, onMarkTaken, onUndo, onOpenMedbox, onOpenPillDate,
+                    overview.medication, onMarkTaken, onUndo, if (configured) onOpenMedbox else onCreateBoard, onOpenPillDate,
                     reminderWarning, onOpenReminder,
                 )
                 medicationError?.let {
@@ -121,7 +135,7 @@ fun TodayScreen(
             onDismiss = { showQuickAdd = false },
             onOpenMedbox = {
                 showQuickAdd = false
-                if (configured) choosingBackfill = true else onOpenMedbox()
+                if (configured) choosingBackfill = true else onCreateBoard()
             },
             onOpenPeriod = {
                 showQuickAdd = false

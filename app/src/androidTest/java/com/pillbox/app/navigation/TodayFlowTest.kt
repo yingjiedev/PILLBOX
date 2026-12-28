@@ -86,15 +86,15 @@ class TodayFlowTest {
     @Test
     fun withoutBoardTheTodayPageOffersSetup() {
         launchAt("2026-12-07T02:00:00Z")
-        compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
-        compose.onNodeWithText("去设置药板").assertIsDisplayed()
+        compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed().performClick()
+        tap("取消")
         // 未建药板时不显示药板缩略图。
         compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         compose.onNodeWithText("建立药板").assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("先建立药板，再逐日记录服药").assertIsDisplayed()
+        compose.onNodeWithText("当天粒序（1–28）").performScrollTo().assertIsDisplayed()
         assertTrue(store.records.value.boards.isEmpty())
     }
 
@@ -105,7 +105,7 @@ class TodayFlowTest {
         compose.onNodeWithText("21:00 提醒").performScrollTo().assertIsDisplayed()
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        compose.onNodeWithText("查看药板").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
             .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
