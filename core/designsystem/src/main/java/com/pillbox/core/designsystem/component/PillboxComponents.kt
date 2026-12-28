@@ -1,5 +1,7 @@
 package com.pillbox.core.designsystem.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -288,9 +290,10 @@ fun PillboxTimerRing(
 
 @Composable
 fun BoardProgressBar(taken: Int, total: Int) {
+    val fraction = animateFloatAsState(taken.toFloat() / total, tween(240), label = "已记录进度")
     Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(PillboxColor.Track)) {
         Box(
-            Modifier.fillMaxWidth(taken.toFloat() / total).height(8.dp)
+            Modifier.fillMaxWidth(fraction.value).height(8.dp)
                 .background(PillboxColor.Progress, CircleShape),
         )
     }

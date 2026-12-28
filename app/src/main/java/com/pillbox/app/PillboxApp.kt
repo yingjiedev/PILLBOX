@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -61,6 +62,7 @@ import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.focus.FocusWeek
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
@@ -201,6 +203,7 @@ fun PillboxApp(
                     composable(PillboxRoute.TODAY) { entry ->
                         key(dataGeneration.intValue) {
                             TodayDestination(
+                                clock = medicationClock,
                                 pillbox = pillbox,
                                 period = period,
                                 focus = focus,
@@ -216,8 +219,10 @@ fun PillboxApp(
                                     }
                                 },
                                 onOpenPeriod = { navController.navigate(PillboxRoute.PERIOD) { launchSingleTop = true } },
-                                onOpenSymptom = { date ->
-                                    navController.navigate(PillboxRoute.periodDate(date)) { launchSingleTop = true }
+                                onQuickPeriod = { date, section ->
+                                    if (navController.currentBackStackEntry == entry) {
+                                        navController.navigate(PillboxRoute.periodDate(date, section)) { launchSingleTop = true }
+                                    }
                                 },
                                 onOpenFocus = { navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true } },
                                 onOpenSettings = {
@@ -266,7 +271,10 @@ fun PillboxApp(
                     }
                     composable(
                         route = PillboxRoute.PERIOD_DATE,
-                        arguments = listOf(navArgument("date") { type = NavType.StringType }),
+                        arguments = listOf(
+                            navArgument("date") { type = NavType.StringType },
+                            navArgument("section") { defaultValue = PeriodSection.CALENDAR.name },
+                        ),
                     ) { entry ->
                         // 深链（通知或卡片）带来日期；格式不对时回到今天，不阻断页面。
                         val initialDate = entry.arguments
@@ -278,6 +286,9 @@ fun PillboxApp(
                                 period = period,
                                 today = today,
                                 initialDate = initialDate,
+                                initialSection = PeriodSection.entries.firstOrNull {
+                                    it.name == entry.arguments?.getString("section")
+                                } ?: PeriodSection.CALENDAR,
                             )
                         }
                     }
@@ -413,6 +424,7 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
  */
 @Composable
 private fun TodayDestination(
+    clock: Clock,
     pillbox: PillboxModule,
     period: PeriodModule,
     focus: FocusModule,
@@ -423,7 +435,7 @@ private fun TodayDestination(
     onOpenMedbox: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
-    onOpenSymptom: (LocalDate) -> Unit,
+    onQuickPeriod: (LocalDate, PeriodSection) -> Unit,
     onOpenFocus: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -443,11 +455,21 @@ private fun TodayDestination(
         )
     }
 
+    var medicationError by remember(today, overview.medication) { mutableStateOf<String?>(null) }
+    fun saveMedication(write: () -> WriteResult<*>) {
+        medicationError = when {
+            clock.today() != today -> "日期已变化，请核对今天的药板后再记录。"
+            write() is WriteResult.Error -> "记录未更新，请查看药盒后重试。"
+            else -> null
+        }
+    }
+
     TodayScreen(
+        medicationError = medicationError,
         overview = overview,
         today = today,
-        onMarkTaken = { pillbox.markTaken(today) },
-        onUndo = { pillbox.undo(today) },
+        onMarkTaken = { saveMedication { pillbox.markTaken(today) } },
+        onUndo = { saveMedication { pillbox.undo(today) } },
         focusReady = focusReady,
         pillReady = pillReady,
         periodReady = periodReady,
@@ -457,7 +479,7 @@ private fun TodayDestination(
         onOpenMedbox = onOpenMedbox,
         onOpenPillDate = onOpenPillDate,
         onOpenPeriod = onOpenPeriod,
-        onOpenSymptom = onOpenSymptom,
+        onQuickPeriod = onQuickPeriod,
         onOpenFocus = onOpenFocus,
         onOpenSettings = onOpenSettings,
     )
@@ -481,7 +503,12 @@ private fun MedboxDestination(
 @Composable
 private fun observeLocalDate(clock: Clock): State<LocalDate> {
     val context = LocalContext.current
-    return produceState(clock.today(), context, clock) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState(clock.today(), context, clock, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) value = clock.today()
+        }
+        lifecycle.addObserver(observer)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 value = clock.today()
@@ -495,6 +522,9 @@ private fun observeLocalDate(clock: Clock): State<LocalDate> {
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         value = clock.today()
-        awaitDispose { context.unregisterReceiver(receiver) }
+        awaitDispose {
+            lifecycle.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
     }
 }

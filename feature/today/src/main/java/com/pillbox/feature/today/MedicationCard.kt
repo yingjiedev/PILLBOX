@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -225,7 +226,7 @@ internal fun BoardProgress(board: PillboxThumbnail, onOpenMedbox: () -> Unit) {
                 Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp))
             }
         }
-        BoardProgressBar(taken, board.pillCount)
+        key(board.boardId) { BoardProgressBar(taken, board.pillCount) }
     }
 }
 

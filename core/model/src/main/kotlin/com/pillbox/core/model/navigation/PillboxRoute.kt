@@ -23,7 +23,7 @@ object PillboxRoute {
     const val PERIOD = "period"
 
     /** 月历选中该日期，症状面板同步。 */
-    const val PERIOD_DATE = "period/date/{date}"
+    const val PERIOD_DATE = "period/date/{date}?section={section}"
 
     /** 专注页。 */
     const val FOCUS = "focus"
@@ -39,5 +39,8 @@ object PillboxRoute {
     fun pillboxDate(date: LocalDate): String = "pillbox/date/$date"
 
     /** 生成带日期的经期路由。 */
-    fun periodDate(date: LocalDate): String = "period/date/$date"
+    fun periodDate(date: LocalDate, section: PeriodSection = PeriodSection.CALENDAR): String =
+        "period/date/$date?section=${section.name}"
 }
+
+enum class PeriodSection { CALENDAR, BLEEDING, SYMPTOMS }

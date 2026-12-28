@@ -4,11 +4,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,8 +27,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.navigation.PeriodSection
+import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.TodayOverview
 import java.time.LocalDate
 
@@ -35,7 +49,8 @@ fun TodayScreen(
     onOpenMedbox: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
-    onOpenSymptom: (LocalDate) -> Unit,
+    onQuickPeriod: (LocalDate, PeriodSection) -> Unit,
+    medicationError: String?,
     onOpenFocus: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -44,6 +59,8 @@ fun TodayScreen(
     periodReady: Boolean = true,
 ) {
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
+    var choosingBackfill by rememberSaveable { mutableStateOf(false) }
+    val configured = overview.medication != MedicationOverview.NotConfigured
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = maxHeight < 630.dp
@@ -56,12 +73,19 @@ fun TodayScreen(
         ) {
             TodayCalendar(
                 today = today,
+                board = overview.thumbnail.takeIf { pillReady },
                 onOpenDate = onOpenPillDate,
                 onSettings = onOpenSettings,
                 onAdd = { showQuickAdd = true },
             )
             if (pillReady) {
                 MedicationCard(overview.medication, onMarkTaken, onUndo, onOpenMedbox, onOpenPillDate)
+                medicationError?.let {
+                    Text(
+                        it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 overview.thumbnail?.let { BoardProgress(it, onOpenMedbox) }
             }
             SummaryTiles(
@@ -75,20 +99,28 @@ fun TodayScreen(
         }
     }
 
+    if (choosingBackfill && pillReady) {
+        ChooseDate(today, overview.thumbnail, backfill = true, onDismiss = { choosingBackfill = false }) {
+            choosingBackfill = false
+            onOpenPillDate(it)
+        }
+    }
     if (showQuickAdd) {
         QuickAddDialog(
+            configured = configured,
+            pillReady = pillReady,
             onDismiss = { showQuickAdd = false },
             onOpenMedbox = {
                 showQuickAdd = false
-                onOpenMedbox()
+                if (configured) choosingBackfill = true else onOpenMedbox()
             },
             onOpenPeriod = {
                 showQuickAdd = false
-                onOpenPeriod()
+                onQuickPeriod(today, PeriodSection.BLEEDING)
             },
             onOpenSymptom = {
                 showQuickAdd = false
-                onOpenSymptom(today)
+                onQuickPeriod(today, PeriodSection.SYMPTOMS)
             },
         )
     }
@@ -103,6 +135,8 @@ fun TodayScreen(
  */
 @Composable
 private fun QuickAddDialog(
+    configured: Boolean,
+    pillReady: Boolean,
     onDismiss: () -> Unit,
     onOpenMedbox: () -> Unit,
     onOpenPeriod: () -> Unit,
@@ -110,19 +144,31 @@ private fun QuickAddDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("快速记录") },
+        containerColor = PillboxColor.Surface,
+        title = { Text("快速记录", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "补记服药请在药盒中选择日期后记录。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceVariant,
+                QuickAction(
+                    if (configured) "补记服药" else "建立药板",
+                    Icons.Outlined.DateRange, onOpenMedbox, enabled = pillReady,
                 )
-                TextButton(onClick = onOpenMedbox) { Text("补记服药") }
-                TextButton(onClick = onOpenPeriod) { Text("记录经期") }
-                TextButton(onClick = onOpenSymptom) { Text("记录症状") }
+                QuickAction("记录经期", Icons.Outlined.WaterDrop, onOpenPeriod)
+                QuickAction("记录症状", Icons.Outlined.Edit, onOpenSymptom)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+@Composable
+private fun QuickAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(icon, null)
+        Text(
+            label, Modifier.weight(1f).padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) PillboxColor.OnSurface else PillboxColor.OnSurfaceMuted,
+        )
+        Icon(Icons.Outlined.ChevronRight, null, tint = PillboxColor.OnSurfaceVariant)
+    }
 }

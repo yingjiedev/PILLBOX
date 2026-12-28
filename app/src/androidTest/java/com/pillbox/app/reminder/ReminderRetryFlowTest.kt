@@ -60,7 +60,9 @@ class ReminderRetryFlowTest {
         }
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        compose.onNodeWithText("服药提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("提醒未安排，查看设置")
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("服药提醒").assertIsDisplayed()
         compose.onNode(hasText("20:45") and hasAnySibling(hasText("提醒时间")))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("系统安排提醒未完成。").performScrollTo().assertIsDisplayed()

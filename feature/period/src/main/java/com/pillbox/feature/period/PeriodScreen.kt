@@ -50,8 +50,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -77,6 +79,7 @@ import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.MonthGrid
 import com.pillbox.core.model.period.PeriodService
@@ -101,6 +104,7 @@ fun PeriodScreen(
     period: PeriodService,
     today: LocalDate,
     initialDate: LocalDate = today,
+    initialSection: PeriodSection = PeriodSection.CALENDAR,
     modifier: Modifier = Modifier,
 ) {
     // 月历、月度回顾与快记从同一个日期派生，切月时不会读到前一个月的选中日。
@@ -156,17 +160,31 @@ fun PeriodScreen(
         else target.atDay(selected.dayOfMonth.coerceAtMost(target.lengthOfMonth()))
     }
 
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(if (initialSection == PeriodSection.SYMPTOMS) 1 else 0) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val calendarRequester = remember { BringIntoViewRequester() }
     val bleedingRequester = remember { BringIntoViewRequester() }
     val symptomRequester = remember { BringIntoViewRequester() }
 
+    // 只滚到标题会让操作区留在屏幕外。把标题下面的一屏一起带入视口。
+    suspend fun reveal(header: BringIntoViewRequester) {
+        header.bringIntoView(Rect(0f, 0f, 1f, scrollState.viewportSize.toFloat()))
+    }
+
+    var pendingEntry by rememberSaveable { mutableStateOf(initialSection != PeriodSection.CALENDAR) }
+    LaunchedEffect(initialSection) {
+        if (pendingEntry) {
+            withFrameNanos { }
+            reveal(if (initialSection == PeriodSection.SYMPTOMS) symptomRequester else bleedingRequester)
+            pendingEntry = false
+        }
+    }
+
     fun openSymptom(date: LocalDate) {
         selected = date
         tab = 1
-        scope.launch { symptomRequester.bringIntoView() }
+        scope.launch { reveal(symptomRequester) }
     }
 
     Column(
@@ -192,7 +210,7 @@ fun PeriodScreen(
                 scope.launch {
                     when (index) {
                         0 -> calendarRequester.bringIntoView()
-                        else -> symptomRequester.bringIntoView()
+                        else -> reveal(symptomRequester)
                     }
                 }
             },
@@ -233,7 +251,7 @@ fun PeriodScreen(
             onViewBleeding = { date ->
                 selected = date
                 tab = 0
-                scope.launch { bleedingRequester.bringIntoView() }
+                scope.launch { reveal(bleedingRequester) }
             },
             onViewSymptom = ::openSymptom,
         )
