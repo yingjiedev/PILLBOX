@@ -29,8 +29,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -84,16 +82,16 @@ fun PillboxPageBackground(
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier.fillMaxSize().drawWithCache {
+        modifier.fillMaxSize().then(if (focus) Modifier.focusSilk() else Modifier.drawWithCache {
             val w = size.width
             val h = minOf(size.height * .42f, 350.dp.toPx())
             val wash = Brush.verticalGradient(
-                0f to if (focus) Color(0xFFE8ECFF) else PillboxColor.BackgroundTop,
-                .54f to if (focus) Color(0xFFF6F7FF) else PillboxColor.Background,
+                0f to PillboxColor.BackgroundTop,
+                .54f to PillboxColor.Background,
                 1f to PillboxColor.BackgroundBottom,
             )
             val glow = Brush.radialGradient(
-                listOf(if (focus) Color(0xAACAD2FF) else PillboxColor.BackgroundGlow, Color.Transparent),
+                listOf(PillboxColor.BackgroundGlow, Color.Transparent),
                 center = Offset(w * .86f, h * .13f),
                 radius = (w * .86f).coerceAtLeast(1f),
             )
@@ -108,7 +106,7 @@ fun PillboxPageBackground(
                 drawPath(fold, Color.White.copy(alpha = .24f))
                 drawPath(fold, Color.White.copy(alpha = .52f), style = Stroke(.7.dp.toPx()))
             }
-        },
+        }),
     ) { content() }
 }
 
@@ -265,41 +263,6 @@ fun PillboxSecondaryButton(
             style = MaterialTheme.typography.titleMedium,
             color = PillboxColor.OnAccentContainer,
         )
-    }
-}
-
-/** 刻度表示总时长，深色刻度和游标随计时进度移动。 */
-@Composable
-fun PillboxTimerRing(
-    progress: Float,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier = modifier.size(268.dp), contentAlignment = Alignment.Center) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = size.minDimension / 2 - 10.dp.toPx()
-            val fraction = progress.coerceIn(0f, 1f)
-            repeat(60) { tick ->
-                val length = if (tick % 5 == 0) 12.dp.toPx() else 8.dp.toPx()
-                rotate(tick * 6f) {
-                    val top = Offset(center.x, center.y - radius)
-                    drawLine(
-                        color = if (tick < fraction * 60) PillboxColor.Focus else Color(0xFF8598EC),
-                        start = top,
-                        end = top.copy(y = top.y + length),
-                        strokeWidth = if (tick % 5 == 0) 2.5.dp.toPx() else 1.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-            rotate(fraction * 360f) {
-                val point = Offset(center.x, center.y - radius + 5.dp.toPx())
-                drawCircle(PillboxColor.FocusContainer, 12.dp.toPx(), point)
-                drawCircle(PillboxColor.Focus, 8.dp.toPx(), point)
-                drawCircle(PillboxColor.FocusAction, 5.dp.toPx(), point)
-            }
-        }
-        content()
     }
 }
 

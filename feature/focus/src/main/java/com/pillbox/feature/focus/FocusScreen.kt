@@ -1,6 +1,7 @@
 package com.pillbox.feature.focus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,9 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,14 +47,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
-import com.pillbox.core.designsystem.component.PillboxStatusChip
-import com.pillbox.core.designsystem.component.PillboxTimerRing
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
@@ -66,6 +63,8 @@ import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -103,128 +102,135 @@ fun FocusScreen(
     val scope = rememberCoroutineScope()
     val running = summary.running
     val remaining = running?.targetSeconds?.minus(running.elapsedSeconds)
+    var mode by rememberSaveable { mutableIntStateOf(0) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PillboxPageHeader(
-            title = "专注",
-            modifier = Modifier.padding(horizontal = 6.dp),
-            trailing = {
-                if (running != null) PillboxStatusChip(
-                    text = when {
-                        running.state == RunningState.PAUSED -> "已暂停"
-                        else -> "进行中"
-                    },
-                    containerColor = Color.White.copy(alpha = .68f),
-                    contentColor = PillboxColor.Focus,
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val enlarged = LocalDensity.current.fontScale >= 1.5f
+        val diameter = minOf(maxWidth * .91f, 400.dp, maxHeight * if (enlarged) .401f else .62f)
+            .coerceAtLeast(minOf(maxWidth - 28.dp, 226.dp))
+        val spacing = if (maxHeight > 690.dp) 16.dp else 8.dp
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(scrollState)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            FocusHeader(today, running == null, mode) { mode = it }
+
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
-            },
-        )
+            }
 
-        errorMessage?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+            if (running == null) {
+                IdleTimer(
+                    diameter = diameter,
+                    mode = mode,
+                    total = summary.totalSeconds,
+                    onStart = { seconds ->
+                        // 只响应本次成功启动。计时刷新、恢复页面和浏览历史均保留滚动位置。
+                        if (onStart(seconds)) scope.launch { scrollState.scrollTo(0) }
+                    },
+                )
+            } else {
+                RunningTimer(
+                    diameter = diameter,
+                    running = running,
+                    today = today,
+                    remainingSeconds = remaining,
+                    onPause = { onPause(running.id) },
+                    onResume = { onResume(running.id) },
+                    onFinish = { onFinish(running.id) },
+                    onCancel = { onCancel(running.id) },
+                )
+            }
+
+            TodaySessionsCard(sessions, summary)
+
+            FocusWeekCard(
+                week = week,
+                canGoNextWeek = canGoNextWeek,
+                onPreviousWeek = onPreviousWeek,
+                onNextWeek = onNextWeek,
             )
-        }
 
-        if (running == null) {
-            IdleTimer(
-                onStart = { seconds ->
-                    // 只响应本次成功启动。计时刷新、恢复页面和浏览历史均保留滚动位置。
-                    if (onStart(seconds)) scope.launch { scrollState.scrollTo(0) }
+            val dateList = rememberLazyListState()
+            val firstSession = remember { BringIntoViewRequester() }
+            FocusMonthCard(
+                summary = month,
+                currentMonth = YearMonth.from(today),
+                onSelectMonth = onSelectMonth,
+                onViewDay = { date ->
+                    // 重选同一天也要把已滑出屏幕的日期和第一段会话带回视野。
+                    val index = historyDates.indexOf(date)
+                    if (index >= 0) {
+                        dateList.requestScrollToItem(index)
+                        onSelectHistoryDate(date)
+                        scope.launch { firstSession.bringIntoView() }
+                    }
                 },
             )
-        } else {
-            RunningTimer(
-                running = running,
+
+            FocusHistoryCard(
                 today = today,
-                remainingSeconds = remaining,
-                onPause = { onPause(running.id) },
-                onResume = { onResume(running.id) },
-                onFinish = { onFinish(running.id) },
-                onCancel = { onCancel(running.id) },
+                dates = historyDates,
+                dateList = dateList,
+                firstSessionModifier = Modifier.bringIntoViewRequester(firstSession),
+                selectedDate = historyDate,
+                sessions = historySessions,
+                onSelectDate = onSelectHistoryDate,
+                onEdit = onEditSession,
+                onDelete = onDeleteSession,
             )
         }
-
-        TodaySessionsCard(sessions, summary)
-
-        FocusWeekCard(
-            week = week,
-            canGoNextWeek = canGoNextWeek,
-            onPreviousWeek = onPreviousWeek,
-            onNextWeek = onNextWeek,
-        )
-
-        val dateList = rememberLazyListState()
-        val firstSession = remember { BringIntoViewRequester() }
-        FocusMonthCard(
-            summary = month,
-            currentMonth = YearMonth.from(today),
-            onSelectMonth = onSelectMonth,
-            onViewDay = { date ->
-                // 重选同一天也要把已滑出屏幕的日期和第一段会话带回视野。
-                val index = historyDates.indexOf(date)
-                if (index >= 0) {
-                    dateList.requestScrollToItem(index)
-                    onSelectHistoryDate(date)
-                    scope.launch { firstSession.bringIntoView() }
-                }
-            },
-        )
-
-        FocusHistoryCard(
-            today = today,
-            dates = historyDates,
-            dateList = dateList,
-            firstSessionModifier = Modifier.bringIntoViewRequester(firstSession),
-            selectedDate = historyDate,
-            sessions = historySessions,
-            onSelectDate = onSelectHistoryDate,
-            onEdit = onEditSession,
-            onDelete = onDeleteSession,
-        )
     }
 }
 
-/** 读数与状态都限制在游标内侧。放大字号时缩小装饰区域，读数按内圈宽度适配。 */
+private val dayFormat = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
+
 @Composable
-private fun TimerDial(seconds: Int, progress: Float, paused: Boolean = false) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val diameter = minOf(maxWidth, if (LocalDensity.current.fontScale >= 1.5f) 204.dp else 232.dp)
-        // 游标最内侧距外沿 27 dp。内接矩形宽高比取 0.8 和 0.58，四角均在安全圆内。
-        val inner = (diameter - 60.dp).coerceAtLeast(1.dp)
-        PillboxTimerRing(progress = progress, modifier = Modifier.size(diameter)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(
-                    text = formatClockTime(seconds),
-                    modifier = Modifier.widthIn(max = inner * .8f).heightIn(max = inner * .38f),
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        color = PillboxColor.OnSurface,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                        lineHeight = 1.1.em,
-                    ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 64.sp),
-                    softWrap = false,
-                    maxLines = 1,
-                )
-                BasicText(
-                    text = if (paused) "已暂停" else "专注计时",
-                    modifier = Modifier.widthIn(max = inner * .8f).heightIn(max = inner * .2f),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = PillboxColor.OnSurfaceVariant,
-                        lineHeight = 1.35.em,
-                    ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp),
-                    softWrap = false,
-                    maxLines = 1,
+private fun FocusHeader(today: LocalDate, idle: Boolean, mode: Int, onMode: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        val switchWidth = with(LocalDensity.current) { 14.sp.toDp() * 8 + 50.dp }
+        val stack = with(LocalDensity.current) { maxWidth < switchWidth + 15.sp.toDp() * 8 }
+        Column {
+            PillboxPageHeader(
+                title = "专注",
+                subtitle = if (stack && idle) null else today.format(dayFormat),
+                trailing = {
+                    if (idle && !stack) ModeSwitch(mode, onMode, Modifier.widthIn(max = switchWidth))
+                },
+            )
+            if (idle && stack) ModeSwitch(mode, onMode, Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ModeSwitch(mode: Int, onMode: (Int) -> Unit, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(CircleShape)
+            .background(Color.White.copy(alpha = .4f))
+            .border(1.dp, Color.White.copy(alpha = .6f), CircleShape)
+            .selectableGroup(),
+    ) {
+        listOf("番茄专注", "自由计时").forEachIndexed { index, label ->
+            val active = mode == index
+            Box(
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                    .background(if (active) Color.White.copy(alpha = .9f) else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onMode(index) })
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) PillboxColor.OnAccentContainer else PillboxColor.OnSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -235,51 +241,33 @@ private fun TimerDial(seconds: Int, progress: Float, paused: Boolean = false) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IdleTimer(
+    diameter: Dp,
+    mode: Int,
+    total: Int,
     onStart: (Int?) -> Unit,
 ) {
-    var mode by rememberSaveable { mutableIntStateOf(0) }
     var presetMinutes by rememberSaveable { mutableIntStateOf(DEFAULT_MINUTES) }
     var customMinutesInput by rememberSaveable { mutableStateOf("") }
     val minutes = if (mode == 0) presetMinutes else customMinutesInput.toIntOrNull()
     val free = mode == 1 && customMinutesInput.isEmpty()
     val valid = free || (minutes != null && minutes in MIN_MINUTES..MAX_MINUTES)
-    val targetSeconds = minutes?.times(60)
+    val targetSeconds = minutes?.takeIf { valid }?.times(60)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth()
-                .clip(CircleShape).background(Color.White.copy(alpha = .36f))
-                .selectableGroup(),
-        ) {
-            listOf("番茄专注", "自由计时").forEachIndexed { index, label ->
-                val active = mode == index
-                Box(
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                        .background(if (active) Color.White.copy(alpha = .85f) else Color.Transparent)
-                        .selectable(selected = active, role = Role.Tab, onClick = { mode = index })
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) PillboxColor.OnFocusAction else PillboxColor.OnSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
-        TimerDial(seconds = targetSeconds ?: 0, progress = 0f)
+        FocusDial(
+            diameter = diameter,
+            clock = formatClockTime(targetSeconds ?: 0),
+            label = if (free) "正计时" else "专注计时",
+            detail = "今日已专注 ${formatDuration(total)}",
+        )
 
         if (mode == 0) {
             BoxWithConstraints(Modifier.widthIn(max = 376.dp).fillMaxWidth()) {
-                val minWidth = with(LocalDensity.current) { 14.sp.toDp() * 3.7f + 12.dp }
+                val minWidth = with(LocalDensity.current) { 16.sp.toDp() * 3.5f + 12.dp }
                 val columns = if (maxWidth >= minWidth * 4 + 24.dp) 4 else 2
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().selectableGroup(),
@@ -319,12 +307,13 @@ private fun IdleTimer(
         }
 
         PillboxPrimaryButton(
-            containerColor = PillboxColor.FocusAction,
-            contentColor = PillboxColor.OnFocusAction,
+            containerColor = PillboxColor.Action,
+            contentColor = PillboxColor.OnAction,
             text = "开始专注",
             onClick = { onStart(targetSeconds) },
             enabled = valid,
-            modifier = Modifier.widthIn(max = 296.dp),
+            modifier = Modifier.widthIn(max = 376.dp).fillMaxWidth().padding(horizontal = 5.dp)
+                .border(1.dp, Color.White, CircleShape),
         )
 
         Text(
@@ -348,16 +337,17 @@ private fun MinutePill(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .background(if (selected) PillboxColor.FocusAction else Color.White.copy(alpha = .58f))
+            .background(if (selected) Color.White.copy(alpha = .86f) else Color.Transparent)
+            .border(1.dp, if (selected) PillboxColor.Progress else Color.Transparent, CircleShape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = "$minutes 分钟",
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) PillboxColor.OnFocusAction else PillboxColor.OnSurfaceVariant,
+            color = if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
     }
@@ -367,6 +357,7 @@ private fun MinutePill(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RunningTimer(
+    diameter: Dp,
     running: RunningSession,
     today: LocalDate,
     remainingSeconds: Int?,
@@ -388,19 +379,17 @@ private fun RunningTimer(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TimerDial(
-            seconds = remainingSeconds ?: running.elapsedSeconds,
+        FocusDial(
+            diameter = diameter,
+            clock = formatClockTime(remainingSeconds ?: running.elapsedSeconds),
+            label = when {
+                paused -> "已暂停"
+                target == null -> "正计时"
+                else -> "剩余时间"
+            },
+            detail = if (target != null) "目标 ${formatDuration(target)}" else "自由计时",
             progress = progress,
-            paused = paused,
         )
-
-        if (target != null) {
-            Text(
-                text = "目标 ${formatDuration(target)} · 已累计 ${formatDuration(running.elapsedSeconds)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = PillboxColor.OnSurfaceVariant,
-            )
-        }
 
         BoxWithConstraints(Modifier.widthIn(max = 376.dp).fillMaxWidth()) {
             val buttonWidth = with(LocalDensity.current) { 17.sp.toDp() * 4 + 24.dp }
@@ -411,15 +400,15 @@ private fun RunningTimer(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PillboxPrimaryButton(
-                    containerColor = PillboxColor.FocusAction,
-                    contentColor = PillboxColor.OnFocusAction,
+                    containerColor = PillboxColor.Action,
+                    contentColor = PillboxColor.OnAction,
                     text = if (paused) "继续" else "暂停",
                     onClick = if (paused) onResume else onPause,
                     modifier = Modifier.weight(1f),
                 )
                 PillboxPrimaryButton(
                     containerColor = Color.White.copy(alpha = .8f),
-                    contentColor = PillboxColor.OnFocusAction,
+                    contentColor = PillboxColor.OnAction,
                     text = if (target == null) "结束" else "提前结束",
                     onClick = onFinish,
                     modifier = Modifier.weight(1f),
@@ -480,7 +469,10 @@ private fun TodaySessionsCard(
             } else {
                 val latest = remember(sessions) { sessions.sortedByDescending { it.startedAt } }
                 var expanded by remember(sessions) { mutableStateOf(false) }
-                latest.take(if (expanded) latest.size else 3).forEach { session -> SessionRow(session) }
+                latest.take(if (expanded) latest.size else 3).forEach { session ->
+                    val active = summary.running?.takeIf { it.id == session.id }
+                    SessionRow(session, active?.elapsedSeconds ?: session.activeSeconds)
+                }
                 if (latest.size > 3) {
                     TextButton(onClick = { expanded = !expanded }) {
                         Text(if (expanded) "收起今日时段" else "查看今天全部 ${latest.size} 段")
@@ -508,7 +500,7 @@ private fun TodaySessionsCard(
 /** 一个时段只占用一个读屏焦点，与当天合计分开。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionRow(session: FocusSession) {
+private fun SessionRow(session: FocusSession, seconds: Int) {
     val cancelled = session.status == FocusStatus.CANCELLED
     FlowRow(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -516,18 +508,18 @@ private fun SessionRow(session: FocusSession) {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).background(if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.Focus, CircleShape))
+            Box(Modifier.size(8.dp).background(if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.Accent, CircleShape))
             Text(formatClock(session.startedAt, session.offsetMinutes), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
-            text = if (cancelled) "取消前 ${formatDuration(session.activeSeconds)}" else formatDuration(session.activeSeconds),
+            text = if (cancelled) "取消前 ${formatDuration(seconds)}" else formatDuration(seconds),
             style = MaterialTheme.typography.bodyMedium,
             color = PillboxColor.OnSurfaceVariant,
         )
         Text(
             text = statusText(session),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.Focus,
+            color = if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.Accent,
         )
     }
 }
@@ -535,7 +527,7 @@ private fun SessionRow(session: FocusSession) {
 internal fun statusText(session: FocusSession): String = when (session.status) {
     FocusStatus.COMPLETED -> "已完成"
     FocusStatus.CANCELLED -> "已取消"
-    FocusStatus.RUNNING -> "进行中"
+    FocusStatus.RUNNING -> if (session.paused) "已暂停" else "进行中"
 }
 
 /**

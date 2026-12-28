@@ -218,12 +218,12 @@ private fun HistorySessionRow(
             PillboxStatusChip(
                 text = statusText(session),
                 containerColor = when (session.status) {
-                    FocusStatus.COMPLETED -> PillboxColor.FocusContainer
+                    FocusStatus.COMPLETED -> PillboxColor.AccentContainer
                     FocusStatus.CANCELLED -> PillboxColor.Background
                     FocusStatus.RUNNING -> PillboxColor.AccentContainer
                 },
                 contentColor = when (session.status) {
-                    FocusStatus.COMPLETED -> PillboxColor.Focus
+                    FocusStatus.COMPLETED -> PillboxColor.Accent
                     FocusStatus.CANCELLED -> PillboxColor.OnSurfaceMuted
                     FocusStatus.RUNNING -> PillboxColor.OnAccentContainer
                 },
