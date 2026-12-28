@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,13 +33,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
-import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.TodayOverview
-import com.pillbox.core.model.today.canStart
 import java.time.LocalDate
+
+private enum class DatePickerMode { BROWSE, BACKFILL }
 
 /** 周历只负责定位。首页的摘要、打卡和撤销始终属于本地今天。 */
 @Composable
@@ -64,7 +66,7 @@ fun TodayScreen(
     periodReady: Boolean = true,
 ) {
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
-    var choosingBackfill by rememberSaveable { mutableStateOf(false) }
+    var datePicker by rememberSaveable { mutableStateOf<DatePickerMode?>(null) }
     val configured = overview.medication != MedicationOverview.NotConfigured
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -80,51 +82,52 @@ fun TodayScreen(
                 .padding(horizontal = 10.dp, vertical = if (compact) 0.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
-            if (!configured && pillReady && periodReady && focusReady &&
-                overview.period == PeriodTodaySummary.NoRecord &&
-                overview.focus.canStart && overview.focus.totalSeconds == 0
+            TodayHeader(
+                today, onOpenSettings, { showQuickAdd = true }, { datePicker = DatePickerMode.BROWSE },
             ) {
-                FirstDay(
-                    today, onOpenSettings, { showQuickAdd = true }, onCreateBoard,
-                    { onQuickPeriod(today, PeriodSection.BLEEDING) }, onStartFocus,
-                )
-                FocusDetails(overview.focus, overview.focusWeek)
-                return@Column
+                WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
             }
-            TodayCalendar(
-                today = today,
-                board = overview.thumbnail.takeIf { pillReady },
-                onOpenDate = onOpenPillDate,
-                onSettings = onOpenSettings,
-                onAdd = { showQuickAdd = true },
-            )
-            if (pillReady) {
-                MedicationCard(
-                    overview.medication, onMarkTaken, onUndo, if (configured) onOpenMedbox else onCreateBoard, onOpenPillDate,
-                    reminderWarning, onOpenReminder,
-                )
-                medicationError?.let {
-                    Text(
-                        it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error,
-                    )
+            if (pillReady || periodReady || focusReady) {
+                PillboxCard {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        if (pillReady) {
+                            MedicationTask(
+                                overview.medication, onMarkTaken, onUndo,
+                                if (configured) onOpenMedbox else onCreateBoard, reminderWarning, onOpenReminder,
+                            )
+                            medicationError?.let {
+                                Text(
+                                    it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (periodReady) {
+                            if (pillReady) HorizontalDivider(color = PillboxColor.Divider)
+                            PeriodTask(overview.period, onOpenPeriod) { onQuickPeriod(today, PeriodSection.BLEEDING) }
+                        }
+                        if (focusReady) {
+                            if (pillReady || periodReady) HorizontalDivider(color = PillboxColor.Divider)
+                            FocusTask(overview.focus, onOpenFocus, onStartFocus)
+                        }
+                    }
                 }
+            }
+            if (pillReady) {
+                overview.medication.backfillDate?.let { Backfill(it, onOpenPillDate) }
                 overview.thumbnail?.let { BoardProgress(it, onOpenMedbox) }
             }
-            SummaryTiles(
-                period = overview.period.takeIf { periodReady },
-                focus = overview.focus.takeIf { focusReady },
-                onOpenPeriod = onOpenPeriod,
-                onOpenFocus = onOpenFocus,
-                onStartFocus = onStartFocus,
-            )
             if (focusReady) FocusDetails(overview.focus, overview.focusWeek)
         }
     }
 
-    if (choosingBackfill && pillReady) {
-        ChooseDate(today, overview.thumbnail, backfill = true, onDismiss = { choosingBackfill = false }) {
-            choosingBackfill = false
+    datePicker?.let { mode ->
+        ChooseDate(
+            today, overview.thumbnail.takeIf { pillReady },
+            backfill = mode == DatePickerMode.BACKFILL,
+            onDismiss = { datePicker = null },
+        ) {
+            datePicker = null
             onOpenPillDate(it)
         }
     }
@@ -135,7 +138,7 @@ fun TodayScreen(
             onDismiss = { showQuickAdd = false },
             onOpenMedbox = {
                 showQuickAdd = false
-                if (configured) choosingBackfill = true else onCreateBoard()
+                if (configured) datePicker = DatePickerMode.BACKFILL else onCreateBoard()
             },
             onOpenPeriod = {
                 showQuickAdd = false

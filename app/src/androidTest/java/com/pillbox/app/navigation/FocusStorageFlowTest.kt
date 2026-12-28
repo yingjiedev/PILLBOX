@@ -65,7 +65,7 @@ class FocusStorageFlowTest {
         disk.fail = true
         launch()
         notice("无法读取专注记录，请重试后再开始。")
-        absent("开始专注")
+        absent("开始 25 分钟")
         absent("本周还没有完成的专注记录")
         openFocus()
         absent("还没有历史记录")
@@ -90,7 +90,7 @@ class FocusStorageFlowTest {
         show("09:30 – 09:55")
         openToday()
         show("本周累计 25 分钟 · 1 段")
-        show("开始专注")
+        show("开始 25 分钟")
     }
 
     @Test
@@ -283,7 +283,7 @@ class FocusStorageFlowTest {
         disk.rows += SampleData.baseFocusSession()
         launch()
         disk.fail = true
-        show("开始专注").performClick()
+        show("开始 25 分钟").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
         disk.fail = false

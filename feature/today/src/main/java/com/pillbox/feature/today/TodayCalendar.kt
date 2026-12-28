@@ -9,18 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,16 +28,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.LastPickerMonth
-import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.LocalDayPicker
+import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.medbox.PillboxThumbnailState
@@ -53,60 +44,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 @Composable
-internal fun TodayCalendar(
-    today: LocalDate,
-    board: PillboxThumbnail?,
-    onOpenDate: (LocalDate) -> Unit,
-    onSettings: () -> Unit,
-    onAdd: () -> Unit,
-) {
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "今日",
-                style = MaterialTheme.typography.headlineLarge,
-                color = PillboxColor.OnSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Row(
-                Modifier.padding(start = 6.dp).weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.clip(CircleShape)
-                        .clickable(role = Role.Button) { choosing = true }
-                        .semantics { contentDescription = "选择服药日期，${today.year}年${today.monthValue}月" }
-                        .heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "${today.monthValue}月",
-                        modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {},
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                    Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp))
-                }
-            }
-            IconButton(modifier = Modifier.size(48.dp), onClick = onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-            IconButton(modifier = Modifier.size(48.dp), onClick = onAdd) { Icon(Icons.Outlined.Add, "快速记录", Modifier.size(27.dp)) }
-        }
-        WeekDates(today, board, onOpenDate)
-    }
-    if (choosing) {
-        ChooseDate(today, board, onDismiss = { choosing = false }) {
-            choosing = false
-            onOpenDate(it)
-        }
-    }
-}
-
-@Composable
-private fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (LocalDate) -> Unit) {
+internal fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (LocalDate) -> Unit) {
     val monday = today.with(DayOfWeek.MONDAY)
     val dayWidth = with(LocalDensity.current) { maxOf(48.dp, 25.sp.toDp() + 8.dp) }
     SevenColumnGrid(minCellWidth = dayWidth, selectedColumn = today.dayOfWeek.value - 1) {
