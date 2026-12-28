@@ -65,10 +65,14 @@ class PeriodSymptomFlowTest {
         assertValue("情绪", "未填写")
 
         // 主动选择「无痛经」。
-        compose.onNodeWithText("无痛经")
+        val choice = compose.onNodeWithText("无痛经").performScrollTo()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-        tap("无痛经")
+        val initialTop = choice.fetchSemanticsNode().positionInRoot.y
+        choice.performClick()
+        // 首次填写会让上方的月度回顾增加历史记录，操作区仍应停留在原位置。
+        choice.assertIsSelected().assertIsDisplayed()
+        assertEquals(initialTop, choice.fetchSemanticsNode().positionInRoot.y, 1f)
         assertValue("痛经", "无痛经")
         // 其余三项不受影响。
         assertValue("情绪", "未填写")
@@ -135,7 +139,7 @@ class PeriodSymptomFlowTest {
         // 补记 11-30：先切到上个月。
         compose.onNodeWithContentDescription("上个月").performScrollTo().performClick()
         tapDay("2026 年 11 月 30 日，周一")
-        tap("中度痛经")
+        tap("中度")
 
         // 记录写入库中，且能在历史里回看。
         val backfilled = periodStore.records.value.symptoms.single()

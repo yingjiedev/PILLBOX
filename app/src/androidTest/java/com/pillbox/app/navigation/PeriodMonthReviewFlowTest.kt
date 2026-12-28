@@ -105,7 +105,7 @@ class PeriodMonthReviewFlowTest {
         compose.onNodeWithContentDescription("2026 年 12 月 6 日，周日").performScrollTo().performClick()
         val shortcut = compose.onNodeWithText("查看 12 月 7 日的快记")
         shortcut.performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("12 月 7 日 的四项状态，每项可单独填写").assertIsDisplayed()
+        compose.onNodeWithText("2026 年 12 月 7 日").assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天").assertIsSelected()
         compose.onNodeWithText("12 月 7 日 · 当前").assertIsSelected()
 

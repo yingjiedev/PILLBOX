@@ -91,7 +91,7 @@ class PeriodReviewNavigationTest {
             compose.onNodeWithContentDescription(value).performScrollTo().assertIsDisplayed()
         }
         assertEquals(records, store.records.value)
-        show("中度痛经").performClick()
+        show("中度").performClick()
         show("痛经 · 轻度痛经 · 0 天")
         show("本月没有符合筛选条件的快记。")
         show("清除筛选").performClick()
@@ -116,7 +116,7 @@ class PeriodReviewNavigationTest {
         show("2 月 29 日 · 当前")
         compose.onNodeWithContentDescription("情绪当前取值：低落").performScrollTo().assertIsDisplayed()
         assertEquals(records, store.records.value)
-        show("轻度痛经").performClick()
+        show("轻度").performClick()
         assertEquals(PainLevel.MILD, store.records.value.symptoms.single { it.date == leapDay }.pain)
 
         chooseMonth("选择月历年月，2024 年 2 月", 2025, 12)
@@ -127,7 +127,7 @@ class PeriodReviewNavigationTest {
         chooseMonth("选择快记年月，2025 年 12 月", 2027, 1)
         show("本月没有出血或快记记录。")
         compose.onNodeWithText("快记历史").assertDoesNotExist()
-        compose.onNodeWithText("轻度痛经").assertDoesNotExist()
+        compose.onNodeWithText("轻度").assertDoesNotExist()
         show("1 月 8 日还没到，未来日期不能提前填写快记。")
         show("回到今天").performClick()
         compose.onNodeWithContentDescription("2026 年 12 月 31 日，周四，今天，已记录出血").assertIsSelected()
@@ -175,7 +175,7 @@ class PeriodReviewNavigationTest {
         compose.onNodeWithContentDescription("2026 年 12 月 8 日，", substring = true)
             .performScrollTo().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         show("记症状").assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("12 月 8 日 的四项状态，每项可单独填写").assertIsDisplayed()
+        compose.onNodeWithText("2026 年 12 月 8 日").assertIsDisplayed()
         compose.onNodeWithContentDescription("痛经当前取值：轻度痛经").performScrollTo().assertIsDisplayed()
         assertEquals(records, store.records.value)
     }

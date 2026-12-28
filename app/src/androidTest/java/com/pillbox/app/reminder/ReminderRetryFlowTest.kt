@@ -8,15 +8,23 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -51,12 +59,12 @@ class ReminderRetryFlowTest {
     private val scheduler = FailingScheduler()
     private lateinit var inputMode: InputModeManager
 
-    private fun launchApp() {
+    private fun launchApp(withReminder: Boolean = true) {
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
         pillbox.createBoard(clock.today(), 13)
-        pillbox.updateReminder(true, LocalTime.of(20, 45))
+        if (withReminder) pillbox.updateReminder(true, LocalTime.of(20, 45))
         val reminder = ReminderCoordinator(clock, scheduler, pillbox)
         reminder.refresh()
         val period = PeriodService(clock, InMemoryPeriodStore(), medication = pillbox)
@@ -84,6 +92,67 @@ class ReminderRetryFlowTest {
         compose.onNodeWithText("设定时间  20:45").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("20:45 提醒").assertDoesNotExist()
+    }
+
+    @Test
+    fun timeDraftCanBeCancelledOrSavedWhileTheSwitchStaysOff() {
+        launchApp(withReminder = false)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("未设置每日提醒").performScrollTo().performClick()
+        val settings = store.records.value.reminderSettings
+        compose.onNodeWithText("设置时间").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("20时")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription("20时").assertIsSelected()
+        compose.onNodeWithText("取消").performClick()
+        assertEquals(settings, store.records.value.reminderSettings)
+
+        compose.onNodeWithText("设置时间").performClick()
+        compose.onNodeWithText("键盘输入").performClick()
+        val hour = compose.onNodeWithContentDescription("小时")
+        val minute = compose.onNodeWithContentDescription("分钟")
+        hour.assertTextContains("21").assertIsFocused().performTextInput("23")
+        hour.assertTextContains("23").performImeAction()
+        minute.assertIsFocused().performTextReplacement("60")
+        compose.onNodeWithText("分钟请输入 00 至 59").assertExists()
+        compose.onNodeWithText("保存时间").assertIsNotEnabled()
+        assertEquals(settings, store.records.value.reminderSettings)
+        minute.performTextReplacement("59")
+        compose.onNodeWithText("保存时间").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(settings.copy(time = LocalTime.of(23, 59)), store.records.value.reminderSettings)
+    }
+
+    @Test
+    fun swipingMinutesSnapsToTheValueThatWillBeSaved() {
+        scheduler.failing = false
+        launchApp()
+        openTab(PillboxTab.MEDBOX)
+        compose.onNode(hasText("20:45") and hasText("提醒时间")).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("45分").assertIsSelected().performTouchInput {
+            swipe(center, center.copy(y = center.y - height), durationMillis = 650)
+        }
+        compose.onNodeWithContentDescription("46分").assertIsSelected()
+        compose.onNodeWithText("保存时间").performClick()
+        assertEquals(LocalTime.of(20, 46), store.records.value.reminderSettings.time)
+    }
+
+    @Test
+    fun firstEnableConfirmsBothTheTimeAndTheSwitch() {
+        launchApp(withReminder = false)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNode(hasText("每日提醒") and isToggleable()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("59分").performClick()
+        compose.onNodeWithContentDescription("59分").assertIsSelected()
+        compose.onNodeWithText("键盘输入").performClick()
+        compose.onNodeWithContentDescription("分钟").assertTextContains("59")
+        compose.onNodeWithContentDescription("小时").performTextReplacement("00")
+        compose.onNodeWithText("滚轮选择").performClick()
+        compose.onNodeWithContentDescription("0时").assertIsSelected()
+        compose.onNodeWithContentDescription("0分").performClick()
+        compose.onNodeWithText("保存并开启").performClick()
+        val saved = store.records.value.reminderSettings
+        assertEquals(true, saved.enabled)
+        assertEquals(LocalTime.MIDNIGHT, saved.time)
     }
 
     @Test
@@ -128,7 +197,7 @@ class ReminderRetryFlowTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed().assertIsFocused()
         compose.onNodeWithText("服药提醒").assertIsDisplayed()
-        compose.onNode(hasText("20:45") and hasAnySibling(hasText("提醒时间")))
+        compose.onNode(hasText("20:45") and hasText("提醒时间"))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("系统安排提醒未完成。").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("提醒时间保存失败，请重试。").assertDoesNotExist()

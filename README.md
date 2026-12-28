@@ -22,6 +22,8 @@ PILLBOX 是一款中文 Android 应用，把优思悦服药提醒、经期与症
 
 ## 开发
 
+页面布局、配色、字号、交互状态和模拟器验收见 [前端设计规范](docs/design/frontend.md)。
+
 技术选型、目录布局、依赖清单与验证结果见 [技术方案](docs/architecture.md)。
 本地库表结构、迁移策略与清除流程见 [本地存储与隐私默认](docs/storage.md)。故障恢复和月度回顾的测试范围见 [模拟器验收记录](docs/acceptance/health-recovery.md)。快速记录、提醒投递和锁屏计时见 [M6 验收记录](docs/acceptance/daily-interactions-reliability.md)。
 
