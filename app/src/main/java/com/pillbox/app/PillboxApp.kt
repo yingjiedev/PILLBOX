@@ -150,7 +150,10 @@ fun PillboxApp(
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
 
-    PillboxPageBackground(focus = selectedTab == PillboxTab.FOCUS && showBottomBar) {
+    PillboxPageBackground(
+        focus = selectedTab == PillboxTab.FOCUS && showBottomBar,
+        journal = currentDestination?.route == PillboxRoute.TODAY,
+    ) {
         Scaffold(
             containerColor = Color.Transparent,
             bottomBar = {

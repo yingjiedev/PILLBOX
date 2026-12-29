@@ -125,8 +125,9 @@ class MedboxFlowTest {
         compose.onNodeWithText("实际服用 2026-12-07 10:00:00").assertIsDisplayed()
         tap("关闭")
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("第 13 粒").assertIsDisplayed()
-        compose.onNodeWithText("已于 10:00 服用").assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 13 粒").assertIsDisplayed()
+        compose.onNodeWithText("已服用").assertIsDisplayed()
+        compose.onNodeWithText("10:00").assertIsDisplayed()
 
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()

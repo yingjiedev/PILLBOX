@@ -24,11 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
@@ -36,6 +39,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
 
@@ -76,11 +80,18 @@ fun PillboxPageHeader(
     }
 }
 
+/** 任务卡与悬浮导航使用同一层柔和的紫色投影。 */
+fun Modifier.pillboxShadow(shape: Shape): Modifier = dropShadow(
+    shape,
+    Shadow(radius = 9.dp, color = PillboxColor.SurfaceShadow, offset = DpOffset(0.dp, 4.dp)),
+)
+
 /** 整个窗口共用底色，状态栏、内容和底栏之间没有接缝。 */
 @Composable
 fun PillboxPageBackground(
     modifier: Modifier = Modifier,
     focus: Boolean = false,
+    journal: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Box(
@@ -88,15 +99,23 @@ fun PillboxPageBackground(
             val w = size.width
             val h = minOf(size.height * .42f, 350.dp.toPx())
             val wash = Brush.verticalGradient(
-                0f to PillboxColor.BackgroundTop,
-                .54f to PillboxColor.Background,
-                1f to PillboxColor.BackgroundBottom,
+                0f to if (journal) PillboxColor.JournalTop else PillboxColor.BackgroundTop,
+                .54f to if (journal) PillboxColor.JournalMiddle else PillboxColor.Background,
+                1f to if (journal) PillboxColor.JournalBottom else PillboxColor.BackgroundBottom,
             )
             val glow = Brush.radialGradient(
-                listOf(PillboxColor.BackgroundGlow, Color.Transparent),
-                center = Offset(w * .86f, h * .13f),
+                listOf(if (journal) Color(0x55FFCAEB) else PillboxColor.BackgroundGlow, Color.Transparent),
+                center = Offset(w * (if (journal) .30f else .86f), h * .13f),
                 radius = (w * .86f).coerceAtLeast(1f),
             )
+            // 页头淡粉色晕染沿对角线展开，给左侧深色日期保留浅底。
+            val bloom = if (journal) List(6) { i ->
+                Brush.radialGradient(
+                    listOf(Color(0x24FF9DD2), Color.Transparent),
+                    center = Offset(w * (.04f + .092f * i), h * (.32f - .065f * i)),
+                    radius = w * if (i % 2 == 0) .13f else .20f,
+                )
+            } else emptyList()
             val fold = Path().apply {
                 moveTo(0f, h * .51f)
                 cubicTo(.46f * w, h * .06f, .54f * w, h * .67f, w, h * .14f)
@@ -105,8 +124,11 @@ fun PillboxPageBackground(
             onDrawBehind {
                 drawRect(wash)
                 drawRect(glow)
-                drawPath(fold, Color.White.copy(alpha = .24f))
-                drawPath(fold, Color.White.copy(alpha = .52f), style = Stroke(.7.dp.toPx()))
+                bloom.forEach { drawRect(it) }
+                if (!journal) {
+                    drawPath(fold, Color.White.copy(alpha = .24f))
+                    drawPath(fold, Color.White.copy(alpha = .52f), style = Stroke(.7.dp.toPx()))
+                }
             }
         }),
     ) { content() }

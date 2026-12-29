@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.calendarPageInset
+import com.pillbox.core.designsystem.component.pillboxShadow
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
@@ -71,44 +71,61 @@ fun TodayScreen(
     val configured = overview.medication != MedicationOverview.NotConfigured
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val compact = maxHeight < 630.dp
-        val gap = if (compact) 6.dp else 14.dp
-        // 短屏先收紧插画区，给任务卡的三项操作保留空间。
-        val artworkHeight = (maxHeight - 336.dp).coerceIn(134.dp, 184.dp)
+        val viewport = maxHeight
+        val compact = viewport < 560.dp
+        // 短屏优先给日期、三行操作和系统安全区留出空间。
+        val artworkHeight = (viewport - 374.dp).coerceIn(88.dp, 186.dp)
+        val taskSpacing = ((viewport - 442.dp) / 10).coerceIn(6.dp, 23.dp)
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = calendarPageInset(), vertical = if (compact) 0.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(gap),
+                .padding(horizontal = calendarPageInset()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TodayHeader(
-                today, onOpenSettings, { showQuickAdd = true }, { datePicker = DatePickerMode.BROWSE },
-                artworkHeight = artworkHeight,
+            // 让剩余高度留在插画、周历和卡片之间，避免长屏把药盒这一行单独撑开。
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = viewport)
+                    .padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 19.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
+                Column {
+                    TodayHeader(
+                        today, onOpenSettings, { showQuickAdd = true }, { datePicker = DatePickerMode.BROWSE },
+                        artworkHeight = artworkHeight,
+                    )
+                }
                 WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
-            }
-            if (pillReady || periodReady || focusReady) {
-                PillboxCard {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 12.dp)) {
-                        if (pillReady) {
-                            MedicationTask(
-                                overview.medication, onMarkTaken, onUndo,
-                                if (configured) onOpenMedbox else onCreateBoard, reminderWarning, onOpenReminder,
-                            )
-                            medicationError?.let {
-                                Text(
-                                    it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                    color = MaterialTheme.colorScheme.error,
+                if (pillReady || periodReady || focusReady) {
+                    PillboxCard(Modifier.pillboxShadow(MaterialTheme.shapes.large)) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = if (compact) 2.dp else 9.dp, bottom = if (compact) 6.dp else 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (pillReady) {
+                                MedicationTask(
+                                    overview.medication, onMarkTaken, onUndo,
+                                    if (configured) onOpenMedbox else onCreateBoard, reminderWarning, onOpenReminder,
                                 )
+                                medicationError?.let {
+                                    Text(
+                                        it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
-                        }
-                        if (periodReady) {
-                            if (pillReady) HorizontalDivider(color = PillboxColor.Divider)
-                            PeriodTask(overview.period, onOpenPeriod) { onQuickPeriod(today, PeriodSection.BLEEDING) }
-                        }
-                        if (focusReady) {
-                            if (pillReady || periodReady) HorizontalDivider(color = PillboxColor.Divider)
-                            FocusTask(overview.focus, onOpenFocus, onStartFocus)
+                            // 药盒操作自身已为铃铛和撤销保留 48 dp，下面两行按正文留白。
+                            if (periodReady || focusReady) {
+                                Column(verticalArrangement = Arrangement.spacedBy(taskSpacing)) {
+                                    if (periodReady) {
+                                        PeriodTask(overview.period, today, onOpenPeriod) {
+                                            onQuickPeriod(today, PeriodSection.BLEEDING)
+                                        }
+                                    }
+                                    if (focusReady) FocusTask(overview.focus, onOpenFocus, onStartFocus)
+                                }
+                            }
                         }
                     }
                 }
@@ -151,7 +168,6 @@ fun TodayScreen(
         )
     }
 }
-
 
 /**
  * 快速记录入口。

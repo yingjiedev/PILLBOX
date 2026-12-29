@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.pillboxShadow
 import com.pillbox.core.designsystem.theme.PillboxColor
 
 /**
@@ -48,6 +50,7 @@ fun PillboxBottomBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .pillboxShadow(CircleShape)
             .border(1.dp, PillboxColor.Surface, CircleShape)
             .clip(CircleShape)
             .background(PillboxColor.Surface.copy(alpha = .83f))
@@ -80,11 +83,11 @@ private fun PillboxBottomBarItem(
     modifier: Modifier = Modifier,
 ) {
     val contentColor = animateColorAsState(
-        if (selected) PillboxColor.OnAccentContainer else PillboxColor.OnSurface,
+        if (selected) PillboxColor.JournalRose else PillboxColor.OnSurface,
         tween(160), label = "导航文字",
     ).value
     val selection = animateColorAsState(
-        if (selected) PillboxColor.AccentContainer else PillboxColor.AccentContainer.copy(alpha = 0f),
+        if (selected) PillboxColor.JournalSelection else PillboxColor.JournalSelection.copy(alpha = 0f),
         tween(160), label = "导航选中背景",
     ).value
 
@@ -105,8 +108,8 @@ private fun PillboxBottomBarItem(
             )
             .clip(CircleShape)
             .background(selection)
-            .heightIn(min = 54.dp)
-            .padding(vertical = 4.dp),
+            .heightIn(min = 48.dp)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -124,7 +127,7 @@ private fun PillboxBottomBarItem(
         // 文字提示：选中时加粗，标签始终可见。
         Text(
             text = tab.title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,

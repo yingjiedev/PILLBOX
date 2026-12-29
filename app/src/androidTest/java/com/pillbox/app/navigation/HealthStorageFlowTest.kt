@@ -65,7 +65,8 @@ class HealthStorageFlowTest {
         launch()
         absent("创建药板")
         absent("暂无记录")
-        show("开始 25 分钟")
+        show("本次 25 分钟")
+        show("开始专注")
         show("重试经期").assertHeightIsAtLeast(48.dp).performClick()
         show("暂无记录")
         open(PillboxTab.PERIOD)
@@ -73,7 +74,7 @@ class HealthStorageFlowTest {
         show("重试药盒").assertHeightIsAtLeast(48.dp).performClick()
         show("服药期间暂不估算。")
         open(PillboxTab.TODAY)
-        show("第 13 粒")
+        show("优思悦 · 第 13 粒")
         absent("重试药盒")
     }
 
@@ -95,7 +96,8 @@ class HealthStorageFlowTest {
         show("重试药盒").performClick()
         absent("重试药盒")
         open(PillboxTab.TODAY)
-        show("已于 10:00 服用")
+        show("已服用")
+        show("10:00")
         assertEquals(clock.today(), pills.records.value.logs.single().date)
         assertEquals(clock.today(), periods.records.value.symptoms.single().date)
     }

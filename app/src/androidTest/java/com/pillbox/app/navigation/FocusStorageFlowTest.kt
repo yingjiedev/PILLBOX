@@ -82,7 +82,8 @@ class FocusStorageFlowTest {
         disk.fail = true
         launch()
         notice("无法读取专注记录，请重试后再开始。")
-        absent("开始 25 分钟")
+        absent("本次 25 分钟")
+        absent("开始专注")
         absent("本周还没有完成的专注记录")
         openFocus()
         absent("还没有历史记录")
@@ -107,7 +108,8 @@ class FocusStorageFlowTest {
         show("09:30 – 09:55")
         openToday()
         show("本周累计 25 分钟 · 1 段")
-        show("开始 25 分钟")
+        show("本次 25 分钟")
+        show("开始专注")
     }
 
     @Test
@@ -160,7 +162,7 @@ class FocusStorageFlowTest {
     fun quickStartFinishEditAndDeleteRetryTheSameSessionAcrossTabs() {
         launch()
         disk.fail = true
-        show("开始 25 分钟").performClick()
+        show("开始专注").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
         openFocus()
@@ -391,7 +393,7 @@ class FocusStorageFlowTest {
         disk.rows += SampleData.baseFocusSession()
         launch()
         disk.fail = true
-        show("开始 25 分钟").performClick()
+        show("开始专注").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
         disk.fail = false
@@ -414,7 +416,7 @@ class FocusStorageFlowTest {
         assertTrue(disk.rows.isEmpty())
         absent(SAVE_ERROR)
         absent("重试")
-        show("开始 25 分钟")
+        show("开始专注")
         openFocus()
         show("还没有历史记录")
         show("这个月还没有完成的专注记录。")
@@ -425,7 +427,7 @@ class FocusStorageFlowTest {
     fun failedClearHasItsOwnRetryAndNeverReplaysTheFailedSave() {
         launch()
         disk.fail = true
-        show("开始 25 分钟").performClick()
+        show("开始专注").performClick()
         awaitWrites()
         compose.runOnIdle { focus.onDataCleared() }
         awaitWrites()
@@ -433,7 +435,7 @@ class FocusStorageFlowTest {
         notice("专注记录未能完全清除，请重试。")
         retry()
         assertEquals(0, disk.writes)
-        show("开始 25 分钟")
+        show("开始专注")
     }
 
     private fun assertReopenedTotals(seconds: Int, count: Int) {
