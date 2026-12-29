@@ -60,7 +60,7 @@ internal fun FocusDial(
     diameter: Dp,
     clock: String,
     label: String,
-    detail: String,
+    detail: String?,
     progress: Float? = null,
     durationMinutes: Int? = null,
     onMinutes: ((Int) -> Unit)? = null,
@@ -74,7 +74,7 @@ internal fun FocusDial(
             val center = Offset(size.width / 2f, size.width / 2f)
             if ((down.position - center).getDistance() !in size.width * .34f..size.width * .5f) return@awaitEachGesture
             var lastAngle = (down.position - center).degrees()
-            var position = cursor ?: .5f
+            var position = cursor ?: 0f
             drag(down.id) { change ->
                 val angle = (change.position - center).degrees()
                 val delta = (angle - lastAngle + 540f) % 360f - 180f
@@ -109,7 +109,7 @@ internal fun FocusDial(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(Icons.Outlined.Timer, null, Modifier.size(unit * .075f), tint = PillboxColor.Period)
-                DialCaption(label, unit * .56f, unit * .086f)
+                DialCaption(label, unit * .56f)
             }
             BasicText(
                 text = clock,
@@ -124,16 +124,16 @@ internal fun FocusDial(
                 softWrap = false,
                 maxLines = 1,
             )
-            DialCaption(detail, unit * .66f, unit * .084f)
+            if (detail != null) DialCaption(detail, unit * .66f)
         }
     }
 }
 
 @Composable
-private fun DialCaption(text: String, width: Dp, height: Dp) {
+private fun DialCaption(text: String, width: Dp) {
     BasicText(
         text = text,
-        modifier = Modifier.widthIn(max = width).heightIn(max = height),
+        modifier = Modifier.widthIn(max = width),
         style = MaterialTheme.typography.bodyLarge.copy(color = PillboxColor.OnSurface, lineHeight = 1.25.em),
         autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 18.sp),
         softWrap = false,
@@ -148,8 +148,10 @@ private fun Modifier.flowerArc(progress: Float?, position: Float?) = drawWithCac
     val thickness = w * .055f
     val arcStart = 135f
     val arcSweep = 270f
-    val filled = arcSweep * (progress?.coerceIn(0f, 1f) ?: position ?: .5f)
-    val angle = Math.toRadians((arcStart + filled).toDouble())
+    // 待机时花瓣只标出所选时长。启动后才用色带表示实际进度。
+    val filled = arcSweep * (progress ?: 0f).coerceIn(0f, 1f)
+    val pointer = if (progress == null) arcSweep * (position ?: 0f) else filled
+    val angle = Math.toRadians((arcStart + pointer).toDouble())
     val cursor = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * radius
     val bounds = center - Offset(radius, radius)
     val extent = Size(radius * 2, radius * 2)

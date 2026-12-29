@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -32,12 +33,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,9 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -156,7 +163,7 @@ fun FocusScreen(
                     onPause = { onPause(running.id) },
                     onResume = { onResume(running.id) },
                     onFinish = { onFinish(running.id) },
-                    onCancel = { onCancel(running.id) },
+                    onCancel = onCancel,
                 )
             }
 
@@ -265,6 +272,7 @@ private fun IdleTimer(
     val free = mode == 1 && customMinutesInput.isEmpty()
     val valid = free || (minutes != null && minutes in MIN_MINUTES..MAX_MINUTES)
     val targetSeconds = minutes?.takeIf { valid }?.times(60)
+    val largeText = LocalDensity.current.fontScale > 1.4f
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -276,13 +284,10 @@ private fun IdleTimer(
             FocusDial(
                 diameter = diameter,
                 clock = formatClockTime(targetSeconds ?: 0),
-                label = when {
-                    free -> "正计时"
-                    mode == 1 && valid && LocalDensity.current.fontScale > 1.4f -> "倒计时 · $minutes 分钟"
-                    else -> "倒计时"
-                },
-                detail = "今日已专注 ${formatDuration(total)}",
-                durationMinutes = minutes?.takeIf { mode == 1 && valid },
+                label = if (free) "正计时" else "倒计时",
+                // 大字时累计只在下方「今日专注」卡显示，避免表盘缩小后裁掉文字。
+                detail = if (largeText) null else "今日已专注 ${formatDuration(total)}",
+                durationMinutes = minutes?.takeIf { valid },
                 onMinutes = if (mode == 1) { value -> customMinutesInput = value.toString() } else null,
             )
         }
@@ -309,14 +314,15 @@ private fun IdleTimer(
             }
         } else {
             val focus = LocalFocusManager.current
+            val stepSize = if (largeText) 48.dp else 56.dp
             Row(Modifier.widthIn(max = 370.dp).fillMaxWidth().padding(vertical = if (typing) 0.dp else 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (largeText) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val value = minutes ?: 0
                 IconButton(
                     onClick = { customMinutesInput = if (value <= 1) "" else (value - 1).coerceAtMost(MAX_MINUTES).toString() },
                     enabled = value > 0,
-                    modifier = Modifier.size(56.dp).background(Color.White, CircleShape),
+                    modifier = Modifier.size(stepSize).background(Color.White, CircleShape),
                 ) { Icon(Icons.Outlined.Remove, "减少一分钟", Modifier.size(30.dp)) }
                 BasicTextField(
                     value = customMinutesInput,
@@ -330,18 +336,28 @@ private fun IdleTimer(
                         },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
-                        textAlign = if (free || LocalDensity.current.fontScale > 1.4f) TextAlign.Center else TextAlign.End,
+                        textAlign = if (free) TextAlign.Center else TextAlign.End,
                         color = PillboxColor.Accent,
                     ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     decorationBox = { field ->
-                        Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
                             if (free) Text("正计时", color = PillboxColor.Accent)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                Box(Modifier.widthIn(max = if (LocalDensity.current.fontScale > 1.4f) 96.dp else 68.dp)) { field() }
-                                if (!free && LocalDensity.current.fontScale <= 1.4f) {
-                                    Text("分钟", Modifier.padding(start = 6.dp, end = 18.dp), style = MaterialTheme.typography.titleMedium, color = PillboxColor.Accent)
+                                val numberWidth = with(LocalDensity.current) { 20.sp.toDp() * 2.1f }
+                                Box(Modifier.weight(1f, fill = false).widthIn(max = numberWidth)) { field() }
+                                if (!free) {
+                                    // 先按系统字号给两个汉字留足宽度，数字输入再使用剩余空间。
+                                    val unitStyle = if (largeText) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
+                                    val unitWidth = with(LocalDensity.current) { unitStyle.fontSize.toDp() * 2 + 4.dp }
+                                    Text(
+                                        "分钟",
+                                        Modifier.padding(start = 4.dp).width(unitWidth),
+                                        style = unitStyle,
+                                        color = PillboxColor.Accent,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
@@ -350,7 +366,7 @@ private fun IdleTimer(
                 IconButton(
                     onClick = { customMinutesInput = (value + 1).toString() },
                     enabled = value < MAX_MINUTES,
-                    modifier = Modifier.size(56.dp).background(Color.White, CircleShape),
+                    modifier = Modifier.size(stepSize).background(Color.White, CircleShape),
                 ) { Icon(Icons.Outlined.Add, "增加一分钟", Modifier.size(30.dp)) }
             }
             if (!valid || typing || free) Text(
@@ -371,7 +387,7 @@ private fun IdleTimer(
         )
 
         Text(
-            text = "结束后计入开始当天，取消不计入合计。",
+            text = "专注时长计入开始当天。",
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
             color = PillboxColor.OnSurfaceMuted,
@@ -418,10 +434,13 @@ private fun RunningTimer(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
-    onCancel: () -> Unit,
+    onCancel: (String) -> Unit,
 ) {
     val paused = running.state == RunningState.PAUSED
     val target = running.targetSeconds
+    val detail = if (target != null) "目标 ${formatDuration(target)}" else "自由计时"
+    val largeText = LocalDensity.current.fontScale > 1.4f
+    var discardId by rememberSaveable(running.id) { mutableStateOf<String?>(null) }
     val progress = if (target != null) {
         running.elapsedSeconds.toFloat() / target
     } else {
@@ -441,12 +460,15 @@ private fun RunningTimer(
                 target == null -> "正计时"
                 else -> "剩余时间"
             },
-            detail = if (target != null) "目标 ${formatDuration(target)}" else "自由计时",
+            detail = if (largeText) null else detail,
             progress = progress,
         )
+        if (largeText) {
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+        }
 
         BoxWithConstraints(Modifier.widthIn(max = 376.dp).fillMaxWidth()) {
-            val buttonWidth = with(LocalDensity.current) { 17.sp.toDp() * 4 + 24.dp }
+            val buttonWidth = with(LocalDensity.current) { 17.sp.toDp() * 5 + 24.dp }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 maxItemsInEachRow = if (maxWidth >= buttonWidth * 2 + 10.dp) 2 else 1,
@@ -463,7 +485,7 @@ private fun RunningTimer(
                 PillboxPrimaryButton(
                     containerColor = Color.White.copy(alpha = .8f),
                     contentColor = PillboxColor.OnAction,
-                    text = if (target == null) "结束" else "提前结束",
+                    text = "结束并计入",
                     onClick = onFinish,
                     modifier = Modifier.weight(1f),
                 )
@@ -479,18 +501,57 @@ private fun RunningTimer(
             )
         }
 
-        TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) {
+        TextButton(onClick = { discardId = running.id }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(
-                text = "取消本次",
+                text = "放弃本次",
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Text(
-            text = "结束后计入开始当天，取消不计入合计。",
-            style = MaterialTheme.typography.bodySmall,
-            color = PillboxColor.OnSurfaceMuted,
+    }
+
+    // 到点自动结算或换到另一段会话后，旧确认框及其回调都不能放弃新会话。
+    val pendingId = discardId
+    if (pendingId != null && pendingId == running.id) {
+        AlertDialog(
+            onDismissRequest = { discardId = null },
+            title = { Text("放弃这次专注？") },
+            text = {
+                Text(
+                    "已专注 ${formatElapsed(running.elapsedSeconds)}。放弃后会标为已取消，不计入统计，也不能改为已完成。",
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        discardId = null
+                        onCancel(pendingId)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("确认放弃", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                val back = remember { FocusRequester() }
+                val inputMode = LocalInputModeManager.current
+                LaunchedEffect(Unit) {
+                    if (inputMode.inputMode == InputMode.Keyboard) back.requestFocus()
+                }
+                TextButton(
+                    onClick = { discardId = null },
+                    modifier = Modifier.focusRequester(back).heightIn(min = 48.dp),
+                ) { Text("返回计时") }
+            },
         )
     }
+}
+
+/** 确认放弃和回看取消记录时都精确到秒。 */
+internal fun formatElapsed(seconds: Int): String = when {
+    seconds < 60 -> "$seconds 秒"
+    seconds % 60 == 0 -> formatDuration(seconds)
+    else -> "${formatDuration(seconds)} ${seconds % 60} 秒"
 }
 
 /** 今日会话列表。 */
@@ -566,7 +627,7 @@ private fun SessionRow(session: FocusSession, seconds: Int) {
             Text(formatClock(session.startedAt, session.offsetMinutes), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
-            text = if (cancelled) "取消前 ${formatDuration(seconds)}" else formatDuration(seconds),
+            text = if (cancelled) "取消前 ${formatElapsed(seconds)}" else formatDuration(seconds),
             style = MaterialTheme.typography.bodyMedium,
             color = PillboxColor.OnSurfaceVariant,
         )

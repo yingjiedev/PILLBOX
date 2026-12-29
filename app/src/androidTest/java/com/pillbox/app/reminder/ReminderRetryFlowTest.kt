@@ -91,14 +91,14 @@ class ReminderRetryFlowTest {
     private fun assertWarning(text: String) {
         compose.onNodeWithText("设定时间  20:45").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("20:45 提醒").assertDoesNotExist()
+        compose.onNodeWithText("20:45 · 已开启").assertDoesNotExist()
     }
 
     @Test
     fun timeDraftCanBeCancelledOrSavedWhileTheSwitchStaysOff() {
         launchApp(withReminder = false)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("未设置每日提醒").performScrollTo().performClick()
+        compose.onNodeWithText("设置每日提醒").performScrollTo().performClick()
         val settings = store.records.value.reminderSettings
         compose.onNodeWithText("设置时间").performScrollTo().performClick()
         compose.onNodeWithContentDescription("20时")
@@ -120,6 +120,13 @@ class ReminderRetryFlowTest {
         minute.performTextReplacement("59")
         compose.onNodeWithText("保存时间").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(settings.copy(time = LocalTime.of(23, 59)), store.records.value.reminderSettings)
+        compose.onNodeWithText("23:59 · 已关闭").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("设置每日提醒").assertDoesNotExist()
+        compose.onNodeWithText("23:59 · 已关闭").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
+        compose.onNodeWithText("已关闭，保留上次设置的时间").assertIsDisplayed()
     }
 
     @Test
@@ -180,9 +187,9 @@ class ReminderRetryFlowTest {
 
         returnFromSettings { scheduler.channelEnabled = true }
         compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
-        compose.onNodeWithText("20:45 提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("20:45 · 已开启").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("20:45  每日提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("20:45 · 已开启").performScrollTo().assertIsDisplayed()
     }
 
     @Test

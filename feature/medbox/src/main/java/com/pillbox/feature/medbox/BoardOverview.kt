@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +57,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxView
+import com.pillbox.core.model.reminder.dailyReminderLabel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -97,45 +98,53 @@ internal fun BoardOverview(
     }
     if (current != null || recent.isNotEmpty()) {
         PillboxCard {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-                current?.let { slot ->
-                    TimelineRow(slot, today, slot.boardId != board.id, onMark) { onOpenDate(slot.date) }
-                }
-                recent.forEach { slot ->
-                    TimelineRow(slot, today, false, null) { onOpenDate(slot.date) }
-                }
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onShowBoard)
-                    .heightIn(min = 48.dp).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("查看全部记录", style = MaterialTheme.typography.titleMedium, color = PillboxColor.Accent)
-                    Icon(Icons.Outlined.ChevronRight, null)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+                val stacked = with(LocalDensity.current) { fontScale > 1.25f || maxWidth < 300.sp.toDp() }
+                Column {
+                    current?.let { slot ->
+                        TimelineRow(slot, today, stacked, slot.boardId != board.id, onMark) { onOpenDate(slot.date) }
+                    }
+                    recent.forEach { slot ->
+                        TimelineRow(slot, today, stacked, false, null) { onOpenDate(slot.date) }
+                    }
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onShowBoard)
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("查看全部记录", style = MaterialTheme.typography.titleMedium, color = PillboxColor.Accent)
+                        Icon(Icons.Outlined.ChevronRight, null)
+                    }
                 }
             }
         }
     }
     if (view.isCurrent && onReminder != null) {
-        val time = view.reminderSettings.time?.takeIf { view.reminderSettings.enabled }?.format(clockFormat)
-        val warning = reminderState?.warning?.takeIf { time != null }
-        val failed = time != null && reminderState?.canRetry == true
+        val settings = view.reminderSettings
+        val activeTime = settings.time?.takeIf { settings.enabled }
+        val warning = reminderState?.warning?.takeIf { activeTime != null }
+        val failed = activeTime != null && reminderState?.canRetry == true
         PillboxCard {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "设置服药提醒", onClick = onReminder)
-                    .heightIn(min = 60.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    .heightIn(min = 60.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Notifications, null, tint = PillboxColor.Accent)
-                    Column {
-                        Text(when {
-                            time == null -> "未设置每日提醒"
-                            warning != null && !failed -> "设定时间  $time"
-                            else -> "$time  每日提醒"
-                        }, style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)) {
+                        if (settings.time != null && warning == null) {
+                            Text("每日提醒", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                        }
+                        Text(
+                            if (warning != null) "设定时间  ${activeTime?.format(clockFormat)}"
+                            else dailyReminderLabel(settings.time, settings.enabled),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                         if (warning != null) Text(if (failed) "时间已保存，提醒未安排" else warning,
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
+                    if (!failed) Icon(Icons.Outlined.ChevronRight, null)
                 }
                 if (failed) {
-                    TextButton(onClick = { reminderState?.retry() }) { Text("重试") }
-                } else {
-                    IconButton(onClick = onReminder) { Icon(Icons.Outlined.ChevronRight, "修改提醒设置") }
+                    TextButton(onClick = { reminderState?.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
                 }
             }
         }
@@ -147,6 +156,7 @@ internal fun BoardOverview(
 private fun TimelineRow(
     slot: PillSlot,
     today: LocalDate,
+    stacked: Boolean,
     previous: Boolean,
     onMark: ((LocalDate) -> String?)?,
     onClick: () -> Unit,
@@ -164,63 +174,91 @@ private fun TimelineRow(
         slot.date == today.minusDays(1) -> "昨天"
         else -> null
     }
-    val stacked = LocalDensity.current.fontScale > 1.25f
+    val action = when {
+        !slot.editable -> "查看"
+        actual != null -> "更正"
+        !current -> "补记"
+        else -> "查看"
+    }
     val label = if (current) "$marker · 第 ${slot.index} 粒 · $status" else
         "服药记录，${slot.date}，第 ${slot.index} 粒，${slot.kind.label}，" +
-            if (actual == null) status else "已服用，实际时间 ${actual.toLocalDate()} $time"
+            if (actual == null) status else "已服用，实际时间 ${actual.toLocalDate()} ${actual.format(clockFormat)}"
     var error by remember(slot) { mutableStateOf<String?>(null) }
-    // 让内容决定整行高度，避免按 FlowRow 的最小固有高度裁掉换行后的操作。
     val dateWidth = if (stacked) 0.dp else 66.dp
-    Row(Modifier.fillMaxWidth().drawBehind {
+    val contentStart = dateWidth + 28.dp
+    Box(Modifier.fillMaxWidth().drawBehind {
         val x = (dateWidth + 12.dp).toPx()
         drawLine(PillboxColor.Action, Offset(x, if (current) 26.dp.toPx() else 0f),
             Offset(x, size.height), 2.dp.toPx())
     }) {
-        if (!stacked) {
-            Column(Modifier.width(dateWidth).padding(top = 16.dp)) {
-                marker?.let { Text(it, style = MaterialTheme.typography.titleMedium,
-                    color = if (current) PillboxColor.Accent else PillboxColor.OnSurface) }
-                Text(slot.date.recordLabel(today), style = MaterialTheme.typography.bodySmall)
-            }
+        if (current) {
+            Box(Modifier.matchParentSize().padding(start = contentStart, top = 4.dp, bottom = 4.dp)
+                .background(PillboxColor.PeriodContainer.copy(alpha = .5f), MaterialTheme.shapes.medium))
         }
-        Box(Modifier.width(24.dp)) {
-            Icon(when {
-                actual != null -> Icons.Filled.CheckCircle
-                current -> Icons.Outlined.RadioButtonChecked
-                else -> Icons.Outlined.RadioButtonUnchecked
-            }, null, Modifier.padding(top = 16.dp).size(20.dp).align(Alignment.TopCenter)
-                .background(Color.White, CircleShape), tint = PillboxColor.Accent)
-        }
-        Column(Modifier.weight(1f).padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
-            .background(if (current) PillboxColor.PeriodContainer.copy(alpha = .5f) else Color.Transparent,
-                MaterialTheme.shapes.medium).padding(if (current) 12.dp else 6.dp)) {
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        Column(Modifier.fillMaxWidth()) {
+            // 日期和内容共用一个详情入口。打卡按钮是独立的触控和读屏目标。
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "${action}服药记录", onClick = onClick)
                 .clearAndSetSemantics {
-                    contentDescription = if (current) {
+                    val description = if (current) {
                         "$label，${slot.date}，${slot.kind.label}" + (time?.let { "，实际时间 $it" } ?: "")
                     } else label
+                    contentDescription = if (slot.editable) description else "$description，只读"
                 }
-                .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                .heightIn(min = 56.dp).padding(vertical = if (current) 16.dp else 10.dp)) {
+                if (!stacked) {
+                    Column(Modifier.width(dateWidth)) {
+                        marker?.let { Text(it, style = MaterialTheme.typography.titleMedium,
+                            color = if (current) PillboxColor.Accent else PillboxColor.OnSurface) }
+                        Text(slot.date.recordLabel(today), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Box(Modifier.width(24.dp)) {
+                    Icon(when {
+                        actual != null -> Icons.Filled.CheckCircle
+                        current -> Icons.Outlined.RadioButtonChecked
+                        else -> Icons.Outlined.RadioButtonUnchecked
+                    }, null, Modifier.size(20.dp).align(Alignment.TopCenter)
+                        .background(Color.White, CircleShape), tint = PillboxColor.Accent)
+                }
+                Row(Modifier.weight(1f).padding(start = 4.dp).padding(horizontal = if (current) 12.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (stacked) Text(listOfNotNull(marker, slot.date.recordLabel(today)).joinToString(" · "))
                         Text("第 ${slot.index} 粒" + if (current) " · ${slot.kind.label}" else "",
                             style = MaterialTheme.typography.titleMedium)
                         Text(if (current) "优思悦" else "优思悦 · ${slot.kind.label}",
                             style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                            Text(status, Modifier.border(1.dp, PillboxColor.Accent, CircleShape)
+                                .padding(8.dp, 2.dp), style = MaterialTheme.typography.labelMedium, color = PillboxColor.Accent)
+                            if (time != null) Text(time, style = MaterialTheme.typography.bodyMedium)
+                            if (!slot.editable) Text("只读", style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
+                        }
+                        if (stacked) TimelineAction(action, Modifier.align(Alignment.End))
                     }
-                    if (time != null) Text(time, style = MaterialTheme.typography.bodyMedium)
-                    Text(status, Modifier.padding(vertical = 4.dp).border(1.dp, PillboxColor.Accent, CircleShape)
-                        .padding(8.dp, 2.dp), style = MaterialTheme.typography.labelMedium, color = PillboxColor.Accent)
+                    if (!stacked) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (current) BoardIllustration(slot.kind == PillKind.PLACEBO)
+                            TimelineAction(action)
+                        }
+                    }
                 }
-                if (current && !stacked) BoardIllustration(slot.kind == PillKind.PLACEBO)
             }
             if (current && actual == null && onMark != null && slot.editable) {
-                PillboxPrimaryButton("标记已服用", { error = onMark(slot.date) }, Modifier.padding(top = 8.dp))
+                Column(Modifier.padding(start = contentStart + 12.dp, end = 12.dp, bottom = 16.dp)) {
+                    PillboxPrimaryButton("标记已服用", { error = onMark(slot.date) })
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+    }
+}
+
+@Composable
+private fun TimelineAction(label: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = PillboxColor.Accent)
+        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = PillboxColor.Accent)
     }
 }
 
@@ -230,7 +268,7 @@ private fun LocalDate.recordLabel(today: LocalDate): String =
 /** 仅药盒页使用。 */
 @Composable
 private fun BoardIllustration(placebo: Boolean) {
-    Canvas(Modifier.size(70.dp)) {
+    Canvas(Modifier.size(54.dp)) {
         val r = size.minDimension * .38f
         val light = center - Offset(r * .34f, r * .45f)
         drawCircle(

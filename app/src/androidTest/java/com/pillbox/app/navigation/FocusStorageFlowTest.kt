@@ -1,11 +1,22 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +29,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -26,10 +40,12 @@ import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FakeMonotonicTimer
 import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusStorageState
+import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
@@ -58,6 +74,7 @@ class FocusStorageFlowTest {
     private val disk = FaultDisk()
     private lateinit var store: RoomFocusStore
     private lateinit var focus: FocusService
+    private lateinit var inputMode: InputModeManager
 
     @Test
     fun failedLoadHidesEmptyHistoryAndQuickStartUntilRetryRestoresIt() {
@@ -150,7 +167,7 @@ class FocusStorageFlowTest {
         notice(SAVE_ERROR)
         timer.advanceSeconds(300)
         clock.advanceSeconds(300)
-        show("提前结束").performClick()
+        show("结束并计入").performClick()
         awaitWrites()
         openToday()
         notice(SAVE_ERROR)
@@ -192,7 +209,9 @@ class FocusStorageFlowTest {
         launch()
         openFocus()
         show("自由计时").performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("1")
+        val minutes = compose.onNode(hasSetTextAction())
+        minutes.performTextReplacement("1")
+        minutes.performImeAction()
         show("开始专注").performClick()
         awaitWrites()
         val started = disk.rows.single()
@@ -274,8 +293,97 @@ class FocusStorageFlowTest {
         show("00:00")
         show("开始专注").performClick()
         awaitWrites()
-        show("结束")
+        show("结束并计入")
         assertNull(disk.rows.single().targetSeconds)
+    }
+
+    @Test
+    fun largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens() {
+        launch(narrow = true)
+        openFocus()
+        show("自由计时").performClick()
+        val input = compose.onNode(hasSetTextAction())
+        input.performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .performTextReplacement("180")
+        input.performImeAction()
+        input.assert(hasText("180"))
+        for (label in listOf("分钟", "倒计时", "3:00:00")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertTrue(
+                "$label 不应被裁切，容器 ${layout.size}，排版宽高 ${layout.multiParagraph.width} × ${layout.multiParagraph.height}",
+                !layout.hasVisualOverflow && layout.lineCount == 1 && layout.getLineEnd(0) == label.length,
+            )
+        }
+        compose.onAllNodes(hasText("今日已专注", substring = true)).assertCountEquals(0)
+        show("今日专注")
+        compose.onNodeWithContentDescription("减少一分钟").performScrollTo()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        show("开始专注").performClick()
+        show("目标 3 小时")
+        show("结束并计入").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun discardingRequiresConfirmationAndGoingBackPreservesPausedTime() {
+        launch()
+        openFocus()
+        show("开始专注").performClick()
+        compose.runOnIdle {
+            timer.advanceSeconds(37)
+            clock.advanceSeconds(37)
+        }
+        show("暂停").performClick()
+        awaitWrites()
+        val id = disk.rows.single().id
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        show("放弃本次").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("已专注 37 秒。", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("返回计时").assertHeightIsAtLeast(48.dp)
+            .assertIsFocused().performClick()
+        show("继续")
+        assertEquals(RunningState.PAUSED, focus.todaySummary().running?.state)
+        assertEquals(id, focus.todaySummary().running?.id)
+        show("放弃本次").performClick()
+        compose.onNodeWithText("确认放弃").assertHeightIsAtLeast(48.dp).performClick()
+        awaitWrites()
+        assertEquals(FocusStatus.CANCELLED, disk.rows.single().status)
+        assertEquals(37, disk.rows.single().activeSeconds)
+        // 今日专注与历史明细使用同一个实际时长。
+        val cancelled = compose.onAllNodes(hasText("取消前 37 秒"))
+        cancelled.assertCountEquals(2)
+        cancelled[0].performScrollTo().assertIsDisplayed()
+        cancelled[1].performScrollTo().assertIsDisplayed()
+        assertReopenedTotals(0, 0)
+    }
+
+    @Test
+    fun pendingDiscardCannotCancelANewerSession() {
+        launch()
+        openFocus()
+        show("开始专注").performClick()
+        show("放弃本次").performClick()
+        val oldConfirm = checkNotNull(
+            compose.onNodeWithText("确认放弃").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+        val newId = compose.runOnIdle {
+            timer.advanceSeconds(1500)
+            clock.advanceSeconds(1500)
+            check(focus.finish() is WriteResult.Ok)
+            check(focus.startFree() is WriteResult.Ok)
+            checkNotNull(focus.todaySummary().running).id
+        }
+        absent("确认放弃")
+        // 重放旧弹窗的点击事件，模拟结算与点击几乎同时发生。
+        compose.runOnIdle { oldConfirm() }
+        awaitWrites()
+        assertEquals(newId, focus.todaySummary().running?.id)
+        assertEquals(1500, focus.todaySummary().totalSeconds)
+        assertEquals(1, focus.todaySummary().sessionCount)
     }
 
     @Test
@@ -345,14 +453,22 @@ class FocusStorageFlowTest {
         assertEquals(count, month.activeDayCount)
     }
 
-    private fun launch() {
+    private fun launch(narrow: Boolean = false) {
         store = RoomFocusStore(disk)
         focus = FocusService(clock, store, timer)
         awaitWrites()
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val pillbox = PillboxService(clock, InMemoryPillboxStore())
         val period = PeriodService(clock, InMemoryPeriodStore())
-        compose.setContent { PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) } }
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides if (narrow) Density(density.density, 2f) else density) {
+                Box(if (narrow) Modifier.sizeIn(maxWidth = 320.dp, maxHeight = 693.dp) else Modifier) {
+                    PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) }
+                }
+            }
+        }
     }
 
     private fun retry() {

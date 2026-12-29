@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -67,7 +66,7 @@ class PeriodEstimateFlowTest {
     fun emptyHomeCardsOpenTheCalendarAndTimer() {
         launch(emptyList())
         tap("记录出血")
-        tap("查看完整月历")
+        tap("月历")
         compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二").assertExists()
         compose.onNodeWithText("该日没有出血记录。").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
@@ -283,9 +282,7 @@ class PeriodEstimateFlowTest {
 
     private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription(tab.title + "，" + tab.description).performClick()
-        if (tab == PillboxTab.PERIOD && compose.onAllNodesWithText("查看完整月历").fetchSemanticsNodes().isNotEmpty()) {
-            tap("查看完整月历")
-        }
+        if (tab == PillboxTab.PERIOD) tap("月历")
     }
 
     private fun tap(text: String) {

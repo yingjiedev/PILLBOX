@@ -1,12 +1,19 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
@@ -15,7 +22,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +36,7 @@ import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.MoodLevel
@@ -171,7 +181,10 @@ class PeriodReviewNavigationTest {
     @Test
     fun movingOneColumnKeepsTheSelectedDayAndOpensItsOwnSymptoms() {
         launch(large = true)
-        show("查看完整月历").performClick()
+        show("月历").performClick()
+        show("周一至周六")
+        option("向后一列").performClick()
+        show("周二至周日")
         option("向前一列").performClick()
         compose.onNodeWithContentDescription("2026 年 12 月 8 日，", substring = true)
             .performScrollTo().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
@@ -182,10 +195,73 @@ class PeriodReviewNavigationTest {
     }
 
     @Test
+    fun phoneWidthFitsTheWholeWeekAndDateWhileChangingCalendarMode() {
+        val day = LocalDate.of(2026, 12, 29)
+        val period = PeriodService(clock, InMemoryPeriodStore())
+        lateinit var inputMode: InputModeManager
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            // 按测试窗口换算密度，小设备也能容纳 360 dp 的目标视口。
+            val density = LocalDensity.current
+            BoxWithConstraints {
+                val target = minOf(density.density, constraints.maxWidth / 360f)
+                CompositionLocalProvider(LocalDensity provides Density(target, 1f)) {
+                    PillboxTheme { PeriodScreen(period, today = day, modifier = Modifier.width(360.dp)) }
+                }
+            }
+        }
+        compose.onNodeWithText("周历").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
+        for (date in listOf("2026 年 12 月 28 日，周一", "2027 年 1 月 3 日，周日")) {
+            compose.onNodeWithContentDescription(date).assertIsDisplayed()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        }
+        val lines = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("12 月 29 日 周二")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        assertEquals(1, lines.single().lineCount)
+        compose.onNodeWithContentDescription("2026 年 12 月 28 日，周一").performClick()
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        for (view in listOf("月历", "周历")) {
+            compose.onNodeWithText(view).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                .assertWidthIsAtLeast(48.dp).performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused().performSemanticsAction(SemanticsActions.OnClick).assertIsSelected()
+            compose.onNodeWithContentDescription("2026 年 12 月 28 日，周一").assertIsSelected()
+        }
+        compose.onNodeWithText("回到今天").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("2026 年 12 月 29 日，周二，今天").assertIsSelected()
+    }
+
+    @Test
+    fun largeEditorRevealsTheSelectedWeekOnOpenAndWhenSwitchingEndpoints() {
+        val start = LocalDate.of(2026, 11, 30)
+        val end = LocalDate.of(2026, 12, 29)
+        val snapshot = PeriodRecords(periods = listOf(BleedingPeriod("range", start, end)))
+        val rangeStore = InMemoryPeriodStore(snapshot)
+        val period = PeriodService(clock, rangeStore)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                PillboxTheme { PeriodScreen(period, today = clock.today(), initialDate = end) }
+            }
+        }
+        show("编辑出血记录").performClick()
+        val endCell = compose.onNodeWithContentDescription("编辑日期，2026 年 12 月 29 日，周二")
+        endCell.assertIsSelected().assertIsDisplayed()
+        show("开始  11 月 30 日").performClick()
+        compose.onNodeWithContentDescription("编辑日期，2026 年 11 月 30 日，周一")
+            .assertIsSelected().assertIsDisplayed()
+        show("结束  12 月 29 日").performClick()
+        endCell.assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithText("保存修改").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("取消").assertIsDisplayed().performClick()
+        assertEquals(snapshot, rangeStore.records.value)
+    }
+
+    @Test
     fun clockRollbackKeepsPreviouslyRecordedFutureDateReadOnly() {
         val date = clock.today().plusDays(1)
         val snapshot = PeriodRecords(
-            periods = listOf(com.pillbox.core.model.period.BleedingPeriod("after-clock-change", date, date)),
+            periods = listOf(BleedingPeriod("after-clock-change", date, date)),
         )
         val rolledBack = InMemoryPeriodStore(snapshot)
         val period = PeriodService(clock, rolledBack)

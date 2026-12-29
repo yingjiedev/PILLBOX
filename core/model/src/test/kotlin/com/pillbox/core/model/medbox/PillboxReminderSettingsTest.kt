@@ -4,6 +4,8 @@ import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.reminder.dailyReminderLabel
+import com.pillbox.core.model.today.MedicationOverview
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -55,6 +57,38 @@ class PillboxReminderSettingsTest {
         val result = service.updateReminder(enabled = false, time = null).value()
 
         assertEquals(ReminderSettings(enabled = false, time = LocalTime.of(21, 0)), result)
+    }
+
+    @Test
+    fun `今日摘要区分未设置已关闭和已开启且关闭时没有生效时间`() {
+        service.createBoard(clock.today(), 13).value()
+        fun summary() = MedicationOverview.of(service.todaySummary(), null) as MedicationOverview.Scheduled
+        fun label() = summary().let { dailyReminderLabel(it.savedReminderTime, it.reminderTime != null) }
+
+        assertEquals("设置每日提醒", label())
+        val saved = LocalTime.of(21, 0)
+        service.updateReminder(true, saved).value()
+        assertEquals(saved, summary().reminderTime)
+        assertEquals("21:00 · 已开启", label())
+        service.updateReminder(false, null).value()
+        assertNull(summary().reminderTime)
+        assertEquals(saved, summary().savedReminderTime)
+        assertEquals("21:00 · 已关闭", label())
+        service.updateReminder(false, LocalTime.of(7, 5)).value()
+        assertEquals("07:05 · 已关闭", label())
+        service.updateReminder(true, null).value()
+        assertEquals("07:05 · 已开启", label())
+    }
+
+    @Test
+    fun `只读药板的摘要不会带入当前药板的提醒时间`() {
+        val last = clock.today()
+        val board = service.createBoard(last, 28).value()
+        service.startNextBoard(board.id, last.plusDays(1)).value()
+        service.updateReminder(true, LocalTime.of(21, 0)).value()
+        val old = service.summaryOn(last.minusDays(1)) as PillTodaySummary.Configured
+        assertNull(old.state.reminderTime)
+        assertNull(old.state.savedReminderTime)
     }
 
     @Test

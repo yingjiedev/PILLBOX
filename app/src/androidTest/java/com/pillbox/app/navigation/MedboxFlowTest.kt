@@ -1,20 +1,25 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -66,6 +71,21 @@ class MedboxFlowTest {
     }
 
     @Test
+    fun boardAndMonthFitSevenColumnsAt360Dp() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13, standardWidth = true)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("查看全部记录").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("第 1 粒，2026-11-25，活性片，未记录")
+            .performScrollTo().assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("第 7 粒，2026-12-01，活性片，未记录")
+            .assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithText("查看计划日历").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
+        compose.onNodeWithContentDescription("计划日 2026-12-06，活性片，第 12 粒，未记录")
+            .performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
     fun leapDayHasItsOwnPill() {
         launchAt("2028-02-20T02:00:00Z", startingIndex = 1)
         openTab(PillboxTab.MEDBOX)
@@ -106,7 +126,7 @@ class MedboxFlowTest {
         tap("关闭")
         openTab(PillboxTab.TODAY)
         compose.onNodeWithText("第 13 粒").assertIsDisplayed()
-        compose.onNodeWithText("已服用").assertIsDisplayed()
+        compose.onNodeWithText("已于 10:00 服用").assertIsDisplayed()
 
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()
@@ -167,6 +187,28 @@ class MedboxFlowTest {
     }
 
     @Test
+    fun tappingTheDateOpensTheSamePlanAndBackfillChangesToCorrection() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13, standardWidth = true)
+        openTab(PillboxTab.MEDBOX)
+        val yesterday = compose.onNodeWithContentDescription("服药记录，2026-12-06，第 12 粒，活性片，未记录")
+            .performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(300.dp)
+        assertEquals("补记服药记录", yesterday.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        yesterday.performTouchInput { click(Offset(16.dp.toPx(), center.y)) }
+        compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
+        tap("补记服药")
+        compose.onNodeWithText("实际服用时间").performTextReplacement("22:15")
+        tap("保存记录")
+        tap("关闭")
+        val recorded = compose.onNodeWithContentDescription(
+            "服药记录，2026-12-06，第 12 粒，活性片，已服用，实际时间 2026-12-06 22:15",
+        )
+        assertEquals("更正服药记录", recorded.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        recorded.performScrollTo().performClick()
+        compose.onNodeWithText("更正时间").assertIsDisplayed()
+        assertEquals(LocalDate.parse("2026-12-06"), store.records.value.logs.single().date)
+    }
+
+    @Test
     fun confirmsNextPackAndOpensPreviousPackOnItsDateRoute() {
         launchAt("2026-12-22T02:00:00Z", startingIndex = 28)
         openTab(PillboxTab.MEDBOX)
@@ -177,8 +219,14 @@ class MedboxFlowTest {
         compose.onNodeWithText("计划日期 2026-11-25").assertIsDisplayed()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         tap("关闭")
+        val readOnly = compose.onNodeWithContentDescription("服药记录，2026-12-21，第 27 粒，安慰剂，未记录，只读")
+        assertEquals("查看服药记录", readOnly.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        readOnly.performScrollTo().performClick()
+        compose.onNodeWithText("计划日期 2026-12-21").assertIsDisplayed()
+        compose.onNodeWithText("补记服药").assertDoesNotExist()
+        tap("关闭")
         compose.onNodeWithContentDescription(tabDescription(PillboxTab.MEDBOX)).assertIsSelected()
-        compose.onNodeWithText("返回当前药板").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("返回当前药板").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("2026-12-23 至 2027-01-19").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 9 粒，2026-12-31，活性片，计划中").assertExists()
         compose.onNodeWithContentDescription("第 10 粒，2027-01-01，活性片，计划中").assertExists()
@@ -215,8 +263,10 @@ class MedboxFlowTest {
         launchAt("2026-12-27T13:08:00Z", startingIndex = 14, narrow = true)
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithText("标记已服用").performScrollTo().assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performTouchInput { click() }
         compose.onNodeWithContentDescription("今天 · 第 14 粒 · 已服用", substring = true).assertExists()
+        compose.onNodeWithText("计划日期 2026-12-27").assertDoesNotExist()
+        assertEquals(1, store.records.value.logs.size)
     }
 
     private fun launchAt(
@@ -224,6 +274,7 @@ class MedboxFlowTest {
         startingIndex: Int? = null,
         openReminder: Boolean = false,
         narrow: Boolean = false,
+        standardWidth: Boolean = false,
     ) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
@@ -231,9 +282,18 @@ class MedboxFlowTest {
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         compose.setContent {
             val density = LocalDensity.current
-            val display = if (narrow) Density(density.density, 2f) else density
+            val display = when {
+                narrow -> Density(density.density, 2f)
+                standardWidth -> Density(density.density, 1f)
+                else -> density
+            }
             CompositionLocalProvider(LocalDensity provides display) {
-                Box(if (narrow) Modifier.width(320.dp) else Modifier) {
+                val viewport = when {
+                    narrow -> Modifier.width(320.dp)
+                    standardWidth -> Modifier.requiredWidth(360.dp)
+                    else -> Modifier
+                }
+                Box(viewport) {
                     PillboxTheme {
                         PillboxApp(
                             storage = app.storage,

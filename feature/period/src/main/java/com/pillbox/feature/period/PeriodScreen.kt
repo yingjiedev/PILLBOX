@@ -4,12 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,8 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +77,7 @@ import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.FirstPickerMonth
@@ -85,8 +85,11 @@ import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.PillboxSegmented
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
+import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.navigation.PeriodSection
@@ -180,7 +183,6 @@ fun PeriodScreen(
         if (!scrollState.isScrollInProgress) scrollState.scrollTo(scrollState.maxValue - offset)
     }
     val scope = rememberCoroutineScope()
-    val calendarRequester = remember { BringIntoViewRequester() }
     val bleedingRequester = remember { BringIntoViewRequester() }
     val symptomRequester = remember { BringIntoViewRequester() }
     val inputMode = LocalInputModeManager.current
@@ -216,7 +218,7 @@ fun PeriodScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = calendarPageInset(), vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PillboxPageHeader(
@@ -234,22 +236,42 @@ fun PeriodScreen(
                 records.periods.any { day >= it.startDate && day <= (it.endDate ?: today) }
             }.toSet()
         }
-        PillboxCard(Modifier.bringIntoViewRequester(calendarRequester)) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+        PillboxCard {
+            Column(Modifier.padding(top = 10.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (expanded) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { showMonth(month.minusMonths(1)) }, enabled = month > FirstPickerMonth) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上个月")
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val labelWidth = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.fontSize.toDp() }
+                    PillboxSegmented(
+                        options = listOf("周历", "月历"),
+                        selectedIndex = if (expanded) 1 else 0,
+                        onSelect = { expanded = it == 1 },
+                        modifier = Modifier.width(maxOf(132.dp, labelWidth * 4 + 64.dp)),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (expanded) {
+                            IconButton(onClick = { showMonth(month.minusMonths(1)) }, enabled = month > FirstPickerMonth) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上个月")
+                            }
                         }
-                        TextButton(onClick = { selected = today }) { Text("回到今天") }
-                        IconButton(onClick = { showMonth(month.plusMonths(1)) }, enabled = month < LastPickerMonth) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下个月")
+                        TextButton(
+                            onClick = { selected = today },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            enabled = selected != today,
+                        ) { Text("回到今天") }
+                        if (expanded) {
+                            IconButton(onClick = { showMonth(month.plusMonths(1)) }, enabled = month < LastPickerMonth) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下个月")
+                            }
                         }
                     }
                 }
-                SevenColumnGrid(selectedColumn = selected.dayOfWeek.value - 1) {
+                // 360 dp 的窗口扣除页边距后正好够七个 48 dp 的日期格，网格不再套内边距。
+                SevenColumnGrid(selectedColumn = selected.dayOfWeek.value - 1, columnRangeLabel = ::weekdayRangeLabel) {
                     WeekdayHeader()
                     if (expanded) {
                         MonthCalendar(month, today, selected, review.bleedingByDate.keys, estimatedDates,
@@ -272,28 +294,19 @@ fun PeriodScreen(
                 if (expanded || estimate.hasRange) CalendarLegend(showEstimate = estimate.hasRange)
                 Column(
                     Modifier.fillMaxWidth().focusRequester(bleedingFocus)
-                        .bringIntoViewRequester(bleedingRequester).padding(top = 16.dp),
+                        .bringIntoViewRequester(bleedingRequester).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     val first = selectedPeriods.firstOrNull()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val largeText = LocalDensity.current.fontScale > 1.4f
-                            val date = if (largeText) formatDay(selected).replace(" ", "") else formatDay(selected)
-                            Text("$date ${weekdayName(selected)}",
-                                style = if (largeText) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge)
-                            when {
-                                selected > today && first == null -> Text("未来日期还没有出血记录，也不能提前记录。")
-                                first == null -> Text("该日没有出血记录。", color = PillboxColor.OnSurfaceVariant)
-                                else -> {
-                                    Text("出血第 ${selected.toEpochDay() - first.startDate.toEpochDay() + 1} 天",
-                                        style = MaterialTheme.typography.titleMedium, color = PillboxColor.OnSurfaceVariant)
-                                    if (selectedPeriods.size == 1) IntervalSummary(first, today)
-                                }
+                    SelectedDayHeader(selected) {
+                        when {
+                            selected > today && first == null -> Text("未来日期还没有出血记录，也不能提前记录。")
+                            first == null -> Text("该日没有出血记录。", color = PillboxColor.OnSurfaceVariant)
+                            else -> {
+                                Text("出血第 ${selected.toEpochDay() - first.startDate.toEpochDay() + 1} 天",
+                                    style = MaterialTheme.typography.titleMedium, color = PillboxColor.OnSurfaceVariant)
+                                if (selectedPeriods.size == 1) IntervalSummary(first, today)
                             }
-                        }
-                        if (LocalDensity.current.fontScale < 1.4f) {
-                            Image(painterResource(R.drawable.period_drop), null, Modifier.fillMaxWidth(.32f))
                         }
                     }
                     selectedPeriods.forEachIndexed { index, interval ->
@@ -334,20 +347,6 @@ fun PeriodScreen(
                     }
                 }
             }
-        }
-        PillboxCard {
-            Row(Modifier.fillMaxWidth().clickable {
-                expanded = !expanded
-                scope.launch { scrollState.scrollTo(0) }
-            }.padding(horizontal = 18.dp).heightIn(min = 62.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (expanded) "收起完整月历" else "查看完整月历",
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight, null)
-            }
-        }
-        if (!expanded && selected != today) {
-            TextButton(onClick = { selected = today }) { Text("回到今天") }
         }
         if (selected <= today && selectedPeriods.isNotEmpty() && selectedPeriods.none { it.isOngoing }) {
             TextButton(onClick = { refresh(period.startBleeding(selected)) }) { Text("在此日再记一段出血") }
@@ -436,6 +435,30 @@ fun PeriodScreen(
     }
 }
 
+/** 先给完整日期和星期留位置，空间不足时缩小或隐藏水滴。 */
+@Composable
+private fun SelectedDayHeader(date: LocalDate, details: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val large = density.fontScale >= 1.4f
+    val label = if (large) formatDay(date).replace(" ", "") else formatDay(date)
+    val title = "$label ${weekdayName(date)}"
+    val style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge
+    val titleWidth = rememberTextMeasurer().measure(title, style, softWrap = false).size.width
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = maxWidth - with(density) { titleWidth.toDp() } - 8.dp
+        val dropWidth = minOf(available, maxWidth * .32f)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = style)
+                details()
+            }
+            if (!large && dropWidth >= 48.dp) {
+                Image(painterResource(R.drawable.period_drop), null, Modifier.width(dropWidth))
+            }
+        }
+    }
+}
+
 /** 周一到周日的表头。 */
 @Composable
 private fun WeekdayHeader() {
@@ -466,6 +489,7 @@ private fun MonthCalendar(
     estimatedDates: Set<LocalDate>,
     rangeStart: LocalDate? = null,
     rangeEnd: LocalDate? = null,
+    activeDayRequester: BringIntoViewRequester? = null,
     onSelect: (LocalDate) -> Unit,
 ) {
     val grid = remember(month) { MonthGrid(month) }
@@ -495,9 +519,11 @@ private fun MonthCalendar(
                             joinsNext = column < 6 && date.plusDays(1) in bleedingDates,
                             isEstimated = date in estimatedDates,
                             onClick = { onSelect(date) },
-                            modifier = Modifier.weight(1f).semantics {
-                                collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
-                            },
+                            modifier = Modifier.weight(1f)
+                                .then(if (date == selected && activeDayRequester != null) {
+                                    Modifier.bringIntoViewRequester(activeDayRequester)
+                                } else Modifier)
+                                .semantics { collectionItemInfo = CollectionItemInfo(row, 1, column, 1) },
                         )
                     }
                 }
@@ -609,7 +635,7 @@ private fun CalendarCell(
 @Composable
 private fun CalendarLegend(showEstimate: Boolean) {
     FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -689,8 +715,17 @@ private fun EditPeriodDialog(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PillboxColor.Surface,
     ) {
+        val scroll = rememberScrollState()
+        val activeDayRequester = remember { BringIntoViewRequester() }
+        // 大字号下，所选日期可能同时落在横向和纵向视口之外。仅在定位端点时滚动。
+        LaunchedEffect(active, editingEnd, month, scroll.viewportSize) {
+            if (scroll.viewportSize > 0 && month == YearMonth.from(active)) {
+                withFrameNanos { }
+                activeDayRequester.bringIntoView()
+            }
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("编辑出血区间", Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineLarge)
@@ -737,14 +772,15 @@ private fun EditPeriodDialog(
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "编辑区间下个月")
                     }
                 }
-                SevenColumnGrid(selectedColumn = active.dayOfWeek.value - 1) {
+                SevenColumnGrid(selectedColumn = active.dayOfWeek.value - 1, columnRangeLabel = ::weekdayRangeLabel) {
                     WeekdayHeader()
                     MonthCalendar(month, today, active, dates, emptySet(), rangeEnd = last,
-                        rangeStart = start, onSelect = { date ->
+                        rangeStart = start, activeDayRequester = activeDayRequester, onSelect = { date ->
                             failed = false
                             if (editingEnd) end = date else {
                                 start = date
                                 editingEnd = !ongoing
+                                if (editingEnd) month = YearMonth.from(end).coerceAtMost(latest)
                             }
                         })
                 }

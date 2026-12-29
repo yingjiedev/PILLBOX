@@ -1,4 +1,31 @@
-# 六组选稿在 Android 上的复验
+# Android 界面复验
+
+## 大蝴蝶首页定稿
+
+用户验收后选定大蝴蝶、大日期和左右分栏。保留跨日实际时间、独立提醒入口、撤销记录和开始专注。下节的 A 版首页仅保留作选稿对照。
+
+- 在小米手机上通过无线调试安装独立验收版。Android 17（API 37），1220 × 2656 px，520 dpi，系统字号 1.1 倍。使用合成记录，真机截图仅供本地验收。
+- 首次建板后打卡，核对同日的「已于 22:05 服用」单行完整显示。将计划在 12 月 29 日的记录更正到 28 日 23:50 后，首页完整显示「12月28日」和「已于 23:50 服用」，与药盒一致。
+- 从首页设置 21:00 后保持提醒关闭。首页与药盒都显示「21:00 · 已关闭」。经期周历完整显示七天，出血记录同步到今日页。未开启通知权限。
+- 使用同一组合成记录在 Android 15 模拟器复查。[360 × 640 dp](docs/screenshots/compact-home/short-final.png) 下大蝴蝶和三项操作同屏。[320 × 693 dp、两倍字号](docs/screenshots/compact-home/large-final.png) 下隐藏插画，将服用结果与撤销放到摘要下方，日期和药片类型完整可见。
+
+## 先前试用的 A 版与关联页面
+
+使用 Android 15（API 35）模拟器和合成记录。常规视口为 360 × 640 dp，字号 1.0。窄屏为 320 × 693 dp，字号 2.0。选稿依据见[前端设计规范](docs/design/frontend.md#短屏首页与跨页反馈)。
+
+| 验收操作 | 模拟器截图与结果 |
+| --- | --- |
+| 同一份服药记录对比首页 | [改版前](docs/screenshots/compact-home/00-before.png)与[重启后的 A 版](docs/screenshots/compact-home/45-handoff.png)均使用 64 dp 顶部安全区。任务卡起点从距顶端 308 dp 移到 176 dp。首屏可核对跨日服用时间、查看出血记录、开始 25 分钟专注。另一次使用 34 dp 顶部安全区的[初始样本](docs/screenshots/compact-home/19-home.png)中，任务卡距顶端 146 dp。 |
+| 在首页建板、打卡、核对日期 | [首次使用](docs/screenshots/compact-home/01-first.png) → [未记录](docs/screenshots/compact-home/03-plan.png) → [已服用](docs/screenshots/compact-home/19-home.png)。点[药盒时间线](docs/screenshots/compact-home/22-medbox.png)上的日期进入更正，实际时间改为 28 日 23:50，计划仍在 29 日。[完整药板](docs/screenshots/compact-home/23-board.png)每行显示七粒。 |
+| 设置时间后保持开关关闭 | 首页点每日提醒到达[提醒设置](docs/screenshots/compact-home/14-saved.png)。保存 21:00 后，今日和药盒均显示「21:00 · 已关闭」。设置的[锁屏预览](docs/screenshots/compact-home/21-detail-preview.png)标注示例，切换后恢复通用提醒。 |
+| 记录出血、切换视图、编辑日期 | [周历](docs/screenshots/compact-home/17-period-day.png)显示完整的星期和七天。[月历](docs/screenshots/compact-home/18-month.png)保留选中日。窄屏打开[编辑器](docs/screenshots/compact-home/35-editor.png)即可看到 29 日、取消和保存。 |
+| 暂停后放弃、输入自定义时长 | [确认框](docs/screenshots/compact-home/28-confirm.png)显示已用 13 秒，返回后仍暂停在 24:47。窄屏输入 [180 分钟](docs/screenshots/compact-home/40-180.png)显示 3:00:00，输入 [181 分钟](docs/screenshots/compact-home/41-error.png)提示范围并禁用开始。 |
+
+两倍字号下复核了[首页的药片类型与实际日期](docs/screenshots/compact-home/43-large-final.png)和[专注会话结果](docs/screenshots/compact-home/44-final-stat.png)。放弃的 13 秒保留在明细里，累计只计入另一次完成的 1 分钟。
+
+本轮分组运行及复测通过 137 项应用设备测试、275 项单元测试。Android Lint 报告 0 个错误、29 个警告。触控尺寸、读屏语义和键盘焦点使用 Compose 设备测试抽查。真机 TalkBack、厂商输入法和实际锁屏通知投递仍待验证。
+
+## 上一轮六组选稿
 
 选稿和交互规则见[前端设计规范](docs/design/frontend.md)。本轮用同一组合成数据演练建板、打卡、编辑出血区间、设置倒计时和切换提醒隐私。下表每个链接都指向模拟器截图。
 

@@ -206,7 +206,7 @@ private fun HistorySessionRow(
                 )
                 Text(
                     text = if (session.status == FocusStatus.CANCELLED) {
-                        "取消前 " + formatDuration(session.activeSeconds)
+                        "取消前 " + formatElapsed(session.activeSeconds)
                     } else {
                         formatDuration(session.activeSeconds) +
                             (session.targetSeconds?.let { " · 目标 " + formatDuration(it) } ?: "")

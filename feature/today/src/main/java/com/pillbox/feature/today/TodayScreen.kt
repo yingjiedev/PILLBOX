@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
@@ -71,25 +72,24 @@ fun TodayScreen(
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = maxHeight < 630.dp
-        val gap = when {
-            compact -> 6.dp
-            maxHeight >= 740.dp -> 24.dp
-            else -> 14.dp
-        }
+        val gap = if (compact) 6.dp else 14.dp
+        // 短屏先收紧插画区，给任务卡的三项操作保留空间。
+        val artworkHeight = (maxHeight - 336.dp).coerceIn(134.dp, 184.dp)
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = if (compact) 0.dp else 12.dp),
+                .padding(horizontal = calendarPageInset(), vertical = if (compact) 0.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             TodayHeader(
                 today, onOpenSettings, { showQuickAdd = true }, { datePicker = DatePickerMode.BROWSE },
+                artworkHeight = artworkHeight,
             ) {
                 WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
             }
             if (pillReady || periodReady || focusReady) {
                 PillboxCard {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 12.dp)) {
                         if (pillReady) {
                             MedicationTask(
                                 overview.medication, onMarkTaken, onUndo,

@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.PillboxPageHeader
@@ -57,6 +58,7 @@ internal fun TodayHeader(
     onSettings: () -> Unit,
     onQuick: () -> Unit,
     onChooseDate: () -> Unit,
+    artworkHeight: Dp,
     week: @Composable () -> Unit,
 ) {
     var expanded by rememberSaveable(today) { mutableStateOf(false) }
@@ -67,7 +69,7 @@ internal fun TodayHeader(
         }
     }
     val showButterfly = !expanded && LocalDensity.current.fontScale <= 1.25f
-    Box(Modifier.fillMaxWidth().heightIn(min = if (showButterfly) 184.dp else 0.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = if (showButterfly) artworkHeight else 0.dp)) {
         if (showButterfly) {
             // 丝带随可用宽度延伸，日期和操作保留独立的触控区域。
             Canvas(Modifier.matchParentSize()) {
@@ -88,7 +90,7 @@ internal fun TodayHeader(
             }
             Image(
                 painterResource(R.drawable.first_day_butterfly), null,
-                Modifier.align(Alignment.BottomEnd).width(228.dp),
+                Modifier.align(Alignment.BottomEnd).width(228.dp).heightIn(max = artworkHeight),
             )
         }
         Column {
@@ -100,7 +102,8 @@ internal fun TodayHeader(
             ) {
                 Text(
                     today.format(DateTimeFormatter.ofPattern("M月d日  E", Locale.CHINA)),
-                    Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineLarge,
+                    Modifier.weight(1f, fill = false), style = if (LocalDensity.current.fontScale > 1.25f) MaterialTheme.typography.titleLarge
+                    else MaterialTheme.typography.headlineLarge,
                 )
                 Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     null, tint = PillboxColor.OnSurfaceVariant)
@@ -126,13 +129,13 @@ internal fun TaskRow(
     summary: @Composable () -> Unit,
     action: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        val stacked = with(LocalDensity.current) { fontScale > 1.25f || maxWidth < 304.sp.toDp() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        val stacked = with(LocalDensity.current) { fontScale > 1.25f || maxWidth < 300.sp.toDp() }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "打开$title", onClick = onOpen)
-                        .heightIn(min = 70.dp).padding(end = 8.dp),
+                        .heightIn(min = 56.dp).padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

@@ -40,7 +40,7 @@ class PeriodMonthReviewFlowTest {
     fun weekAndRangeEditorKeepDateDraftLocalUntilSaved() {
         val start = LocalDate.of(2026, 12, 1)
         launch(PeriodRecords(periods = listOf(BleedingPeriod("range", start, start.plusDays(5)))))
-        tap("收起完整月历")
+        tap("周历")
         tap("查看 12 月 6 日的出血记录")
         compose.onNodeWithContentDescription("2026 年 12 月 6 日，周日，已记录出血").assertIsSelected()
         tap("编辑出血记录")
@@ -144,7 +144,7 @@ class PeriodMonthReviewFlowTest {
         compose.setContent {
             PillboxTheme { PeriodScreen(period = period, today = clock.today()) }
         }
-        tap("查看完整月历")
+        tap("月历")
     }
 
     private fun assertReview(month: String, bleeding: Int, symptoms: Int) {

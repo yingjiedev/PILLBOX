@@ -2,6 +2,7 @@ package com.pillbox.feature.today
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -27,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,9 +42,10 @@ import com.pillbox.core.designsystem.component.BoardProgressBar
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillboxThumbnail
+import com.pillbox.core.model.reminder.dailyReminderLabel
 import com.pillbox.core.model.today.MedicationOverview
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -64,46 +68,75 @@ internal fun MedicationTask(
                 MedicationOverview.NotConfigured -> Text("优思悦 · 28 粒")
                 MedicationOverview.NoPlanToday -> Text("今天没有计划")
                 is MedicationOverview.Scheduled -> {
-                    Text("优思悦 · ${medication.pillKind.label}")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("第 ${medication.pillIndex} 粒")
-                        if (medication.takenAt == null) Text("未记录")
+                    val stacked = LocalDensity.current.fontScale > 1.25f
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        maxItemsInEachRow = if (stacked) 1 else 2,
+                    ) {
+                        Text("优思悦")
+                        Text(if (stacked) medication.pillKind.label else "· ${medication.pillKind.label}")
                     }
-                    if (warning == null) Text(reminderText(medication.reminderTime))
+                    Text("第 ${medication.pillIndex} 粒")
+                    if (medication.canEdit && warning == null) {
+                        Row(
+                            Modifier.clickable(
+                                role = Role.Button, onClickLabel = "设置服药提醒", onClick = onOpenReminder,
+                            ).heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                dailyReminderLabel(medication.savedReminderTime, medication.reminderTime != null),
+                                Modifier.weight(1f, fill = false),
+                            )
+                            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
         },
     ) {
         when {
             dose == null -> TaskButton(if (medication == MedicationOverview.NotConfigured) "创建药板" else "去药盒", onOpen)
-            dose.canMark -> TaskButton("标记已服用", onMarkTaken)
+            dose.canMark -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                TaskButton("标记已服用", onMarkTaken)
+                // 标记后，撤销出现在状态位置，避免连点直接撤销。
+                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    Text("未记录", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                }
+            }
             dose.takenAt != null -> Column(horizontalAlignment = Alignment.End) {
-                // 结果占据原按钮的位置。撤销放在下方，避免第二次点按直接撤销。
+                val stacked = LocalDensity.current.fontScale > 1.25f
                 Row(
-                    Modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
-                        liveRegion = LiveRegionMode.Polite
-                    },
+                    Modifier.widthIn(max = if (stacked) 280.dp else 148.dp)
+                        .heightIn(min = 56.dp).semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
-                    Text("已于 ${formatClock(requireNotNull(dose.takenAt), dose.offsetMinutes)} 服用",
-                        style = MaterialTheme.typography.titleSmall, color = PillboxColor.Accent)
+                    Text(
+                        dose.takenLabel(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PillboxColor.Accent, textAlign = TextAlign.End,
+                    )
                 }
-                if (dose.canUndo) TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("撤销记录") }
+                if (dose.canUndo) {
+                    TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("撤销记录") }
+                }
             }
-            else -> Text("仅可回看", color = PillboxColor.OnSurfaceVariant)
+            else -> Text("未记录 · 仅可回看", color = PillboxColor.OnSurfaceVariant)
         }
     }
-    if (warning != null) {
+    if (warning != null && dose?.reminderTime != null) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpenReminder)
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "设置服药提醒", onClick = onOpenReminder)
                 .heightIn(min = 48.dp).padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(Icons.Outlined.Notifications, null, tint = PillboxColor.Accent)
             Column {
-                Text("设定时间  ${dose?.reminderTime?.format(DateTimeFormatter.ofPattern("HH:mm"))}")
+                Text("设定时间  ${dose.reminderTime?.format(DateTimeFormatter.ofPattern("HH:mm"))}")
                 Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
         }
@@ -165,20 +198,13 @@ internal fun BoardProgress(board: PillboxThumbnail, onOpenMedbox: () -> Unit) {
     }
 }
 
-
-private fun reminderText(time: LocalTime?): String =
-    if (time == null) "未设置提醒" else "${"%02d:%02d".format(time.hour, time.minute)} 提醒"
-
-/**
- * 按保存的本地偏移格式化时点。
- *
- * 时区变化后仍显示当时的钟点，而不是换算后的时间（约定 §1.4）。
- */
-internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
-    val time = java.time.OffsetDateTime.ofInstant(
-        instant,
-        java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60),
-    ).toLocalTime()
-    // 只显示到分钟：提醒时间也是 HH:mm，不出现秒与毫秒。
-    return "%02d:%02d".format(time.hour, time.minute)
+/** 以记录时的本地偏移还原时间。跨日时日期独占一行，避免换行拆开月日。 */
+private fun MedicationOverview.Scheduled.takenLabel(): String {
+    val actual = requireNotNull(takenAt).atOffset(ZoneOffset.ofTotalSeconds(offsetMinutes * 60))
+    val time = actual.format(DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA))
+    val result = "已于 $time 服用"
+    if (actual.toLocalDate() == planDate) return result
+    val pattern = if (actual.year == planDate.year) "M月d日" else "uuuu年M月d日"
+    val date = actual.format(DateTimeFormatter.ofPattern(pattern, Locale.CHINA))
+    return "$date\n$result"
 }

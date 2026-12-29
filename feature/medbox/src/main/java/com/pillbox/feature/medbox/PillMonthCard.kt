@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.ReviewMonthNavigation
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillMonthReview
 import java.time.LocalDate
@@ -65,15 +66,16 @@ internal fun PillMonthCard(
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (expanded) "收起计划日历" else "查看计划日历")
                 }
-                if (expanded) {
-                    PillCalendar(review, onSelect)
-                    Text(
-                        "点有计划的日期查看药片详情。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                }
             }
+        }
+        if (expanded && review.slots.isNotEmpty()) {
+            PillCalendar(review, onSelect)
+            Text(
+                "点有计划的日期查看药片详情。",
+                modifier = Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceVariant,
+            )
         }
     }
 }
@@ -85,8 +87,11 @@ private fun PillCalendar(review: PillMonthReview, onSelect: (LocalDate) -> Unit)
     val byDay = review.slots.associateBy { it.date.dayOfMonth }
     val style = MaterialTheme.typography.labelSmall
     val cellWidth = with(LocalDensity.current) { style.fontSize.toDp() * 3.6f }
-    SevenColumnGrid(minCellWidth = cellWidth,
-        selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null) {
+    SevenColumnGrid(
+        minCellWidth = cellWidth,
+        selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null,
+        columnRangeLabel = ::weekdayRangeLabel,
+    ) {
         Row(Modifier.fillMaxWidth()) {
             "一二三四五六日".forEach {
                 Text(it.toString(), Modifier.weight(1f), textAlign = TextAlign.Center, style = style)

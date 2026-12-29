@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -144,7 +145,7 @@ fun MedboxScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = calendarPageInset(), vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PillboxPageHeader(
@@ -213,11 +214,11 @@ fun MedboxScreen(
 
             PillboxCard {
                 Column(
-                    modifier = Modifier.bringIntoViewRequester(boardHeader).padding(horizontal = 10.dp, vertical = 18.dp),
+                    modifier = Modifier.bringIntoViewRequester(boardHeader).padding(vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
                     ) {
                         Text(
@@ -235,12 +236,14 @@ fun MedboxScreen(
                     if (todaySlot != null && todaySlot.boardId == board.id) {
                         Text(
                             "今天 · 第 ${todaySlot.index} 粒",
+                            modifier = Modifier.padding(horizontal = 14.dp),
                             style = MaterialTheme.typography.titleMedium,
                             color = PillboxColor.Accent,
                         )
                     }
                     Text(
                         "第 1–${board.activeCount} 粒为活性片，其余为安慰剂",
+                        modifier = Modifier.padding(horizontal = 14.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = PillboxColor.OnSurfaceVariant,
                     )
@@ -250,6 +253,7 @@ fun MedboxScreen(
                         PillboxPrimaryButton(
                             text = "确认下一板",
                             onClick = { showBoardEditor = true },
+                            modifier = Modifier.padding(horizontal = 14.dp),
                         )
                     }
                 }
@@ -386,6 +390,7 @@ private fun PillGrid(
         slots.chunked(PILL_COLUMNS).forEachIndexed { rowIndex, row ->
             Text(
                 text = weekLabel(rowIndex),
+                modifier = Modifier.padding(horizontal = 14.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = PillboxColor.OnSurfaceMuted,
             )
@@ -549,8 +554,8 @@ private fun BoardStatsCard(
     val activeTaken = slots.count { it.kind == PillKind.ACTIVE && it.log != null }
     val placeboTotal = slots.count { it.kind == PillKind.PLACEBO }
     val placeboTaken = slots.count { it.kind == PillKind.PLACEBO && it.log != null }
-    val reminderTime = settings.time?.takeIf { settings.enabled }
-        ?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "—"
+    val reminderTitle = if (!settings.enabled && settings.time != null) "提醒已关闭" else "每日提醒"
+    val reminderTime = settings.time?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "未设置"
 
     PillboxCard {
         Column(
@@ -562,7 +567,7 @@ private fun BoardStatsCard(
                 val stats = listOf(
                     "活性粉片" to "$activeTaken / $activeTotal",
                     "安慰白片" to "$placeboTaken / $placeboTotal",
-                    "每日提醒" to reminderTime,
+                    reminderTitle to reminderTime,
                 )
                 if (stack) {
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

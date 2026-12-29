@@ -301,6 +301,7 @@ class PillboxService(
         val index = checkNotNull(board.indexOf(today))
         val record = data.logOn(board.id, today)?.let { PillRecordState.Taken(it.takenAt, it.offsetMinutes) }
         val canEdit = data.isWritable(board, today, today)
+        val savedReminderTime = data.reminderSettings.time.takeIf { canEdit }
         return PillTodaySummary.Configured(
             PillState(
                 boardId = board.id,
@@ -308,8 +309,9 @@ class PillboxService(
                 pillKind = board.kindOf(index),
                 planDate = today,
                 record = record ?: PillRecordState.NotRecorded,
-                reminderTime = data.reminderSettings.time.takeIf { canEdit && data.reminderSettings.enabled },
+                reminderTime = savedReminderTime.takeIf { data.reminderSettings.enabled },
                 canEditRecord = canEdit,
+                savedReminderTime = savedReminderTime,
             ),
         )
     }

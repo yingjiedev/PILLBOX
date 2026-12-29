@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.LocalDayPicker
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.medbox.PillboxThumbnailState
@@ -47,7 +48,10 @@ import java.time.LocalDate
 internal fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (LocalDate) -> Unit) {
     val monday = today.with(DayOfWeek.MONDAY)
     val dayWidth = with(LocalDensity.current) { maxOf(48.dp, 25.sp.toDp() + 8.dp) }
-    SevenColumnGrid(minCellWidth = dayWidth, selectedColumn = today.dayOfWeek.value - 1) {
+    SevenColumnGrid(
+        minCellWidth = dayWidth, selectedColumn = today.dayOfWeek.value - 1,
+        columnRangeLabel = ::weekdayRangeLabel,
+    ) {
         Row(Modifier.fillMaxWidth()) {
             repeat(7) { index ->
                 val day = monday.plusDays(index.toLong())

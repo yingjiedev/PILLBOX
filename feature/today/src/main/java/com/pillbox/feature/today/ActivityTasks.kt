@@ -1,6 +1,5 @@
 package com.pillbox.feature.today
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,12 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusPreset
@@ -69,11 +69,17 @@ internal fun FocusTask(summary: FocusTodaySummary, onOpen: () -> Unit, onStart: 
         Icons.Outlined.Timer, "专注", onOpen,
         summary = { Text("今日 ${formatDuration(summary.totalSeconds)}") },
     ) {
-        TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = if (summary.canStart) onStart else onOpen) {
+        TextButton(
+            modifier = Modifier.heightIn(min = 48.dp),
+            onClick = if (summary.canStart) onStart else onOpen,
+            colors = ButtonDefaults.textButtonColors(
+                containerColor = if (summary.canStart) PillboxColor.PeriodContainer else Color.Transparent,
+            ),
+        ) {
             if (summary.canStart) {
-                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(28.dp).background(PillboxColor.PeriodContainer, CircleShape))
+                Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp))
                 Text("开始 ${FocusPreset.QUICK_START_SECONDS / 60} 分钟",
-                    Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
+                    Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium)
             } else {
                 Text(if (summary.running?.state == RunningState.PAUSED) "已暂停" else "进行中",
                     style = MaterialTheme.typography.titleMedium)
