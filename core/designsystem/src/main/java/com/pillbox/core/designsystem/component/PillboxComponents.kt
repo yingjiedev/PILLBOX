@@ -2,6 +2,7 @@ package com.pillbox.core.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -111,6 +114,30 @@ fun PillboxPageBackground(
         }),
     ) { content() }
 }
+
+/** 仅在下方还有内容时淡化滚动边缘。滚到底时，末行和操作区完整露出。 */
+fun Modifier.pillboxPageScroll(state: ScrollState): Modifier = drawWithCache {
+    val height = 18.dp.toPx()
+    val top = size.height - height
+    val fade = Brush.verticalGradient(
+        listOf(PillboxColor.BackgroundBottom.copy(alpha = 0f), PillboxColor.BackgroundBottom),
+        startY = top,
+        endY = size.height,
+    )
+    onDrawWithContent {
+        drawContent()
+        // 焦点滚到最后一行时，下方可能还剩一小段卡片留白。
+        val remaining = state.maxValue - state.value
+        if (remaining > height) {
+            drawRect(
+                brush = fade,
+                topLeft = Offset(0f, top),
+                size = Size(size.width, height),
+                alpha = (remaining / height - 1f).coerceAtMost(1f),
+            )
+        }
+    }
+}.verticalScroll(state)
 
 /** 数据瓦片：标签、可选强调点与一个大号数值。 */
 @Composable

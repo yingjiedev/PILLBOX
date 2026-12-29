@@ -1,6 +1,7 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -415,6 +418,25 @@ class TodayFlowTest {
         // 专注任务：当日累计时长。
         compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已完成 1 段会话").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun dragToPeriodLeavesTheCalendarActionAboveTheBarAndBackReturnsHome() {
+        launchAt("2026-12-07T02:00:00Z")
+        fun tab(tab: PillboxTab) = compose.onNodeWithContentDescription("${tab.title}，${tab.description}")
+        tab(PillboxTab.TODAY).performTouchInput {
+            down(center)
+            moveTo(center + Offset(width * 2f, 0f))
+            up()
+        }
+        val period = tab(PillboxTab.PERIOD).assertIsSelected()
+        val calendar = compose.onNodeWithText("查看完整月历").performScrollTo().assertIsDisplayed()
+        assertTrue(calendar.getUnclippedBoundsInRoot().bottom < period.getUnclippedBoundsInRoot().top)
+        calendar.performTouchInput { click() }
+        compose.onNodeWithText("收起完整月历").assertExists()
+        pressBack()
+        tab(PillboxTab.TODAY).assertIsSelected()
+        compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
     }
 
     @Test

@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
@@ -78,7 +79,7 @@ fun TodayScreen(
         }
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
+                .pillboxPageScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = if (compact) 0.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {

@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
@@ -123,7 +123,7 @@ fun FocusScreen(
             .coerceAtLeast(minOf(maxWidth - 28.dp, 226.dp))
         val spacing = if (maxHeight > 690.dp) 16.dp else 8.dp
         Column(
-            modifier = Modifier.fillMaxSize().imePadding().verticalScroll(scrollState)
+            modifier = Modifier.fillMaxSize().imePadding().pillboxPageScroll(scrollState)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
