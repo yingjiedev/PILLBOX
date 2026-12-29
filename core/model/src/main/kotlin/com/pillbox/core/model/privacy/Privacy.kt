@@ -33,7 +33,7 @@ object ReminderNotificationText {
     const val GENERIC_TITLE: String = "你有一条提醒"
 
     /** 默认正文，通用措辞。 */
-    const val GENERIC_BODY: String = "点击打开 PILLBOX 查看今天的安排"
+    const val GENERIC_BODY: String = "打开「有时」，查看今天的安排"
 
     /** 按隐私设置生成文案。 */
     fun of(
