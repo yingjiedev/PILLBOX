@@ -1,6 +1,6 @@
-# PILLBOX
+# 有时
 
-PILLBOX 是一款中文 Android 应用，把优思悦服药提醒、经期与症状记录、专注计时放在一起。
+「有时」是一款中文 Android 应用，把优思悦服药提醒、经期与症状记录、专注计时放在一起。
 
 [下载 Android 安装包](https://github.com/yingjiedev/PILLBOX/releases/latest) · 支持 Android 8.0 及以上。正式版与调试版独立保存数据，安装正式版不会迁移调试版记录。
 
