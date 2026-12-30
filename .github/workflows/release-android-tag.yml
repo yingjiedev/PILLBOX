@@ -1,0 +1,90 @@
+name: Publish Android release from tag
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pillbox-android-tag-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'yingjiedev/PILLBOX' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    environment: android-release
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release tag
+        env:
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]; then
+            echo '::error::Use an Android release tag in the form vX.Y.Z.'
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build unsigned APK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          bash gradlew --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Sign APK and generate update assets
+        env:
+          TAG: ${{ github.ref_name }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android release keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android release keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android release key alias}"
+          : "${ANDROID_KEY_PASSWORD:?Missing Android release key password}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          dist="$RUNNER_TEMP/pillbox-release"
+          mkdir -p "$dist"
+          keystore=$(mktemp "$RUNNER_TEMP/pillbox-keystore.XXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          apk="$dist/PILLBOX-${TAG#v}.apk"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/pillbox-aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk" "$RUNNER_TEMP/pillbox-aligned.apk"
+          notes="$RUNNER_TEMP/pillbox-notes.txt"
+          if [[ $(git for-each-ref --format='%(objecttype)' "refs/tags/$TAG") == tag ]]; then
+            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > "$notes"
+          else
+            printf 'PILLBOX %s\n' "$TAG" > "$notes"
+          fi
+          node scripts/prepare-android-update.mjs "$apk" "$notes"
+      - name: Publish GitHub Release and update assets
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-android-tag.mjs "$TAG" "$RUNNER_TEMP/pillbox-release"
+
+  mirror:
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mirror-cnb-release.yml

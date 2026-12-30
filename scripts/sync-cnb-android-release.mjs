@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  apkName, checksumsName, manifestLimit, manifestName, releaseChecksums, sha256, validateManifest,
+  apkName, checksumsName, manifestLimit, manifestName, releaseChecksums, sha256, validateManifest, versionPattern,
 } from './android-update-manifest.mjs';
 
 const githubApi = 'https://api.github.com';
@@ -135,8 +138,10 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   let mirror = await cnbGet(cnbTag);
   if (!mirror) {
     const commit = await pushTag(tag);
+    const source = `https://github.com/${githubRepo}/releases/tag/${tag}`;
     mirror = await api(fetcher, cnb, cnbToken, 'POST', {
-      tag_name: tag, target_commitish: commit, name: latest.name || tag, body: latest.body || '',
+      tag_name: tag, target_commitish: commit, name: latest.name || tag,
+      body: `${latest.body || ''}\n\n[对应版本的源代码](${source})`,
       prerelease: true, make_latest: 'false',
     });
   }
@@ -167,28 +172,46 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   return `CNB Latest verified at ${tag}`;
 }
 
+export function pushDownloadTag(remote, tag, authEnv = {}) {
+  if (tag !== tag.trim() || !tag.startsWith('v') || !versionPattern.test(tag.slice(1))) {
+    throw new Error('Invalid CNB download tag');
+  }
+  const directory = mkdtempSync(join(tmpdir(), 'pillbox-cnb-downloads-'));
+  const env = {
+    ...process.env, ...authEnv, GIT_TERMINAL_PROMPT: '0',
+    GIT_AUTHOR_NAME: 'PILLBOX Release', GIT_COMMITTER_NAME: 'PILLBOX Release',
+    GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com',
+    GIT_COMMITTER_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com',
+    GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+  };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) {
+    delete env[key];
+  }
+  const git = (args, options) => execFileSync('git', args, { cwd: directory, env, encoding: 'utf8', ...options });
+  try {
+    git(['init', '--bare', '--object-format=sha1', '--initial-branch=release-assets']);
+    const tree = git(['mktree'], { input: '' }).trim();
+    const commit = git(['commit-tree', '--no-gpg-sign', tree, '-m', 'CNB release attachments']).trim();
+    git(['push', remote, `${commit}:refs/heads/release-assets`, `${commit}:refs/tags/${tag}`]);
+    return commit;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const { CNB_REPOSITORY, CNB_TOKEN, GITHUB_REPOSITORY, GH_TOKEN } = process.env;
   if (!CNB_REPOSITORY || !CNB_TOKEN || !GITHUB_REPOSITORY || !GH_TOKEN) {
     throw new Error('CNB_REPOSITORY, CNB_TOKEN, GITHUB_REPOSITORY and GH_TOKEN are required');
   }
-  const pushTag = (tag) => {
-    const ref = `refs/tags/${tag}`;
-    execFileSync('git', ['fetch', 'origin', `${ref}:${ref}`], { stdio: 'inherit' });
-    const commit = execFileSync('git', ['rev-parse', `${ref}^{commit}`], { encoding: 'utf8' }).trim();
-    const credential = Buffer.from(`cnb:${CNB_TOKEN}`).toString('base64');
-    const target = `https://cnb.cool/${CNB_REPOSITORY}.git`;
-    execFileSync('git', ['push', target, `${ref}:${ref}`], {
-      env: {
-        ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
-        GIT_CONFIG_KEY_0: 'http.https://cnb.cool/.extraHeader',
-        GIT_CONFIG_VALUE_0: `Authorization: Basic ${credential}`,
-        GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false',
-      },
-      stdio: 'inherit',
-    });
-    return commit;
-  };
+  const credential = Buffer.from(`cnb:${CNB_TOKEN}`).toString('base64');
+  const target = `https://cnb.cool/${cnRepositoryPath(CNB_REPOSITORY)}.git`;
+  const pushTag = (tag) => pushDownloadTag(target, tag, {
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: 'http.https://cnb.cool/.extraHeader',
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${credential}`,
+    GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false',
+  });
   console.log(await syncRelease({
     githubRepo: GITHUB_REPOSITORY, cnbRepo: CNB_REPOSITORY, githubToken: GH_TOKEN, cnbToken: CNB_TOKEN, pushTag,
   }));

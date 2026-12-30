@@ -15,7 +15,27 @@ GitHub 是默认首选源，正式 APK 中已配置 `InterludeLab/Interlude` 作
 
 更新仅在用户操作时请求公开 HTTPS 地址。请求携带发布附件路径，更新模块不读取药盒、经期、专注或提醒数据。只在应用私有缓存暂存 APK，通过 FileProvider 临时授权系统安装器读取。校验失败和取消下载会清理本次文件，开始下载时清理超过 24 小时的更新缓存。缓存和首选源设置遵守应用的禁用备份策略。系统覆盖安装仍沿用原有的 `MY_PACKAGE_REPLACED` 提醒恢复入口。
 
-## GitHub Release 发布步骤
+## GitHub 标签发版
+
+在 GitHub Actions 创建 `android-release` 环境，部署规则允许 `v*` 标签。将 v0.2.0 正式版使用的 Android 签名密钥配置为该环境的 Secrets，CI 会校验 APK 的证书指纹。
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | 原正式签名 keystore 的 Base64 内容 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | 正式签名密钥的别名 |
+| `ANDROID_KEY_PASSWORD` | 签名密钥的密码 |
+
+提高 Gradle 中的 `versionCode` 和 `versionName`，合并到 `main` 后，在相应提交上创建并推送 `vX.Y.Z` 标签。附注标签的正文作为更新说明，最多 2000 字符。轻量标签使用默认标题。
+
+```sh
+git tag -a v0.3.0 -m '更新说明'
+git push origin refs/tags/v0.3.0
+```
+
+工作流构建、检查和签名 APK，核对标签与 APK 版本，校验新构建号高于历史发布版本。它将 APK、`latest.json` 和 `SHA256SUMS.txt` 上传到草稿，附件齐备后发布为 GitHub Latest，随后直接调用 CNB 镜像工作流。上传中断可重跑同一次标签发版，继续补齐工作流创建的草稿。发布完成后可单独重跑 CNB 镜像。
+
+## 手动发布 GitHub Release
 
 1. 提高 Gradle 的 `versionCode`，使用 `X.Y.Z` 格式的 `versionName`。沿用 v0.2.0 的正式签名构建 APK，文件命名为 `PILLBOX-X.Y.Z.apk`。
 2. 使用 Android SDK Build Tools 36.0.0、JDK 17 及 Node.js 22 以上版本。写一份最多 2000 字符的纯文本更新说明，并在 APK 所在目录生成附件。脚本从已签名 APK 提取版本、包名及 `minSdk`，核验正式证书，并生成 `latest.json` 和 `SHA256SUMS.txt`。
@@ -32,8 +52,9 @@ GitHub 是默认首选源，正式 APK 中已配置 `InterludeLab/Interlude` 作
 ## CNB 镜像配置与重试
 
 1. 在 GitHub Actions 创建 `cnb-mirror` 环境，允许默认分支 `main` 和 `v*` 标签。在环境下添加 `CNB_TOKEN`，将 CNB 令牌的使用范围限于 `InterludeLab/Interlude`，授予 `repo-code:rw` 和 `repo-release:rw`。令牌仅供同步使用，APK 只包含镜像地址。
-2. GitHub 正式发布或撤回后，`Mirror Android release to CNB` 工作流读取当前 GitHub Latest。它在 CNB 推送对应标签、暂存发布，依次确认 APK、校验和及清单可公开下载，然后设置 CNB Latest。凭据未配置时，工作流会显示提示并跳过镜像。GitHub Latest 变化时可在默认分支手动重跑，已验证的同名附件会复用。最新镜像被上游撤回时，工作流将其从 CNB Latest 移除，再同步当前正式版。
-3. 首次启用后，从国内网络匿名验证清单和 APK，再在支持双源的正式 APK 中选择 CNB 验证检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
+2. 标签发版完成后会直接调用 `Mirror Android release to CNB`。GitHub 上手动发布或撤回时也会运行此工作流。CNB 标签统一指向其独立 `release-assets` 分支的空根提交，GitHub 源码、源码分支和提交历史留在 GitHub。镜像依次确认 APK、校验和及清单可公开下载，然后设置 CNB Latest。Release 说明附 GitHub 对应版本的源码入口。凭据未配置时，工作流会显示提示并跳过镜像。
+3. GitHub Latest 变化时可在默认分支手动重跑，已验证的同名附件会复用。最新镜像被上游撤回时，工作流将其从 CNB Latest 移除，再同步当前正式版。
+4. 首次启用后，从国内网络匿名验证清单和 APK，再在支持双源的正式 APK 中选择 CNB 验证检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
 
 迁移镜像仓库时，GitHub Actions 仓库变量 `CNB_REPOSITORY` 与构建参数 `-PpillboxCnbRepository=<公开 CNB 仓库路径>` 使用同一新路径。
 

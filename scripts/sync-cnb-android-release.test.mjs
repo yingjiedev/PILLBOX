@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { releaseChecksums, sha256, validateManifest } from './android-update-manifest.mjs';
-import { syncRelease } from './sync-cnb-android-release.mjs';
+import { pushDownloadTag, syncRelease } from './sync-cnb-android-release.mjs';
 
 const repo = 'example/PILLBOX';
 const releasePath = `/${repo}/-/releases`;
@@ -58,7 +62,9 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
     if (method === 'GET' && name === tag) return staged ? json(staged) : json({}, 404);
     if (method === 'POST' && pathname === releasePath) {
       assert.deepEqual(JSON.parse(options.body), {
-        tag_name: tag, target_commitish: 'commit', name: tag, body: '', prerelease: true, make_latest: 'false',
+        tag_name: tag, target_commitish: 'commit', name: tag,
+        body: `\n\n[对应版本的源代码](https://github.com/${repo}/releases/tag/${tag})`,
+        prerelease: true, make_latest: 'false',
       });
       staged = { id: 'stage', tag_name: tag, prerelease: true, is_latest: false, assets: [] };
       return json(staged, 201);
@@ -135,4 +141,20 @@ test('withdraws a CNB release removed from GitHub even when legacy becomes Lates
 test('manifest rejects filenames disguised as versions and non-integer codes', () => {
   assert.throws(() => validateManifest({ ...fields, versionName: '../0.3.0' }));
   assert.throws(() => validateManifest({ ...fields, versionCode: 2.7 }));
+});
+
+test('CNB tags share a single empty root commit without copying source or history', () => {
+  const bare = mkdtempSync(join(tmpdir(), 'pillbox-cnb-test-'));
+  const git = (...args) => execFileSync('git', args, { cwd: bare, encoding: 'utf8' }).trim();
+  try {
+    git('init', '--bare', '--initial-branch=release-assets');
+    const first = pushDownloadTag(bare, 'v0.3.0');
+    assert.equal(pushDownloadTag(bare, 'v0.4.0'), first);
+    assert.equal(pushDownloadTag(bare, 'v0.3.0'), first);
+    assert.equal(git('rev-list', '--all', '--count'), '1');
+    assert.equal(git('ls-tree', '-r', 'refs/tags/v0.4.0'), '');
+    assert.equal(git('rev-parse', 'refs/heads/release-assets'), first);
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
 });
