@@ -96,13 +96,13 @@ P0/P1先小范围验收；与既有 #10 真机验收、#71/#72 版本更新分�
 | MedicationCheckIn | id, boardId?, plannedDate?, kindConfirmed?, concernCode, recordedAt, offsetMinutes, resolvedByUser?, contentVersion | 独立核实笔记，不替代服药日志；事件去重；不需要填写具体性生活或完整药物清单；咨询确认只代表行动已记录 |
 | RelaxationSession | id, date, startedAt, endedAt?, activeSeconds, targetSeconds?, status, exerciseId, beforeRating?, afterRating? | 独立表，不计入专注；同 id 结算一次。取消可选择不保存评分 |
 | HabitEntry | id, date, type(ACTIVITY/SLEEP/etc), durationMinutes?, intensity?, selfReportedQuality? | 不引入可穿戴/敏感权限，基于手动填报；未填写不猜测 |
-| HealthCardContent (静态资产) | id, version, locale, tier, sourceIds[], audience, excludes, text, precautions, escalationRoute, reviewedAt?, reviewDue?, status | app 包内静态 JSON/资源；不进健康日志；状态 DRAFT / APPROVED / WITHDRAWN，AI 辅助循证审校、产品审批与版本记录独立于用户数据；如实区分 AI 与独立临床审核 |
+| HealthCardContent (静态资产) | id, version, locale, tier, sourceIds[], audience, excludes, text, precautions, escalationRoute, reviewedAt?, reviewDue?, status | app 包内静态 JSON/资源；不进健康日志；状态 DRAFT / READY_GENERAL / WITHDRAWN（READY_GENERAL 仅指通用教育内容编辑复核，非临床批准），AI 辅助循证审校、产品审批与版本记录独立于用户数据；如实区分 AI 与独立临床审核 |
 
 优先先实现静态库 + 复用现有已保存只读数据，不强制新增表。后续如需持久化，对照当前实际 Room schema（文档写 v2，开发时重新核对），以显式增量 Migration、导出 schema、旧库合成记录和覆盖安装验证，不用 destructive migration；待清理后异步写入须失效，参与 DataOwner 事务及 onDataCleared()。原药板、服药、症状、出血历史与提醒不迁移为健康结论。审阅/卡片内容独立，无健康个人信息；记录失败时健康库仍可用，仅暂停自动推荐和报告。
 
 ### 4.2 内容选择和安全优先级
 
-**不是诊断或病情预测。** 静态已审核卡由用户明确选择或真实自报触发；不使用 LLM 生成医疗建议、不训练用户健康数据。应用不对未报告症状实时监控。紧急入口常驻，通用急救提示不依赖审核卡库加载；上线前核对权威患者教育原文和地区求助入口；不宣称临床验证。每次规则仅调度显示/咨询入口，不产生治疗指令。急救号码、热线必须与地区匹配、由权威来源核实；展示“当地急救/就近急诊”作为无地区时的安全默认。
+**不是诊断或病情预测。** 静态已通过编辑审校的通用卡由用户明确选择或真实自报触发；不使用 LLM 生成医疗建议、不训练用户健康数据。应用不对未报告症状实时监控。紧急入口常驻，通用急救提示不依赖审核卡库加载；上线前核对权威患者教育原文和地区求助入口；不宣称临床验证。每次规则仅调度显示/咨询入口，不产生治疗指令。急救号码、热线必须与地区匹配、由权威来源核实；展示“当地急救/就近急诊”作为无地区时的安全默认。
 
 | 自报情形（权威教育提示示例，非完整临床分诊规则） | UI 输出（并非诊断） | 优先级 |
 |---|---|---|
@@ -132,7 +132,7 @@ resolve(context, explicitHelpFlags, now, catalog):
     if context.pastPlanDate && context.pillRecord == NOT_RECORDED:
         return verifyRecordCard() # 无具体服用指令；不推断避孕效果
 
-    candidates = catalog.approvedFor(locale, audience, now)
+    candidates = catalog.readyGeneralFor(locale, audience, now)
     candidates = candidates.excludeIfRequiredDataUnknown()
     candidates = candidates.excludeIfWithdrawnOrPastReviewDue()
     candidates = candidates.matchExplicitGoalOrUserRecordedConcern()
@@ -198,6 +198,8 @@ sleepDuration = median(only validated explicit duration entries)
 - 不使用未经验证的生成式 AI 给出个人指导。后续若考虑在线模型或预测，另开需求做风险、隐私、临床验证和许可评估，不直接推进。
 
 ## 6. 交付顺序和验收
+
+具体首版卡片、机器可读字段及 C01–C12 分期验收见[开发实施手册](women-health-development-plan.md)。如存在命名差异，以实施手册的状态 READY_GENERAL 为准。
 
 1. P0 研究和交互文档（本分支）、AI 辅助循证审校、显著遵医嘱提示及风险/隐私评估；开发和测试仅合成样例。
 2. P1 静态离线知识卡及健康页入口；证据卡/不适用和就医提示/大字号、TalkBack，默认没有个性化或附加通知。
