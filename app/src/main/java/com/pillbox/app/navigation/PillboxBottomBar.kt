@@ -1,5 +1,6 @@
 package com.pillbox.app.navigation
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -53,7 +54,10 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private const val MaxIndicatorStretch = .40f
 
 /** 路由决定选中项。拖动只预览滑块位置，松手时才切换页面。 */
 @Composable
@@ -63,14 +67,21 @@ fun PillboxBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val tabs = PillboxTab.entries
+    val surfaceAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) .54f else .94f
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val selectTab by rememberUpdatedState(onTabSelected)
     var dragPosition by remember(selectedTab, rtl) { mutableStateOf<Float?>(null) }
-    // 以入口中心为整数坐标。宽度或系统字号改变后仍能对齐图标。
+    // 以入口中心为整数坐标。拖动直接跟手，点按和松手由快弹簧定位。
+    val targetPosition = dragPosition ?: selectedTab.ordinal.toFloat()
     val position by animateFloatAsState(
-        targetValue = dragPosition ?: selectedTab.ordinal.toFloat(),
-        animationSpec = if (dragPosition != null) snap() else spring(dampingRatio = .86f, stiffness = 440f),
+        targetValue = targetPosition,
+        animationSpec = if (dragPosition != null) snap() else spring(dampingRatio = .88f, stiffness = 950f),
         label = "导航滑块",
+    )
+    val follower by animateFloatAsState(
+        targetValue = targetPosition,
+        animationSpec = spring(dampingRatio = .86f, stiffness = 440f),
+        label = "导航滑块回弹",
     )
     val indicatorColor by animateColorAsState(
         if (dragPosition != null) PillboxColor.Action else PillboxColor.AccentContainer,
@@ -89,15 +100,19 @@ fun PillboxBottomBar(
                 ),
             )
             .clip(CircleShape)
-            .background(PillboxColor.Surface.copy(alpha = .90f))
-            .border(1.dp, PillboxColor.Surface, CircleShape)
+            .background(PillboxColor.Surface.copy(alpha = surfaceAlpha))
+            .border(1.dp, PillboxColor.Surface.copy(alpha = .82f), CircleShape)
             .padding(6.dp)
             .drawBehind {
-                val width = size.width / tabs.size
-                val index = position.coerceIn(0f, tabs.lastIndex.toFloat())
+                // 两个弹簧的距离决定拉伸量。移动时前缘先行，停住（包括按住不动）后自然收回。
+                val slot = size.width / tabs.size
+                val stretch = abs(position - follower).coerceAtMost(MaxIndicatorStretch)
+                val width = slot * (1f + stretch)
+                val start = (position - stretch / 2f).coerceIn(0f, tabs.lastIndex - stretch)
+                val left = if (rtl) size.width - width - start * slot else start * slot
                 drawRoundRect(
                     color = indicatorColor,
-                    topLeft = Offset((if (rtl) tabs.lastIndex - index else index) * width, 0f),
+                    topLeft = Offset(left, 0f),
                     size = Size(width, size.height),
                     cornerRadius = CornerRadius(minOf(width, size.height) / 2f),
                 )

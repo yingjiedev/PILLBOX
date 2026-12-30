@@ -22,6 +22,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -418,6 +419,22 @@ class TodayFlowTest {
         // 专注任务：当日累计时长。
         compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已完成 1 段会话").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun tabSwitchNeverShowsTwoPagesWhileTheIndicatorMoves() {
+        launchAt("2026-12-07T02:00:00Z")
+        val quickRecord = compose.onNodeWithContentDescription("快速记录").assertIsDisplayed()
+        val emptyBoard = compose.onNodeWithText("还没有设置药板")
+        val medbox = PillboxTab.MEDBOX
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("${medbox.title}，${medbox.description}").performClick()
+        repeat(5) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("切页第 ${it + 1} 帧应只展示一页", quickRecord.isDisplayed() xor emptyBoard.isDisplayed())
+        }
+        emptyBoard.assertIsDisplayed()
+        compose.mainClock.autoAdvance = true
     }
 
     @Test
