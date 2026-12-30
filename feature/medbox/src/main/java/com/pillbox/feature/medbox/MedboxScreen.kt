@@ -61,6 +61,7 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.MedicationGuidance
@@ -143,7 +144,7 @@ fun MedboxScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .pillboxPageScroll(scrollState)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
