@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { releaseChecksums, sha256, validateManifest } from './android-update-manifest.mjs';
+import { syncRelease } from './sync-cnb-android-release.mjs';
+
+const repo = 'example/PILLBOX';
+const releasePath = `/${repo}/-/releases`;
+const apk = Buffer.from('synthetic signed APK');
+const fields = { schema: 1, versionName: '0.3.0', versionCode: 3, minSdk: 26, size: apk.length, sha256: sha256(apk), notes: '' };
+const manifest = Buffer.from(JSON.stringify(fields));
+const checksums = Buffer.from(releaseChecksums(fields, manifest));
+const packageName = 'PILLBOX-0.3.0.apk';
+const tag = 'v0.3.0';
+const stable = {
+  tag_name: tag, draft: false, prerelease: false,
+  assets: [{ name: packageName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
+};
+const json = (body, status = 200) => Response.json(body, { status });
+
+function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
+  const calls = [];
+  const files = new Map();
+  const pending = new Map();
+  let latestId = legacy ? 'old' : null;
+  let staged = null;
+  const old = { id: 'old', tag_name: 'v0.4.0', assets: [] };
+  const githubLatest = legacy ? { ...stable, tag_name: 'v0.2.0', assets: [] } : stable;
+  async function fetcher(address, options = {}) {
+    const url = new URL(address);
+    const { hostname, pathname } = url;
+    const method = options.method || 'GET';
+    const name = pathname.split('/').at(-1);
+    calls.push(`${method} ${hostname}${pathname}`);
+    if (hostname === 'api.github.com') {
+      return pathname.endsWith('/latest') ? json(githubLatest) : json({}, 404);
+    }
+    if (hostname === 'github.com') {
+      assert.equal(options.headers, undefined);
+      if (name === 'SHA256SUMS.txt') return new Response(checksums);
+      return new Response(name === 'latest.json' ? manifest : upstreamBytes);
+    }
+    if (hostname === 'cnb.cool') {
+      assert.equal(options.headers, undefined);
+      return new Response(files.get(name), { status: files.has(name) ? 200 : 404 });
+    }
+    if (hostname === 'storage.example') {
+      assert.equal(options.headers.Authorization, undefined);
+      if (name === failUpload) return new Response(null, { status: 500 });
+      pending.set(name, options.body);
+      return new Response(null, { status: 204 });
+    }
+    assert.equal(hostname, 'api.cnb.cool');
+    assert.equal(options.headers.Authorization, 'Bearer cnb-test');
+    if (method === 'GET' && name === 'latest') {
+      if (latestId === 'old') return json(old);
+      return latestId ? json(staged) : json({}, 404);
+    }
+    if (method === 'GET' && name === tag) return staged ? json(staged) : json({}, 404);
+    if (method === 'POST' && pathname === releasePath) {
+      assert.deepEqual(JSON.parse(options.body), {
+        tag_name: tag, target_commitish: 'commit', name: tag, body: '', prerelease: true, make_latest: 'false',
+      });
+      staged = { id: 'stage', tag_name: tag, prerelease: true, is_latest: false, assets: [] };
+      return json(staged, 201);
+    }
+    if (method === 'POST' && name === 'asset-upload-url') {
+      const { asset_name } = JSON.parse(options.body);
+      return json({
+        upload_url: `https://storage.example/${asset_name}`,
+        verify_url: encodeURIComponent(`https://api.cnb.cool${releasePath}/stage/asset-upload-confirmation/token/${asset_name}`),
+      });
+    }
+    if (method === 'POST' && pathname.includes('/asset-upload-confirmation/')) {
+      files.set(name, pending.get(name));
+      staged.assets.push({ name });
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'PATCH' && name === 'old') {
+      assert.deepEqual(JSON.parse(options.body), { prerelease: true, make_latest: 'false' });
+      latestId = null;
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'PATCH' && name === 'stage') {
+      assert.deepEqual(JSON.parse(options.body), { prerelease: false, make_latest: 'true' });
+      assert.deepEqual(files.get(packageName), apk);
+      assert.deepEqual(files.get('SHA256SUMS.txt'), checksums);
+      assert.deepEqual(files.get('latest.json'), manifest);
+      staged = { ...staged, prerelease: false, is_latest: true };
+      latestId = 'stage';
+      return new Response(null, { status: 204 });
+    }
+    assert.fail(`${method} ${address}`);
+  }
+
+  return {
+    calls,
+    run: () => syncRelease({
+      githubRepo: repo, cnbRepo: repo, githubToken: 'github-test', cnbToken: 'cnb-test', fetcher,
+      pushTag: (ref) => { calls.push(`push ${ref}`); return 'commit'; },
+    }),
+  };
+}
+
+test('mirrors byte-identical assets before promoting, then verifies on retry', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  const packageUpload = mirror.calls.indexOf(`PUT storage.example/${packageName}`);
+  const checksumUpload = mirror.calls.indexOf('PUT storage.example/SHA256SUMS.txt');
+  const manifestUpload = mirror.calls.indexOf('PUT storage.example/latest.json');
+  const promote = mirror.calls.indexOf(`PATCH api.cnb.cool${releasePath}/stage`);
+  assert.ok(packageUpload >= 0 && packageUpload < checksumUpload && checksumUpload < manifestUpload && manifestUpload < promote);
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.ok(!mirror.calls.some(call => /^(PUT|PATCH|push)/.test(call)));
+});
+
+test('an upstream APK mismatch never creates a mirror', async () => {
+  const mirror = fixture({ upstreamBytes: Buffer.alloc(apk.length) });
+  await assert.rejects(mirror.run(), /APK digest mismatch/);
+  assert.ok(!mirror.calls.some(call => /^(push|POST|PATCH)/.test(call)));
+});
+
+test('a broken manifest upload leaves the new release staged', async () => {
+  const mirror = fixture({ failUpload: 'latest.json' });
+  await assert.rejects(mirror.run(), /object upload returned HTTP 500/);
+  assert.ok(!mirror.calls.some(call => call.startsWith('PATCH')));
+});
+
+test('withdraws a CNB release removed from GitHub even when legacy becomes Latest', async () => {
+  const mirror = fixture({ legacy: true });
+  await assert.match(await mirror.run(), /legacy v0\.2\.0/);
+  assert.ok(mirror.calls.includes(`PATCH api.cnb.cool${releasePath}/old`));
+});
+
+test('manifest rejects filenames disguised as versions and non-integer codes', () => {
+  assert.throws(() => validateManifest({ ...fields, versionName: '../0.3.0' }));
+  assert.throws(() => validateManifest({ ...fields, versionCode: 2.7 }));
+});

@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
+import com.pillbox.app.update.AppUpdateSettings
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -71,7 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 设置页：隐私默认与清除数据。
+ * 设置页：隐私默认、清除数据与应用更新。
  *
  * 清除前必须二次确认；确认后由 [DataOwner] 先取消通知、再单事务清空记录，
  * 最后回调各模块复位摘要。清除失败时保留原数据并提示重试。
@@ -172,6 +173,8 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+
+        AppUpdateSettings()
     }
 
     if (showClearDialog) {
