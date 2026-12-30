@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val cnbUpdateRepository = providers.gradleProperty("pillboxCnbRepository").orElse("").get()
+val cnbUpdateRepository = providers.gradleProperty("pillboxCnbRepository").orElse("InterludeLab/Interlude").get()
 require(cnbUpdateRepository.isEmpty() || cnbUpdateRepository.matches(Regex("[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)+")) &&
     cnbUpdateRepository.split('/').none { it == "." || it == ".." }) {
     "pillboxCnbRepository must be a CNB repository path, for example group/PILLBOX"
