@@ -1,7 +1,9 @@
 package com.pillbox.app.settings
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -45,6 +48,11 @@ class SettingsScreenTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("详细提醒").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithText("锁屏预览（示例）").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("详细提醒会在锁屏显示服药日期和药片信息", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("通用提醒").assertIsSelected()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("你有一条提醒").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("详细提醒").performScrollTo().assertIsNotSelected().performClick()
         composeRule.onNodeWithText("详细提醒").assertIsSelected()

@@ -2,23 +2,25 @@ package com.pillbox.feature.today
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.MedicalServices
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,25 +29,32 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.BoardProgressBar
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.today.MedicationOverview
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MedicationTask(
     medication: MedicationOverview,
@@ -59,65 +68,122 @@ internal fun MedicationTask(
     val warning = reminderWarning.takeIf { dose?.reminderTime != null }
     TaskRow(
         Icons.Outlined.MedicalServices, "药盒", onOpen,
+        accessory = if (dose != null && dose.canEdit) {
+            { ReminderButton(dose, warning, onOpenReminder) }
+        } else null,
         summary = {
             when (medication) {
                 MedicationOverview.NotConfigured -> Text("优思悦 · 28 粒")
                 MedicationOverview.NoPlanToday -> Text("今天没有计划")
                 is MedicationOverview.Scheduled -> {
-                    Text("优思悦 · ${medication.pillKind.label}")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("第 ${medication.pillIndex} 粒")
-                        if (medication.takenAt == null) Text("未记录")
-                    }
-                    if (warning == null) Text(reminderText(medication.reminderTime))
+                    Text("优思悦 · 第 ${medication.pillIndex} 粒")
+                    Text(medication.pillKind.label, Modifier.padding(top = 6.dp))
                 }
             }
         },
-    ) {
+    ) { stacked ->
         when {
-            dose == null -> TaskButton(if (medication == MedicationOverview.NotConfigured) "创建药板" else "去药盒", onOpen)
-            dose.canMark -> TaskButton("标记已服用", onMarkTaken)
-            dose.takenAt != null -> Column(horizontalAlignment = Alignment.End) {
-                // 结果占据原按钮的位置。撤销放在下方，避免第二次点按直接撤销。
-                Row(
-                    Modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
-                    Text("已于 ${formatClock(requireNotNull(dose.takenAt), dose.offsetMinutes)} 服用",
-                        style = MaterialTheme.typography.titleSmall, color = PillboxColor.Accent)
+            dose == null -> TaskAction(
+                if (medication == MedicationOverview.NotConfigured) "创建药板" else "去药盒",
+                onOpen, primary = true,
+            )
+            dose.canMark -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                TaskAction("标记已服用", onMarkTaken, primary = true)
+                // 打卡后的撤销在下一行，避免连续两次点击将刚写入的记录撤销。
+                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    Text("未记录", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
                 }
-                if (dose.canUndo) TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) { Text("撤销记录") }
             }
-            else -> Text("仅可回看", color = PillboxColor.OnSurfaceVariant)
+            dose.takenAt != null -> TakenDose(dose, stacked, onUndo)
+            else -> Text("未记录 · 仅可回看", color = PillboxColor.OnSurfaceVariant)
         }
     }
-    if (warning != null) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpenReminder)
-                .heightIn(min = 48.dp).padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    if (warning != null && dose?.reminderTime != null) {
+        Column(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "检查提醒设置", onClick = onOpenReminder)
+                .heightIn(min = 48.dp).padding(vertical = 4.dp),
         ) {
-            Icon(Icons.Outlined.Notifications, null, tint = PillboxColor.Accent)
-            Column {
-                Text("设定时间  ${dose?.reminderTime?.format(DateTimeFormatter.ofPattern("HH:mm"))}")
-                Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            }
+            Text("设定时间  ${dose.reminderTime?.format(ReminderClock)}")
+            Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }
 
+private val UndoRecord = ImageVector.Builder("UndoRecord", 20.dp, 20.dp, 24f, 24f, autoMirror = true).apply {
+    path(
+        stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f,
+        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+    ) {
+        moveTo(9f, 4f)
+        lineTo(4f, 9f)
+        lineTo(9f, 14f)
+        moveTo(4f, 9f)
+        horizontalLineTo(15f)
+        curveTo(22f, 9f, 22f, 20f, 15f, 20f)
+        horizontalLineTo(11f)
+    }
+}.build()
+
+private val ReminderClock = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+
 @Composable
-private fun TaskButton(label: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.heightIn(min = 48.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PillboxColor.Action, contentColor = PillboxColor.OnAction),
-    ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+private fun ReminderButton(dose: MedicationOverview.Scheduled, warning: String?, onOpen: () -> Unit) {
+    val saved = dose.savedReminderTime?.format(ReminderClock)
+    val enabled = dose.reminderTime != null
+    val active = enabled && warning == null
+    val state = when {
+        saved == null -> "未设置提醒"
+        !enabled -> "提醒已关闭，$saved"
+        warning != null -> "提醒已开启，$saved，$warning"
+        else -> "提醒已开启，$saved"
+    }
+    IconButton(
+        onClick = onOpen,
+        modifier = Modifier.size(48.dp).semantics {
+            contentDescription = "设置服药提醒"
+            stateDescription = state
+        },
+    ) {
+        Icon(
+            if (active) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+            contentDescription = null,
+            modifier = Modifier.padding(top = 12.dp).size(20.dp),
+            tint = if (active) PillboxColor.JournalRose else PillboxColor.OnSurfaceMuted,
+        )
+    }
+}
+
+@Composable
+private fun TakenDose(dose: MedicationOverview.Scheduled, stacked: Boolean, onUndo: () -> Unit) {
+    val alignment = if (stacked) Alignment.Start else Alignment.End
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = alignment,
+        ) {
+            Row(
+                Modifier.heightIn(min = 48.dp).padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Outlined.CheckCircle, null, Modifier.size(18.dp), tint = PillboxColor.JournalRose)
+                Text(
+                    "已服用", Modifier.width(IntrinsicSize.Max),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    color = PillboxColor.JournalRose,
+                )
+            }
+            Text(
+                dose.takenLabel(), Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = PillboxColor.JournalInk,
+                textAlign = if (stacked) TextAlign.Start else TextAlign.End,
+            )
+        }
+        if (dose.canUndo) {
+            TaskAction("撤销记录", onUndo, UndoRecord, alignEnd = true)
+        }
+    }
 }
 
 @Composable
@@ -165,20 +231,13 @@ internal fun BoardProgress(board: PillboxThumbnail, onOpenMedbox: () -> Unit) {
     }
 }
 
-
-private fun reminderText(time: LocalTime?): String =
-    if (time == null) "未设置提醒" else "${"%02d:%02d".format(time.hour, time.minute)} 提醒"
-
-/**
- * 按保存的本地偏移格式化时点。
- *
- * 时区变化后仍显示当时的钟点，而不是换算后的时间（约定 §1.4）。
- */
-internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String {
-    val time = java.time.OffsetDateTime.ofInstant(
-        instant,
-        java.time.ZoneOffset.ofTotalSeconds(offsetMinutes * 60),
-    ).toLocalTime()
-    // 只显示到分钟：提醒时间也是 HH:mm，不出现秒与毫秒。
-    return "%02d:%02d".format(time.hour, time.minute)
+/** 计划日与服用日分别保留，以记录当时的本地偏移还原时间。 */
+private fun MedicationOverview.Scheduled.takenLabel(): String {
+    val actual = requireNotNull(takenAt).atOffset(ZoneOffset.ofTotalSeconds(offsetMinutes * 60))
+    val pattern = when {
+        actual.toLocalDate() == planDate -> "HH:mm"
+        actual.year == planDate.year -> "M月d日 HH:mm"
+        else -> "uuuu年M月d日 HH:mm"
+    }
+    return actual.format(DateTimeFormatter.ofPattern(pattern, Locale.CHINA))
 }

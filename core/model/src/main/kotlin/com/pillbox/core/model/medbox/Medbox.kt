@@ -3,6 +3,7 @@ package com.pillbox.core.model.medbox
 import com.pillbox.core.model.OffsetMinutes
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * 漏服、补服与调整用药的引导文案。
@@ -129,8 +130,9 @@ sealed interface PillTodaySummary {
  * @param pillKind 药片类型。
  * @param planDate 该粒对应的日期，等于今天。
  * @param record 今日记录状态。
- * @param reminderTime 每日提醒时间；未设置时为 null。
+ * @param reminderTime 当前启用的每日提醒时间，关闭时为 null。
  * @param canEditRecord 当前日期的记录是否可以标记或撤销。
+ * @param savedReminderTime 已保存的提醒时间，关闭后仍保留。只读药板不显示当前提醒设置。
  */
 data class PillState(
     val boardId: String,
@@ -138,8 +140,9 @@ data class PillState(
     val pillKind: PillKind,
     val planDate: LocalDate,
     val record: PillRecordState,
-    val reminderTime: java.time.LocalTime?,
+    val reminderTime: LocalTime?,
     val canEditRecord: Boolean = true,
+    val savedReminderTime: LocalTime? = reminderTime,
 )
 
 /**

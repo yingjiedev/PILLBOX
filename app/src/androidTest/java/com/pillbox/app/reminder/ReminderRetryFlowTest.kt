@@ -4,7 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -91,14 +96,33 @@ class ReminderRetryFlowTest {
     private fun assertWarning(text: String) {
         compose.onNodeWithText("设定时间  20:45").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("20:45 提醒").assertDoesNotExist()
+        compose.onNodeWithText("20:45 · 提醒已开启").assertDoesNotExist()
+    }
+
+    private fun reminderIcon(state: String) =
+        compose.onNodeWithContentDescription("设置服药提醒")
+            .performScrollTo().assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+
+    @Test
+    fun unsetReminderIconOpensSettingsWithoutEnablingOrCreatingAReminder() {
+        launchApp(withReminder = false)
+        val initial = store.records.value
+        compose.onNodeWithText("设置每日提醒").assertDoesNotExist()
+        reminderIcon("未设置提醒").performClick()
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
+        compose.onNodeWithText("设置时间").performScrollTo().assertIsDisplayed()
+        assertEquals(initial, store.records.value)
     }
 
     @Test
     fun timeDraftCanBeCancelledOrSavedWhileTheSwitchStaysOff() {
         launchApp(withReminder = false)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("未设置每日提醒").performScrollTo().performClick()
+        compose.onNodeWithText("未设置提醒").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
         val settings = store.records.value.reminderSettings
         compose.onNodeWithText("设置时间").performScrollTo().performClick()
         compose.onNodeWithContentDescription("20时")
@@ -120,6 +144,13 @@ class ReminderRetryFlowTest {
         minute.performTextReplacement("59")
         compose.onNodeWithText("保存时间").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(settings.copy(time = LocalTime.of(23, 59)), store.records.value.reminderSettings)
+        compose.onNodeWithText("23:59 · 提醒已关闭").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("设置每日提醒").assertDoesNotExist()
+        compose.onNodeWithText("23:59", substring = true).assertDoesNotExist()
+        reminderIcon("提醒已关闭，23:59").performClick()
+        compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
+        compose.onNodeWithText("已关闭，保留上次设置的时间").assertIsDisplayed()
     }
 
     @Test
@@ -180,9 +211,10 @@ class ReminderRetryFlowTest {
 
         returnFromSettings { scheduler.channelEnabled = true }
         compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
-        compose.onNodeWithText("20:45 提醒").performScrollTo().assertIsDisplayed()
+        reminderIcon("提醒已开启，20:45")
+        compose.onNodeWithText("20:45", substring = true).assertDoesNotExist()
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("20:45  每日提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("20:45 · 提醒已开启").performScrollTo().assertIsDisplayed()
     }
 
     @Test

@@ -25,6 +25,21 @@ class MonthGrid(val month: YearMonth) {
     /** 完整周数，留白计入。 */
     val rows: Int = (leadingBlanks + daysInMonth + 6) / 7
 
+    /** 整周展示时包含相邻月份的日期。编辑器仍用 [dateAt] 留空非本月的格子。 */
+    val firstVisibleDate: LocalDate = firstDay.minusDays(leadingBlanks.toLong())
+
+    /** 只展开当前网格覆盖的日期，持续中的区间最多显示到今天。 */
+    fun bleedingDates(periods: List<BleedingPeriod>, today: LocalDate): Set<LocalDate> {
+        val last = firstVisibleDate.plusDays(rows * 7L - 1)
+        return buildSet {
+            for (period in periods) {
+                val start = maxOf(period.startDate, firstVisibleDate)
+                val end = minOf(period.endDate ?: today, last)
+                for (day in start.toEpochDay()..end.toEpochDay()) add(LocalDate.ofEpochDay(day))
+            }
+        }
+    }
+
     /** 第 [row] 行、第 [column] 列（均从 0 起）的日期；留白格为 null。 */
     fun dateAt(row: Int, column: Int): LocalDate? {
         require(row in 0 until rows) { "row $row 超出 $month 的 $rows 行" }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,12 +32,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.LocalDayPicker
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillboxThumbnail
 import com.pillbox.core.model.medbox.PillboxThumbnailState
@@ -46,8 +48,12 @@ import java.time.LocalDate
 @Composable
 internal fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (LocalDate) -> Unit) {
     val monday = today.with(DayOfWeek.MONDAY)
-    val dayWidth = with(LocalDensity.current) { maxOf(48.dp, 25.sp.toDp() + 8.dp) }
-    SevenColumnGrid(minCellWidth = dayWidth, selectedColumn = today.dayOfWeek.value - 1) {
+    val diameter = with(LocalDensity.current) { maxOf(32.dp, 26.sp.toDp() + 6.dp) }
+    val dayWidth = maxOf(48.dp, diameter + 4.dp)
+    SevenColumnGrid(
+        minCellWidth = dayWidth, selectedColumn = today.dayOfWeek.value - 1,
+        columnRangeLabel = ::weekdayRangeLabel,
+    ) {
         Row(Modifier.fillMaxWidth()) {
             repeat(7) { index ->
                 val day = monday.plusDays(index.toLong())
@@ -67,17 +73,18 @@ internal fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (
                 ) {
                     Text(
                         weekday.toString(), Modifier.clearAndSetSemantics {},
-                        style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        color = PillboxColor.OnSurface,
                     )
                     Box(
-                        Modifier.fillMaxWidth(0.82f).heightIn(min = 32.dp)
-                            .then(if (current) Modifier.background(PillboxColor.Action, CircleShape) else Modifier),
+                        Modifier.size(diameter)
+                            .then(if (current) Modifier.background(PillboxColor.JournalRose, CircleShape) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             day.dayOfMonth.toString(), Modifier.clearAndSetSemantics {},
-                            style = MaterialTheme.typography.bodyLarge, color = PillboxColor.OnSurface,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = 16.sp),
+                            color = if (current) PillboxColor.OnAccent else PillboxColor.OnSurface,
                         )
                     }
                 }

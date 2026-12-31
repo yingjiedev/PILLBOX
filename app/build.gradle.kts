@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val cnbUpdateRepository = providers.gradleProperty("pillboxCnbRepository").orElse("InterludeLab/Interlude").get()
+require(cnbUpdateRepository.isEmpty() || cnbUpdateRepository.matches(Regex("[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)+")) &&
+    cnbUpdateRepository.split('/').none { it == "." || it == ".." }) {
+    "pillboxCnbRepository must be a CNB repository path, for example group/PILLBOX"
+}
+
 android {
     namespace = "com.pillbox.app"
     compileSdk = 36
@@ -12,8 +18,9 @@ android {
         applicationId = "com.pillbox.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+        buildConfigField("String", "CNB_UPDATE_REPOSITORY", "\"$cnbUpdateRepository\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -39,6 +46,7 @@ android {
 
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

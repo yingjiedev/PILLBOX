@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
+import com.pillbox.app.update.AppUpdateSettings
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -71,7 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 设置页：隐私默认与清除数据。
+ * 设置页：隐私默认、清除数据与应用更新。
  *
  * 清除前必须二次确认；确认后由 [DataOwner] 先取消通知、再单事务清空记录，
  * 最后回调各模块复位摘要。清除失败时保留原数据并提示重试。
@@ -172,6 +173,8 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+
+        AppUpdateSettings()
     }
 
     if (showClearDialog) {
@@ -270,16 +273,21 @@ private fun PrivacyCard(
             contentScale = ContentScale.Crop,
         )
         Column(
-            Modifier.fillMaxWidth().padding(20.dp, 30.dp),
+            Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Lock, null, Modifier.size(32.dp), tint = PillboxColor.Accent)
-            Text("锁屏预览", style = MaterialTheme.typography.titleMedium)
             Row(
-                Modifier.padding(vertical = 14.dp).fillMaxWidth()
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.Lock, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
+                Text("锁屏预览（示例）", style = MaterialTheme.typography.titleMedium)
+            }
+            Row(
+                Modifier.fillMaxWidth()
                     .background(Color.White.copy(alpha = .75f), MaterialTheme.shapes.large)
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -321,8 +329,11 @@ private fun PrivacyCard(
                     choice(true, Modifier.weight(1f))
                 }
             }
-            Text(if (busy) "正在保存…" else "立即生效", Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceMuted)
+            Text(
+                if (busy) "正在保存…" else "选中后立即生效。详细提醒会在锁屏显示服药日期和药片信息。",
+                Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant,
+            )
         }
     }
 }
