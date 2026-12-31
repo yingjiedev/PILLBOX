@@ -100,6 +100,10 @@ jobs:
             version: candidate
             expected: 8
             classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
+          - group: focus-h0
+            version: candidate
+            expected: 1
+            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest#relaxationEducationIsIdleOnlyAndDoesNotStartOrChangeTimer
           - group: baseline-today
             version: baseline
             expected: 28
@@ -114,6 +118,8 @@ jobs:
           name: disposable-debug-test-apks-${{ matrix.version }}
           path: ${{ runner.temp }}/pillbox-apks
       - name: Start disposable emulator
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -132,7 +138,11 @@ jobs:
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
           "$emulator" -accel-check
           "$adb" start-server
-          nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -memory 3072 -cores 2 > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
+          gpu=swiftshader_indirect
+          # The previous exact main/candidate comparison lost the VM when rendering the
+          # Focus screen under the deprecated indirect backend. Use ANGLE for both.
+          if [[ "$GROUP" == *focus* ]]; then gpu=swangle; fi
+          nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu "$gpu" -feature -Vulkan -memory 3072 -cores 2 -show-kernel > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
           emulator_pid=$!
           for attempt in $(seq 1 120); do
             if ! kill -0 "$emulator_pid" 2>/dev/null; then cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; fi
