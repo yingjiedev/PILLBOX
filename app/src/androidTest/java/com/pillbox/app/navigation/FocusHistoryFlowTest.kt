@@ -1,14 +1,16 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,9 +63,10 @@ class FocusHistoryFlowTest {
         launchAt()
         openFocusTab()
 
-        compose.onNodeWithText("周统计").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("专注回顾").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("周").assertIsSelected()
         // 本周三段已完成会话，共 65 分钟。
-        compose.onNodeWithText("本周累计 1 小时 5 分钟").performScrollTo().assertIsDisplayed()
+        compose.assertWeekTotal("1 小时 5 分钟", 3, 2)
     }
 
     @Test
@@ -72,12 +75,11 @@ class FocusHistoryFlowTest {
         openFocusTab()
 
         // 周起始日为周一：这一周是 12-07 至 12-13。
-        compose.onNodeWithText("12 月 7 日 至 12 月 13 日").performScrollTo().assertIsDisplayed()
-        // 口径说明写在页面上，不只写在文档里。
-        compose.onNodeWithText(
-            "周一为一周的开始，共七天。跨午夜的一段会话整段计入开始日，" +
-                "不在周日与周一之间拆分；已取消的会话不计入。",
-        ).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月7日 – 12月13日").performScrollTo().assertIsDisplayed()
+        compose.reviewControl("统计说明").performClick()
+        compose.onNodeWithText("每周从周一开始。跨天、跨周或跨月的专注，时长都计入开始日。").assertIsDisplayed()
+        compose.onNodeWithText("只统计已完成的专注，同一天完成多段只算一个活跃日。").assertIsDisplayed()
+        compose.onNodeWithText("知道了").performClick()
     }
 
     @Test
@@ -85,15 +87,15 @@ class FocusHistoryFlowTest {
         launchAt()
         openFocusTab()
 
-        compose.onNodeWithText("历史会话").performScrollTo().assertIsDisplayed()
-        // 有记录的日期按倒序列出。
-        scrollToHistoryDates()
-        compose.onNodeWithText("12/9").assertIsDisplayed()
-        compose.onNodeWithText("12/7").assertIsDisplayed()
-
-        // 选到 12-07 那天，会话详情给出起止时间与时长。
-        selectHistoryDate("12/7")
-        compose.onNodeWithText("09:00 – 09:15").performScrollTo().assertIsDisplayed()
+        // 默认显示本周内最近一天。切换日期后只展示选中日，再点同一天折叠。
+        compose.reviewControl("2026年12月9日").assertIsSelected()
+        compose.assertReviewSession("14:00 – 14:25", "25 分钟")
+        val monday = compose.reviewControl("2026年12月7日")
+        monday.assertIsNotSelected().performClick().assertIsSelected()
+        compose.reviewSession("14:00 – 14:25", "25 分钟").assertDoesNotExist()
+        compose.assertReviewSession("09:00 – 09:15", "15 分钟")
+        monday.performScrollTo().performClick().assertIsNotSelected()
+        compose.reviewSession("09:00 – 09:15", "15 分钟").assertDoesNotExist()
     }
 
     @Test
@@ -101,15 +103,17 @@ class FocusHistoryFlowTest {
         launchAt()
         openFocusTab()
 
-        compose.onNodeWithText("本周累计 1 小时 5 分钟").performScrollTo().assertIsDisplayed()
+        compose.assertWeekTotal("1 小时 5 分钟", 3, 2)
 
         // 选到 12-07 那天，删掉那一段（15 分钟）。
-        selectHistoryDate("12/7")
-        compose.onNodeWithText("删除").performScrollTo().performClick()
+        compose.reviewControl("2026年12月7日").performClick()
+        compose.openSessionMenu("09:00 – 09:15")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
 
         // 合计重算为剩下的 50 分钟。
-        compose.onNodeWithText("本周累计 50 分钟").performScrollTo().assertIsDisplayed()
+        compose.assertWeekTotal("50 分钟", 2, 1)
+        compose.reviewControl("2026年12月9日").assertIsSelected()
     }
 
     @Test
@@ -118,13 +122,14 @@ class FocusHistoryFlowTest {
         openFocusTab()
 
         // 选到 12-07 那天（15 分钟），把它更正成 45 分钟。
-        selectHistoryDate("12/7")
-        compose.onNodeWithText("更正").performScrollTo().performClick()
-        compose.onNodeWithText("15").performScrollTo().performTextReplacement("45")
+        compose.reviewControl("2026年12月7日").performClick()
+        compose.openSessionMenu("09:00 – 09:15")
+        compose.onNodeWithText("更正").performClick()
+        compose.onNode(hasSetTextAction() and hasText("15")).performTextReplacement("45")
         compose.onNodeWithText("保存").performClick()
 
         // 15 → 45 分钟，本周合计从 65 分钟变成 95 分钟。
-        compose.onNodeWithText("本周累计 1 小时 35 分钟").performScrollTo().assertIsDisplayed()
+        compose.assertWeekTotal("1 小时 35 分钟", 3, 2)
     }
 
     @Test
@@ -136,8 +141,9 @@ class FocusHistoryFlowTest {
 
         // 在专注页删掉一段后回到今日页，合计同步更新。
         openFocusTab()
-        selectHistoryDate("12/7")
-        compose.onNodeWithText("删除").performScrollTo().performClick()
+        compose.reviewControl("2026年12月7日").performClick()
+        compose.openSessionMenu("09:00 – 09:15")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
 
         compose.onNodeWithContentDescription("今日，今日页，查看当天服药、经期和专注摘要")
@@ -147,7 +153,7 @@ class FocusHistoryFlowTest {
 
     @Test
     fun allRecordedDatesStayReachable() {
-        // 20 个有记录的日期都在同一条横向列表里，较早的日期不能被截断掉。
+        // 20 个有记录的日期分布在多周，较早的日期也要能直接定位。
         val sessions = (0 until 20).map { index ->
             session(
                 "f_old_$index",
@@ -160,14 +166,13 @@ class FocusHistoryFlowTest {
         launchAt(sessions)
         openFocusTab()
 
-        // 最早的那个日期也在列表里：先滚到卡片，再在横向列表里滚到它，说明它没有被截断掉。
-        // 用精确匹配，避免与 1/10、1/11 等同月日期混淆。
-        compose.onNodeWithTag("focus-history-dates")
-            .performScrollTo()
-            .performScrollToNode(hasText("1/1", substring = false))
-        // 选中后能看到那一段会话的明细。
-        compose.onNodeWithText("1/1", substring = false).assertIsDisplayed().performClick()
-        compose.onNodeWithText("09:00 – 09:15").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("定位日期").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("20260101")
+        compose.onNodeWithText("定位").performClick()
+        compose.reviewControl("2026年1月1日").assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:15", "15 分钟")
+        compose.reviewControl("下一周").performClick()
+        compose.reviewControl("2026年1月11日").assertIsSelected()
     }
 
     @Test
@@ -178,16 +183,39 @@ class FocusHistoryFlowTest {
         launchWith(listOf(cancelled))
         openFocusTab()
 
-        selectHistoryDate("12/7")
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.selectReviewTab("月")
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.openSessionMenu("09:00 – 09:10")
         // 没有「更正」入口，但有「删除」。
         compose.onNodeWithText("更正").assertDoesNotExist()
-        compose.onNodeWithText("删除").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("删除").performScrollTo().performClick()
+        compose.onNodeWithText("删除").assertIsDisplayed().performClick()
         compose.onNodeWithText("确认删除").performClick()
 
-        // 删掉后没有记录了，历史卡回到空状态。
-        compose.onNodeWithText("完成一段专注后，这里会按日期列出历史记录。")
+        // 取消记录本来就不参与统计，删除后明细应消失，周视图也应回到空状态。
+        compose.reviewControl("2026年12月7日").assertIsNotSelected()
+        compose.onNodeWithContentDescription("更多操作，09:00 – 09:10").assertDoesNotExist()
+        compose.selectReviewTab("周")
+        compose.onNodeWithText("还没有历史记录")
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun zeroSecondSessionRemainsDistinctFromAnEmptyOrFutureDay() {
+        launchWith(listOf(session("zero", LocalDate.of(2026, 12, 7), 9, 0, 0)))
+        openFocusTab()
+
+        compose.assertWeekTotal("0 秒", 1, 1)
+        compose.assertReviewSession("09:00 – 09:00", "0 秒")
+        compose.reviewControl("2026年12月8日").performClick().assertIsSelected()
+        compose.reviewSession("09:00 – 09:00", "0 秒").assertDoesNotExist()
+        compose.reviewControl("2026年12月10日").assertIsNotEnabled()
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("0 秒", 1, 1)
+        compose.reviewControl("2026年12月10日").assertIsNotEnabled()
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.selectReviewTab("周")
+        compose.reviewControl("2026年12月8日").assertIsSelected()
     }
 
     @Test
@@ -197,27 +225,15 @@ class FocusHistoryFlowTest {
         launchWith(listOf(short))
         openFocusTab()
 
-        compose.onNodeWithText("12/7").performScrollTo().performClick()
-        compose.onNodeWithText("更正").performScrollTo().performClick()
+        compose.openSessionMenu("09:00 – 09:00")
+        compose.onNodeWithText("更正").performClick()
         compose.onNodeWithText("2026-12-07").performTextReplacement("2026-12-08")
         compose.onNodeWithText("保存").performClick()
 
         // 保存成功：会话移到 12/8，仍然列在那里。
-        compose.onNodeWithText("12/8").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("这一天还没有会话。").assertDoesNotExist()
-    }
-
-    /** 把历史日期列表滚到页面可见区域内；横向列表自己不会替页面向下滚动。 */
-    private fun scrollToHistoryDates() {
-        compose.onNodeWithTag("focus-history-dates").performScrollTo()
-    }
-
-    /** 选历史日期：先把列表滚到可见处，再在列表里滚到该日期并点选。 */
-    private fun selectHistoryDate(label: String) {
-        scrollToHistoryDates()
-        compose.onNodeWithTag("focus-history-dates")
-            .performScrollToNode(hasText(label, substring = false))
-        compose.onNodeWithText(label, substring = false).performClick()
+        compose.reviewControl("2026年12月8日").assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:00", "45 秒")
+        compose.assertWeekTotal("45 秒", 1, 1)
     }
 
     /** 切到专注页：底部栏的「专注」入口。 */

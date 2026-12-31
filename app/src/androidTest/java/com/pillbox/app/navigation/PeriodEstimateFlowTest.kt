@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -67,7 +66,6 @@ class PeriodEstimateFlowTest {
     fun emptyHomeCardsOpenTheCalendarAndTimer() {
         launch(emptyList())
         tap("记录出血")
-        tap("查看完整月历")
         compose.onNodeWithContentDescription("2026 年 12 月 1 日，周二").assertExists()
         compose.onNodeWithText("该日没有出血记录。").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
@@ -89,7 +87,8 @@ class PeriodEstimateFlowTest {
                 .assertHeightIsAtLeast(48.dp)
         }
         tapDay("2026 年 12 月 6 日，周日")
-        compose.onNodeWithText("记录 12 月 6 日开始出血").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月6日 周日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("记录开始日").performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -98,25 +97,26 @@ class PeriodEstimateFlowTest {
         openTab(PillboxTab.PERIOD)
         previousMonth()
         tapDay("2026 年 11 月 29 日，周日")
-        tap("记录 11 月 29 日开始出血")
+        tap("记录开始日")
         tap("回到今天")
         tapDay("2026 年 12 月 2 日，周三，已记录出血")
-        tap("结束于 12 月 2 日")
+        compose.onNodeWithText("12月2日 周三").performScrollTo().assertIsDisplayed()
+        tap("记录结束日")
         compose.onNodeWithText("实际出血 2 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("11 月 29 日 – 12 月 2 日 · 共 4 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 3 日，周四").assertExists()
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("2026-11-29 至 2026-12-02").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("11月29日 至 12月2日").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.PERIOD)
         tapDay("2026 年 12 月 1 日，周二，已记录出血")
-        tap("编辑出血记录")
+        compose.onNodeWithContentDescription("编辑出血记录").performScrollTo().performClick()
         tap("仍在进行")
         compose.onNodeWithText("保存修改").performClick()
-        tap("结束于 12 月 1 日")
+        tap("记录结束日")
         compose.onNodeWithText("实际出血 1 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("2026 年 12 月 2 日，周三").assertExists()
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("2026-11-29 至 2026-12-01").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("11月29日 至 12月1日").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.PERIOD)
         tapDay("2026 年 12 月 1 日，周二，已记录出血")
         deleteSelectedInterval()
@@ -133,7 +133,9 @@ class PeriodEstimateFlowTest {
         val current = BleedingPeriod("bl_2", LocalDate.parse("2026-12-06"), null)
         launch(listOf(current))
         openTab(PillboxTab.PERIOD)
-        compose.onNodeWithText("12 月 6 日 起 · 持续中（第 2 天）").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月6日开始").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("记录结束日").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天，已记录出血").assertExists()
         repeat(14) {
             compose.onNodeWithContentDescription("下个月").performScrollTo().performClick()
@@ -196,7 +198,7 @@ class PeriodEstimateFlowTest {
         // 补录一次更早的出血：周期样本变多，依据随之改变。
         repeat(4) { previousMonth() }
         tapDay("2026 年 8 月 4 日，周二")
-        tap("记录 8 月 4 日开始出血")
+        tap("记录开始日")
 
         compose.onNodeWithContentDescription("估算依据：参考 4 个周期，周期长度 28 到 28 天")
             .performScrollTo()
@@ -274,7 +276,7 @@ class PeriodEstimateFlowTest {
 
     /** 删除选中日期上的出血区间：先从编辑面板删除，再确认对话框。 */
     private fun deleteSelectedInterval() {
-        tap("编辑出血记录")
+        compose.onNodeWithContentDescription("编辑出血记录").performScrollTo().performClick()
         tap("删除这段记录")
         compose.onNodeWithText("删除这段出血记录？").assertIsDisplayed()
         // 确认按钮在对话框内，用祖先限定避免选中背景里的同名按钮。
@@ -283,9 +285,6 @@ class PeriodEstimateFlowTest {
 
     private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription(tab.title + "，" + tab.description).performClick()
-        if (tab == PillboxTab.PERIOD && compose.onAllNodesWithText("查看完整月历").fetchSemanticsNodes().isNotEmpty()) {
-            tap("查看完整月历")
-        }
     }
 
     private fun tap(text: String) {

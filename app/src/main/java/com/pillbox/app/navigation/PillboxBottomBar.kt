@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.theme.PillboxColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -84,7 +85,7 @@ fun PillboxBottomBar(
         label = "导航滑块回弹",
     )
     val indicatorColor by animateColorAsState(
-        if (dragPosition != null) PillboxColor.Action else PillboxColor.AccentContainer,
+        if (dragPosition != null) PillboxColor.Action else PillboxColor.JournalSelection,
         tween(120), label = "拖动反馈",
     )
 
@@ -102,7 +103,7 @@ fun PillboxBottomBar(
             .clip(CircleShape)
             .background(PillboxColor.Surface.copy(alpha = surfaceAlpha))
             .border(1.dp, PillboxColor.Surface.copy(alpha = .82f), CircleShape)
-            .padding(6.dp)
+            .padding(4.dp)
             .drawBehind {
                 // 两个弹簧的距离决定拉伸量。移动时前缘先行，停住（包括按住不动）后自然收回。
                 val slot = size.width / tabs.size
@@ -158,7 +159,7 @@ private fun PillboxBottomBarItem(
     val scale by animateFloatAsState(if (pressed) .88f else 1f, tween(90), label = "导航按压")
     val contentColor by animateColorAsState(
         when {
-            selected -> PillboxColor.OnAccentContainer
+            selected -> PillboxColor.JournalRose
             pressed || hovered -> PillboxColor.Accent
             else -> PillboxColor.OnSurface
         },
@@ -184,8 +185,8 @@ private fun PillboxBottomBarItem(
                 scaleX = scale
                 scaleY = scale
             }
-            .heightIn(min = 52.dp)
-            .padding(top = 2.dp, bottom = 6.dp),
+            .heightIn(min = 48.dp)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -193,15 +194,15 @@ private fun PillboxBottomBarItem(
             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(24.dp),
         )
         Text(
             text = tab.title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
-            modifier = Modifier.padding(top = 1.dp).clearAndSetSemantics {},
+            modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {},
         )
     }
 }

@@ -16,6 +16,16 @@ object PillboxColor {
     val OnSurfaceVariant = Color(0xFF534957)
     val OnSurfaceMuted = Color(0xFF665966)
 
+    val JournalDate = Color(0xFF67012B)
+    val JournalRose = Color(0xFFB62558)
+    val JournalInk = Color(0xFF392F36)
+    val JournalAction = Color(0xFF914168)
+    val JournalSelection = Color(0xFFFFDEEF)
+    val JournalTop = Color(0xFFFFEDFA)
+    val JournalMiddle = Color(0xFFFFF6FF)
+    val JournalBottom = Color(0xFFF1E8FE)
+    val SurfaceShadow = Color(0x35884FC8)
+
     val Accent = Color(0xFF824363)
     val OnAccent = Color.White
     val AccentContainer = Color(0xFFFBE5EF)

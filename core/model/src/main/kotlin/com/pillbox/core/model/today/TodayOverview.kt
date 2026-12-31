@@ -84,7 +84,8 @@ sealed interface MedicationOverview {
      * @param pillIndex 粒序，1…28。
      * @param pillKind 药片类型。
      * @param planDate 计划日期，等于今天。
-     * @param reminderTime 每日提醒时间；未设置时为 null。
+     * @param reminderTime 当前启用的每日提醒时间，关闭时为 null。
+     * @param savedReminderTime 已保存的提醒时间，关闭后仍保留。
      * @param record 今天的记录状态。
      * @param canEdit 该日期是否还能写入；只读回看时为 false。
      * @param backfillDate 可补记的最近一天；没有时为 null。
@@ -97,6 +98,7 @@ sealed interface MedicationOverview {
         val record: PillRecordState,
         val canEdit: Boolean,
         override val backfillDate: LocalDate?,
+        val savedReminderTime: LocalTime? = reminderTime,
     ) : MedicationOverview {
 
         override val canMark: Boolean get() = canEdit && record is PillRecordState.NotRecorded
@@ -121,6 +123,7 @@ sealed interface MedicationOverview {
                     pillKind = summary.state.pillKind,
                     planDate = summary.state.planDate,
                     reminderTime = summary.state.reminderTime,
+                    savedReminderTime = summary.state.savedReminderTime,
                     record = summary.state.record,
                     canEdit = summary.state.canEditRecord,
                     backfillDate = thumbnail?.latestMissingDateBefore(summary.state.planDate),

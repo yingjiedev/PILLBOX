@@ -105,6 +105,22 @@ class MonthGridTest {
     }
 
     @Test
+    fun `整周显示跨年实录且持续中的色带不越过今天`() {
+        val grid = MonthGrid(YearMonth.of(2026, 12))
+        val first = LocalDate.of(2026, 11, 30)
+        val last = LocalDate.of(2027, 1, 3)
+        val periods = listOf(
+            BleedingPeriod("past", first.minusDays(3), first),
+            BleedingPeriod("current", last.minusDays(3)),
+        )
+        assertEquals(first, grid.firstVisibleDate)
+        assertEquals(setOf(first, last.minusDays(3), last.minusDays(2)),
+            grid.bleedingDates(periods, last.minusDays(2)))
+        assertEquals(setOf(first, last.minusDays(3), last.minusDays(2), last.minusDays(1), last),
+            grid.bleedingDates(periods, last.plusDays(1)))
+    }
+
+    @Test
     fun `留白格没有日期`() {
         val grid = MonthGrid(YearMonth.of(2026, 12))
 

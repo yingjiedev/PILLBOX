@@ -93,14 +93,15 @@ class PillMonthFlowTest {
     @Test
     fun reminderSummaryTracksTimeChangesWithoutReopeningTheBoard() {
         val service = launch()
+        show("未设置")
         compose.runOnIdle { service.updateReminder(true, LocalTime.of(20, 0)) }
         show("20:00")
         compose.runOnIdle { service.updateReminder(true, LocalTime.of(21, 0)) }
         show("21:00")
         compose.onNodeWithText("20:00").assertDoesNotExist()
         compose.runOnIdle { service.updateReminder(false, null) }
-        show("—")
-        compose.onNodeWithText("21:00").assertDoesNotExist()
+        show("提醒已关闭")
+        show("21:00")
     }
 
     private fun day(label: String): SemanticsNodeInteraction {

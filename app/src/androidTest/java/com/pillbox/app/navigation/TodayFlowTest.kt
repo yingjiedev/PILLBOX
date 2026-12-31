@@ -1,15 +1,26 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,6 +31,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
@@ -31,6 +44,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.then
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.pressBack
@@ -95,6 +113,7 @@ class TodayFlowTest {
         // 未建药板时不显示药板缩略图。
         compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
+        compose.onNodeWithContentDescription("设置服药提醒").assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         compose.onNodeWithText("建立药板").assertHeightIsAtLeast(48.dp).performClick()
@@ -104,32 +123,168 @@ class TodayFlowTest {
 
     @Test
     fun configuredTodayKeepsTheSameThreeTasksAfterRecordingAndUndo() {
-        launchAt("2026-12-07T02:00:00Z", startingIndex = 14)
-        fun checkToday() {
-            compose.onNodeWithText("12月7日  周一").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithContentDescription("2026年12月7日，周一，今天").assertDoesNotExist()
-            listOf("药盒", "经期", "专注").forEach { title ->
-                compose.onNodeWithText(title).assertHeightIsAtLeast(48.dp).assertIsDisplayed()
+        val clock = FixedClock(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 14, setup = {}, modifier = Modifier.sizeIn(maxWidth = 360.dp, maxHeight = 640.dp))
+        fun checkToday(status: String) {
+            compose.onNodeWithContentDescription("选择服药日期，2026年12月7日，周一").assertIsDisplayed()
+            compose.onNodeWithContentDescription("2026年12月7日，周一，今天")
+                .assertIsSelected().assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "第 14 粒，$status"))
+            compose.onNodeWithText("药盒").assertIsDisplayed()
+            compose.onNodeWithContentDescription("设置服药提醒")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已开启，21:00"))
+                .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertIsDisplayed()
+            listOf("药盒", "经期", "专注", "开始专注").forEach { title ->
+                compose.onNodeWithText(title).assertHasClickAction()
+                    .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             }
         }
-        checkToday()
+        checkToday("未记录")
         compose.onNodeWithText("标记已服用").assertHeightIsAtLeast(48.dp).performClick()
-        checkToday()
-        compose.onNodeWithText("已于 10:00 服用").assertHasNoClickAction()
+        checkToday("已服用")
+        compose.onNodeWithText("已服用").assertHasNoClickAction()
+        compose.onNodeWithText("10:00").assertHasNoClickAction()
         compose.onNodeWithText("撤销记录").assertHeightIsAtLeast(48.dp).performClick()
-        checkToday()
+        checkToday("未记录")
         compose.onNodeWithText("标记已服用").assertIsDisplayed()
+    }
+
+    @Test
+    fun sameDayResultFitsOneLineWithSlightlyEnlargedText() {
+        val clock = FixedClock(Instant.parse("2026-12-29T14:05:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 1, setup = {}, modifier = Modifier.sizeIn(maxWidth = 375.dp), fontScale = 1.1f)
+        tap("标记已服用")
+        assertSingleLine("已服用")
+        assertSingleLine("22:05")
+    }
+
+    private fun assertSingleLine(label: String) {
+        val lines = mutableListOf<TextLayoutResult>()
+        val text = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        val result = lines.single()
+        assertEquals(1, result.lineCount)
+        assertEquals(label.length, result.getLineEnd(0))
+        assertTrue(!result.isLineEllipsized(0))
+        assertTrue(
+            "文本布局溢出 $label，段落 ${result.multiParagraph.width} × ${result.multiParagraph.height}，" +
+                "容器 ${result.size}，字形 ${result.getLineLeft(0)}–${result.getLineRight(0)}",
+            !result.hasVisualOverflow,
+        )
+        // 右对齐段落的测量宽度包含左侧留白。用实际占字宽度与可见区域比较。
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        assertTrue(result.getLineRight(0) - result.getLineLeft(0) <= bounds.width)
+        assertTrue(result.getLineBottom(0) <= bounds.height)
+    }
+
+    @Test
+    fun butterflyHomeKeepsTheReminderAndCrossDayResultInSeparateColumns() {
+        checkCrossDayHome(Modifier.sizeIn(maxWidth = 360.dp, maxHeight = 640.dp))
+    }
+
+    @Test
+    fun wideSystemGlyphsKeepCrossDayTimeOnOneLineAndActionsAligned() {
+        checkCrossDayHome(Modifier) { content ->
+            // 即使测试设备只有 360 dp 宽，也按实机视口排版。放宽字形模拟系统字体的字宽差异。
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(375.dp, 817.dp)) then
+                    DeviceConfigurationOverride.FontScale(1.1f),
+            ) {
+                val typography = MaterialTheme.typography
+                val wide = TextGeometricTransform(scaleX = 1.15f)
+                MaterialTheme(
+                    typography = typography.copy(
+                        bodyMedium = typography.bodyMedium.copy(textGeometricTransform = wide),
+                        bodySmall = typography.bodySmall.copy(textGeometricTransform = wide),
+                    ),
+                    content = content,
+                )
+            }
+        }
+        assertActionColumn()
+    }
+
+    private fun checkCrossDayHome(
+        modifier: Modifier,
+        wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    ) {
+        val clock = FixedClock(Instant.parse("2026-12-29T04:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(
+            clock, startingIndex = 1,
+            setup = { service ->
+                service.updateReminder(enabled = false, time = LocalTime.of(21, 0))
+                service.recordTaken(clock.today(), OffsetDateTime.parse("2026-12-28T23:50:00+08:00"))
+            },
+            modifier = modifier, fontScale = 1f, wrap = wrap,
+        )
+        val left = compose.onNode(
+            hasText("药盒") and hasAnySibling(hasContentDescription("设置服药提醒")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val status = compose.onNodeWithText("已服用")
+            .assertIsDisplayed().assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
+        val taken = compose.onNodeWithText("12月28日 23:50")
+            .assertIsDisplayed().assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
+        val undo = compose.onNodeWithText("撤销记录").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(left.right <= status.left && left.top < status.bottom)
+        assertTrue(taken.bottom <= undo.top)
+        val reminder = compose.onNodeWithContentDescription("设置服药提醒")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已关闭，21:00"))
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp).assertHasClickAction().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(left.right <= reminder.left && reminder.right <= status.left)
+        assertTrue(left.center.y in reminder.top..reminder.bottom)
+        compose.onNodeWithText("21:00", substring = true).assertDoesNotExist()
+        assertSingleLine("12月28日 23:50")
+    }
+
+    @Test
+    fun primaryAndSecondaryActionsShareTheSameTouchColumn() {
+        val clock = FixedClock(Instant.parse("2026-12-29T04:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 1, setup = {}, modifier = Modifier.sizeIn(maxWidth = 360.dp), fontScale = 1f)
+        tap("标记已服用")
+        assertActionColumn()
+    }
+
+    private fun assertActionColumn() {
+        // 短屏允许滚动，逐项完整显示后再比较横向位置和点击范围。
+        val actions = listOf("撤销记录", "查看记录", "开始专注").map { label ->
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertHasClickAction()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+        }
+        actions.drop(1).forEach { bounds ->
+            assertEquals(actions.first().left, bounds.left, 1f)
+            assertEquals(actions.first().right, bounds.right, 1f)
+            assertEquals(actions.first().height, bounds.height, 1f)
+        }
+    }
+
+    @Test
+    fun narrowLargeTextBreaksBeforeTheEntirePillType() {
+        val clock = FixedClock(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 28, setup = {}, modifier = Modifier.sizeIn(maxWidth = 320.dp), fontScale = 2f)
+        compose.onNodeWithText("优思悦 · 第 28 粒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("安慰剂").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置服药提醒").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithText("标记已服用").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("安慰剂").performScrollTo().assertIsDisplayed()
+        listOf("撤销记录", "查看记录", "开始专注").forEach { action ->
+            compose.onNodeWithText(action).performScrollTo().assertIsDisplayed().assertHasClickAction()
+                .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
     }
 
     @Test
     fun earlierDoseDisplaysActualTimeIndependentlyOfReminder() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
-        compose.onNodeWithText("优思悦 · 活性片").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("21:00 提醒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置服药提醒").performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已开启，21:00"))
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
+        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用", substring = true)
             .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
     }
@@ -140,16 +295,17 @@ class TodayFlowTest {
         val initialLogs = store.records.value.logs
         val today = LocalDate.parse("2026-12-07")
 
-        compose.onNodeWithText("第 13 粒").assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 13 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录").assertIsDisplayed()
-        compose.onNodeWithText("优思悦 · 活性片").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("21:00 提醒").assertIsDisplayed()
+        compose.onNodeWithText("活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置服药提醒").assertIsDisplayed()
 
         compose.onNodeWithText("标记已服用").performScrollTo().performTouchInput { doubleClick() }
-        compose.onNodeWithText("已于 10:00 服用").assertHasNoClickAction()
+        compose.onNodeWithText("已服用").assertHasNoClickAction()
+        compose.onNodeWithText("10:00").assertHasNoClickAction()
         compose.onNodeWithText("标记已服用").assertDoesNotExist()
         assertEquals(1, store.records.value.logs.count { it.date == today })
-        compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("撤销记录").performScrollTo().performClick()
@@ -157,6 +313,30 @@ class TodayFlowTest {
         assertEquals(initialLogs, store.records.value.logs)
         tap("标记已服用")
         assertEquals(1, store.records.value.logs.count { it.date == today })
+    }
+
+    @Test
+    fun crossDayCorrectionKeepsTheOriginalLocalDateAndTimeOnToday() {
+        val plan = LocalDate.of(2026, 12, 29)
+        val pillbox = launchAt("2026-12-29T04:00:00Z", startingIndex = 1)
+        tap("标记已服用")
+        compose.runOnIdle {
+            assertTrue(pillbox.recordTaken(plan, OffsetDateTime.parse("2026-12-28T23:50:00+01:00")) is WriteResult.Ok)
+        }
+        compose.onNodeWithText("12月28日 23:50").assertHasNoClickAction().assertIsDisplayed()
+        compose.onNodeWithText("23:50").assertDoesNotExist()
+        compose.onNodeWithText("撤销记录").assertHeightIsAtLeast(48.dp).performClick()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun crossYearDoseIncludesTheActualYearAndLeavesThePlanOnJanuaryFirst() {
+        val plan = LocalDate.of(2027, 1, 1)
+        launchAt("2027-01-01T04:00:00Z", startingIndex = 1) { pillbox ->
+            assertTrue(pillbox.recordTaken(plan, OffsetDateTime.parse("2026-12-31T23:55:00+08:00")) is WriteResult.Ok)
+        }
+        compose.onNodeWithText("2026年12月31日 23:55").performScrollTo().assertIsDisplayed()
+        assertEquals(plan, store.records.value.logs.single().date)
     }
 
     @Test
@@ -187,7 +367,8 @@ class TodayFlowTest {
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
-        compose.onNodeWithText("已于 21:00 服用").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已服用").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("21:00").performScrollTo().assertIsDisplayed()
         backfill.performScrollTo().assertIsDisplayed()
         val logs = store.records.value.logs
         assertEquals(Instant.parse("2026-12-07T13:00:00Z"), logs.single { it.date == today }.takenAt)
@@ -228,9 +409,9 @@ class TodayFlowTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("第 13 粒")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText("优思悦 · 第 13 粒")).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("第 13 粒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 13 粒").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("未记录").performScrollTo().assertIsDisplayed()
         dateButton.assertDoesNotExist()
         compose.onNodeWithText("2026 年 12 月 4 日未记录，去补记").assertExists()
@@ -242,7 +423,7 @@ class TodayFlowTest {
         launch(clock, startingIndex = 13, setup = ::seedS4)
         val initialLogs = store.records.value.logs
 
-        tap("2026 年 12 月 5 日未记录，去补记")
+        compose.onNodeWithText("2026 年 12 月 5 日未记录，去补记").performScrollTo().performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
         compose.runOnIdle { clock.advanceToNextMidnight() }
@@ -262,7 +443,7 @@ class TodayFlowTest {
         val pillbox = launchAt("2026-12-22T02:00:00Z", startingIndex = 28)
         val board = store.records.value.boards.single()
 
-        tap("2026 年 12 月 21 日未记录，去补记")
+        compose.onNodeWithText("2026 年 12 月 21 日未记录，去补记").performScrollTo().performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
         compose.runOnIdle {
@@ -276,7 +457,7 @@ class TodayFlowTest {
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
-        compose.onNodeWithText("第 28 粒").assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 28 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
         assertTrue(store.records.value.logs.isEmpty())
     }
@@ -285,7 +466,7 @@ class TodayFlowTest {
     fun aBoardOnItsFirstDayHasNoBackfillButton() {
         launchAt("2026-11-25T02:00:00Z", startingIndex = 1)
 
-        compose.onNodeWithText("第 1 粒").assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 1 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
     }
 
@@ -295,8 +476,9 @@ class TodayFlowTest {
 
         compose.onNodeWithContentDescription("药板缩略图，2026-11-25 至 2026-12-22", substring = true)
             .performScrollTo().assertIsDisplayed().performClick()
-        // 缩略图进入药盒页：药盒页显示当前药板与区间。
-        compose.onNodeWithText("当前药板").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 13 粒，2026-12-07，活性片，未记录", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -319,8 +501,7 @@ class TodayFlowTest {
     @Test
     fun weekAcrossNewYearOpensTheRequestedDateWithoutRecordingADose() {
         launchAt("2027-01-01T02:00:00Z", startingIndex = 13)
-        tap("1月1日  周五")
-        compose.onNodeWithContentDescription("2027年1月1日，周五，今天").assertIsSelected()
+        compose.onNodeWithContentDescription("2027年1月1日，周五，今天").assertIsDisplayed().assertIsSelected()
         val yesterday = compose.onNodeWithContentDescription("2026年12月31日，周四")
             .performScrollTo().assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
@@ -332,20 +513,21 @@ class TodayFlowTest {
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
-        compose.onNodeWithText("第 13 粒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("优思悦 · 第 13 粒").performScrollTo().assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
     }
 
     @Test
     fun datePickerCanBeCancelledAndOpensTheLocalCalendarDay() {
         launchAt("2026-12-06T16:01:00Z", startingIndex = 13)
-        tap("12月7日  周一")
-        val month = compose.onNodeWithContentDescription("选择服药日期，2026年12月")
-        month.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        val title = compose.onNodeWithContentDescription("选择服药日期，2026年12月7日，周一")
+        title.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
         compose.onNodeWithContentDescription("2026年12月6日，星期日")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         tap("取消")
-        month.performClick()
+        compose.onNodeWithContentDescription("2026年12月7日，周一，今天").assertIsSelected()
+        title.performClick()
         compose.onNodeWithContentDescription("2026年12月7日，星期一").assertIsSelected()
         tap("查看药盒")
         compose.onNodeWithText("计划日期 2026-12-07").assertIsDisplayed()
@@ -389,12 +571,14 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         compose.onNodeWithText("记录症状").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("今日状态快记").assertIsDisplayed()
-        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsFocused()
+        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
         pressBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录经期")
-        compose.onNodeWithText("尚未记录结束日，不会自动补齐。").assertIsDisplayed()
+        compose.onNodeWithText("记录结束日").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("编辑出血记录").assertIsDisplayed()
         pressBack()
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
     }
@@ -415,7 +599,7 @@ class TodayFlowTest {
 
         // 经期任务：昨天开始出血，今天是第 2 天。
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("自 2026-12-06").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月6日开始").performScrollTo().assertIsDisplayed()
         // 专注任务：当日累计时长。
         compose.onNodeWithText("今日 25 分钟").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已完成 1 段会话").performScrollTo().assertIsDisplayed()
@@ -447,10 +631,10 @@ class TodayFlowTest {
             up()
         }
         val period = tab(PillboxTab.PERIOD).assertIsSelected()
-        val calendar = compose.onNodeWithText("查看完整月历").performScrollTo().assertIsDisplayed()
+        val calendar = compose.onNodeWithContentDescription("切换至周历").performScrollTo().assertIsDisplayed()
         assertTrue(calendar.getUnclippedBoundsInRoot().bottom < period.getUnclippedBoundsInRoot().top)
         calendar.performTouchInput { click() }
-        compose.onNodeWithText("收起完整月历").assertExists()
+        compose.onNodeWithContentDescription("切换至月历").assertExists()
         pressBack()
         tab(PillboxTab.TODAY).assertIsSelected()
         compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
@@ -460,7 +644,8 @@ class TodayFlowTest {
     fun startsAFocusSessionFromTheTodayPage() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
-        compose.onNodeWithText("开始 25 分钟").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("本次 25 分钟").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("开始专注").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("进行中").performScrollTo().assertIsDisplayed()
     }
 
@@ -470,7 +655,14 @@ class TodayFlowTest {
         setup: (PillboxService) -> Unit = {},
     ) = launch(FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai")), startingIndex, setup)
 
-    private fun launch(clock: Clock, startingIndex: Int?, setup: (PillboxService) -> Unit): PillboxService {
+    private fun launch(
+        clock: Clock,
+        startingIndex: Int?,
+        setup: (PillboxService) -> Unit,
+        modifier: Modifier = Modifier,
+        fontScale: Float? = null,
+        wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    ): PillboxService {
         val pillbox = PillboxService(clock, store)
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         setup(pillbox)
@@ -488,12 +680,19 @@ class TodayFlowTest {
         )
         compose.setContent {
             inputMode = LocalInputModeManager.current
-            PillboxTheme {
-                PillboxApp(
-                    app.storage, pillbox, period, focus, clock,
-                    pendingDate = pendingDate.value,
-                    onDateHandled = { pendingDate.value = null },
-                )
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides (fontScale?.let { Density(density.density, it) } ?: density)) {
+                Box(modifier) {
+                    PillboxTheme {
+                        wrap {
+                            PillboxApp(
+                                app.storage, pillbox, period, focus, clock,
+                                pendingDate = pendingDate.value,
+                                onDateHandled = { pendingDate.value = null },
+                            )
+                        }
+                    }
+                }
             }
         }
         return pillbox

@@ -27,14 +27,19 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 表头和所有行一起滚动，窄屏也为每个等宽单元格留出独立的触控区域。 */
+/**
+ * 表头和所有行一起滚动，窄屏也为每个等宽单元格留出独立的触控区域。
+ * [columnRangeLabel] 接收可见首、末列的下标（从 0 开始），药板默认按列号标记。
+ */
 @Composable
 fun SevenColumnGrid(
     minCellWidth: Dp = 48.dp,
     selectedColumn: Int? = null,
+    columnRangeLabel: (Int, Int) -> String = { start, end -> "第 ${start + 1}–${end + 1} 列" },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -46,7 +51,7 @@ fun SevenColumnGrid(
         val range = scroll.maxValue
         fun offset(first: Int) = (first.coerceIn(0, last) * (range.toFloat() / last.coerceAtLeast(1))).roundToInt()
         val first by remember(range, last) {
-            derivedStateOf { (scroll.value.toFloat() / range.coerceAtLeast(1) * last).roundToInt() }
+            derivedStateOf { (scroll.value.toFloat() / range.coerceAtLeast(1) * last).roundToInt().coerceIn(0, last) }
         }
         LaunchedEffect(selectedColumn, range, last) {
             if (range != Int.MAX_VALUE && last > 0) {
@@ -62,7 +67,7 @@ fun SevenColumnGrid(
                         onClick = { scope.launch { scroll.animateScrollTo(offset(first - 1)) } },
                     ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "向前一列") }
                     Text(
-                        "第 ${first + 1}–${first + visible} 列",
+                        columnRangeLabel(first, first + visible - 1),
                         modifier = Modifier.weight(1f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
@@ -80,4 +85,14 @@ fun SevenColumnGrid(
             Column(grid, verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
         }
     }
+}
+
+/** 360 dp 屏幕上的两侧留白向下取整，避免因像素舍入挤掉第七个 48 dp 日期格。 */
+@Composable
+fun calendarPageInset(): Dp = with(LocalDensity.current) { 12.dp.toPx().toInt().toDp() }
+
+/** 周一为首列的周历和月历使用星期，避免把列号看成日期。 */
+fun weekdayRangeLabel(first: Int, last: Int): String {
+    val weekdays = "一二三四五六日"
+    return "周${weekdays[first]}至周${weekdays[last]}"
 }
