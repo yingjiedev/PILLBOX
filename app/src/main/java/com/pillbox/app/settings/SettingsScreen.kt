@@ -1,6 +1,7 @@
 package com.pillbox.app.settings
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,10 +24,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,20 +42,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.pillbox.app.BuildConfig
 import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
-import com.pillbox.app.update.AppUpdateSettings
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -83,6 +91,7 @@ fun SettingsScreen(
     dataOwner: DataOwner,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onCheckUpdates: (() -> Unit)? = null,
     focusStorageState: FocusStorageState = FocusStorageState.SAVED,
     pillStorageState: StorageState = StorageState.SAVED,
     periodStorageState: StorageState = StorageState.SAVED,
@@ -90,6 +99,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var settings by remember { mutableStateOf<PrivacySettings?>(null) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    val settingsScroll = rememberScrollState()
     var showClearDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -106,56 +117,72 @@ fun SettingsScreen(
         }
     }
 
+    BackHandler(enabled = showAbout) { showAbout = false }
+    val title = if (showAbout) "关于有时" else "设置"
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .semantics { paneTitle = title }
+            .verticalScroll(if (showAbout) rememberScrollState() else settingsScroll)
             .padding(horizontal = 12.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(modifier = Modifier.size(48.dp), onClick = onBack) {
+            IconButton(
+                modifier = Modifier.size(48.dp),
+                onClick = { if (showAbout) showAbout = false else onBack() },
+            ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
             }
-            Text("设置", style = MaterialTheme.typography.headlineLarge)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
         }
 
-        PrivacyCard(
-            settings = settings,
-            busy = busy,
-            onChange = { enabled ->
-                if (busy) return@PrivacyCard
-                val previous = settings ?: return@PrivacyCard
-                val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
-                busy = true
-                settings = updated
-                cleared = false
-                message = null
-                scope.launch {
-                    try {
-                        // 离开页面也要完成本次保存和通知撤回，避免仍显示旧详情。
-                        val hidden = withContext(NonCancellable + Dispatchers.IO) {
-                            privacySettings.upsertSettings(updated)
-                            enabled || runCatching { ReminderNotifier.hidePostedDetails(context) }.isSuccess
+        if (showAbout) {
+            AboutContent(
+                onCheckUpdates = onCheckUpdates,
+                busy = busy,
+                onClearRequested = { showClearDialog = true },
+            )
+        } else {
+            PrivacyCard(
+                settings = settings,
+                busy = busy,
+                onChange = { enabled ->
+                    if (busy) return@PrivacyCard
+                    val previous = settings ?: return@PrivacyCard
+                    val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
+                    busy = true
+                    settings = updated
+                    cleared = false
+                    message = null
+                    scope.launch {
+                        try {
+                            // 离开页面也要完成本次保存和通知撤回，避免仍显示旧详情。
+                            val hidden = withContext(NonCancellable + Dispatchers.IO) {
+                                privacySettings.upsertSettings(updated)
+                                enabled || runCatching { ReminderNotifier.hidePostedDetails(context) }.isSuccess
+                            }
+                            if (!hidden) message = "已关闭详细内容，请手动清除通知栏中的旧提醒。"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e(TAG, "隐私设置保存失败")
+                            settings = previous
+                            message = "设置保存失败，请重试。"
+                        } finally {
+                            busy = false
                         }
-                        if (!hidden) message = "已关闭详细内容，请手动清除通知栏中的旧提醒。"
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(TAG, "隐私设置保存失败")
-                        settings = previous
-                        message = "设置保存失败，请重试。"
-                    } finally {
-                        busy = false
                     }
-                }
-            },
-        )
-
-        DataCard(
-            busy = busy,
-            onClearRequested = { showClearDialog = true },
-        )
+                },
+            )
+            SettingsRow(
+                icon = Icons.Outlined.Info,
+                tint = PillboxColor.Accent,
+                title = "关于有时",
+                summary = "应用更新与本机数据",
+                onClick = { showAbout = true },
+            )
+        }
 
         val clearMessage = when {
             !cleared -> null
@@ -173,8 +200,6 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-
-        AppUpdateSettings()
     }
 
     if (showClearDialog) {
@@ -252,28 +277,24 @@ private enum class ClearOutcome {
 
 private const val TAG = "PillboxSettings"
 
-/** 隐私默认：锁屏通知是否展示详细内容。 */
 @Composable
-private fun PrivacyCard(
-    settings: PrivacySettings?,
-    busy: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    if (settings == null) {
-        CircularProgressIndicator(Modifier.padding(16.dp))
-        Text("正在读取设置")
-        return
-    }
-    val detailed = settings.showReminderDetailsOnLockScreen
+private fun LockScreenPreview(settings: PrivacySettings) {
     // 只用固定示例，不从用户药板提取预览内容。
     val preview = ReminderNotificationText.of(settings, LocalDate.of(2026, 12, 27), 14, PillKind.ACTIVE)
-    Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)) {
+    Box(Modifier.fillMaxWidth()) {
         Image(
             painterResource(R.drawable.lock_preview), null, Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
         )
         Column(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        .65f to PillboxColor.Surface.copy(alpha = 0f),
+                        1f to PillboxColor.Surface,
+                    ),
+                )
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -299,8 +320,27 @@ private fun PrivacyCard(
             }
         }
     }
+}
+
+/** 隐私默认：锁屏通知是否展示详细内容。 */
+@Composable
+private fun PrivacyCard(
+    settings: PrivacySettings?,
+    busy: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     PillboxCard {
-        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (settings == null) {
+            CircularProgressIndicator(Modifier.padding(16.dp))
+            Text("正在读取设置", Modifier.padding(start = 16.dp, bottom = 16.dp))
+            return@PillboxCard
+        }
+        val detailed = settings.showReminderDetailsOnLockScreen
+        LockScreenPreview(settings)
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             val stack = LocalDensity.current.fontScale > 1.3f
             val choice: @Composable (Boolean, Modifier) -> Unit = { detail, modifier ->
                 val selected = detailed == detail
@@ -339,32 +379,77 @@ private fun PrivacyCard(
 }
 
 @Composable
-private fun DataCard(
+private fun AboutContent(
+    onCheckUpdates: (() -> Unit)?,
     busy: Boolean,
     onClearRequested: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    PillboxCard {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Outlined.Shield, null, Modifier.size(30.dp), tint = PillboxColor.Focus)
-            Column(Modifier.weight(1f)) {
-                Text("本机数据", style = MaterialTheme.typography.titleMedium)
-                Text(if (expanded) "服药、出血、症状与专注记录只保存在本机，不参与云备份与设备迁移。" else "仅保存在本机",
-                    color = PillboxColor.OnSurfaceVariant)
-            }
-            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
-                if (expanded) "收起说明" else "查看存储说明")
-        }
-    }
+    SettingsRow(
+        icon = Icons.Outlined.SystemUpdate,
+        tint = PillboxColor.JournalAction,
+        title = "应用更新",
+        summary = if (onCheckUpdates == null) {
+            "${BuildConfig.VERSION_NAME} · 通过开发工具更新"
+        } else {
+            "当前版本 ${BuildConfig.VERSION_NAME}"
+        },
+        actionLabel = "检查更新",
+        onClick = onCheckUpdates,
+    )
+    SettingsRow(
+        icon = Icons.Outlined.Shield,
+        tint = PillboxColor.Focus,
+        title = "本机数据",
+        summary = "服药、出血、症状与专注记录仅保存在本机，不参与云备份与设备迁移。",
+    )
     PillboxCard {
         TextButton(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             enabled = !busy,
             onClick = onClearRequested,
         ) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            Text("清除本机数据", modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
+            Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
+            Text("清除本机数据", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    summary: String,
+    actionLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val stack = LocalDensity.current.fontScale > 1.3f
+    val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    PillboxCard {
+        Row(
+            Modifier.fillMaxWidth().then(action).heightIn(min = 72.dp).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.size(40.dp).background(tint.copy(alpha = .09f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = tint)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+                if (onClick != null && actionLabel != null && stack) {
+                    Text(actionLabel, color = tint, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (onClick != null && (actionLabel == null || !stack)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (actionLabel != null) Text(actionLabel, color = tint, style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Outlined.ChevronRight, null, tint = tint)
+                }
+            }
         }
     }
 }

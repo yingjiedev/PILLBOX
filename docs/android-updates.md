@@ -1,6 +1,8 @@
 # Android 应用内更新
 
-在「今日 → 设置 → 应用更新」可以查看当前版本、检查更新、阅读说明，再下载并启动 Android 安装器。若系统要求授权，在系统设置中允许此应用安装更新，返回后重新点「安装更新」。调试版通过开发工具更新。已安装 v0.2.0 的用户需从发布页下载首个带更新入口的正式 APK，直接覆盖安装即可保留本机记录。
+正式版每次新建主界面会话时异步检查一次。仅有兼容的新版本时在「今日」弹窗，离线、清单异常、系统不兼容或已是最新版时静默。点「稍后再说」或返回可关闭本次提示，旋转屏幕、切换页面和从后台恢复不会重复检查。下次重新启动可再次提示。
+
+「今日 → 设置 → 关于有时 → 应用更新」显示当前版本，点整行可直接检查。若启动检查仍在进行，手动检查沿用这次请求并显示进度和结果。阅读说明后，点「下载更新」才会下载 APK，校验通过后点「安装更新」启动 Android 安装器。若系统要求授权，在系统设置中允许此应用安装更新，返回后重新点「安装更新」。调试版通过开发工具更新。已安装 v0.2.0 的用户需从发布页下载首个带更新入口的正式 APK，直接覆盖安装即可保留本机记录。
 
 ## 两条发布渠道
 
@@ -11,9 +13,9 @@ MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，
 | GitHub Release | `github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json` | `github.com/yingjiedev/PILLBOX/releases/download/vX.Y.Z/PILLBOX-X.Y.Z.apk` |
 | CNB 国内镜像 | `cnb.cool/InterludeLab/Interlude/-/releases/latest/download/latest.json` | `cnb.cool/InterludeLab/Interlude/-/releases/download/vX.Y.Z/PILLBOX-X.Y.Z.apk` |
 
-GitHub 是默认首选源，正式 APK 中已配置 `InterludeLab/Interlude` 作为 CNB 镜像。用户可选择并保存首选源。首选清单请求出错、超时或无法解析时才使用备用源。合法清单显示已是最新时直接结束。镜像同步有延迟，用户也可以手动切换检查。下载失败时，备用渠道仍按已选版本的固定附件名请求，且必须通过同一大小和 SHA-256 校验。
+启动和手动检查均优先使用 CNB 镜像 `InterludeLab/Interlude`。镜像未配置、清单请求出错、超时或无法解析时自动尝试 GitHub。合法清单显示已是最新时直接结束。镜像同步可能有延迟，可稍后再检查。界面隐藏来源，忽略旧版保存的首选源。下载失败时，备用渠道仍按已选版本的固定附件名请求，且必须通过同一大小和 SHA-256 校验。
 
-更新仅在用户操作时请求公开 HTTPS 地址。请求携带发布附件路径，更新模块不读取药盒、经期、专注或提醒数据。只在应用私有缓存暂存 APK，通过 FileProvider 临时授权系统安装器读取。校验失败和取消下载会清理本次文件，开始下载时清理超过 24 小时的更新缓存。缓存和首选源设置遵守应用的禁用备份策略。系统覆盖安装仍沿用原有的 `MY_PACKAGE_REPLACED` 提醒恢复入口。
+正式版启动检查和手动检查仅通过 HTTPS 获取公开版本清单。请求携带发布附件路径，更新模块不读取药盒、经期、专注或提醒数据。只在应用私有缓存暂存 APK，通过 FileProvider 临时授权系统安装器读取。校验失败和取消下载会清理本次文件，开始下载时清理超过 24 小时的更新缓存。缓存遵守应用的禁用备份策略。系统覆盖安装仍沿用原有的 `MY_PACKAGE_REPLACED` 提醒恢复入口。
 
 ## GitHub 标签发版
 
@@ -26,7 +28,7 @@ GitHub 是默认首选源，正式 APK 中已配置 `InterludeLab/Interlude` 作
 | `ANDROID_KEY_ALIAS` | 正式签名密钥的别名 |
 | `ANDROID_KEY_PASSWORD` | 签名密钥的密码 |
 
-提高 Gradle 中的 `versionCode` 和 `versionName`，合并到 `main` 后，在相应提交上创建并推送 `vX.Y.Z` 标签。附注标签的正文作为更新说明，最多 2000 字符。轻量标签使用默认标题。
+提高 Gradle 中的 `versionCode` 和 `versionName`，合并到 `main` 后，在相应提交上创建并推送 `vX.Y.Z` 标签。附注标签的正文直接显示在更新弹窗，最多 2000 字符。请写用户可见的变化，省略镜像名称与发版细节。轻量标签使用默认标题。
 
 ```sh
 git tag -a v0.3.0 -m '更新说明'
@@ -54,11 +56,19 @@ git push origin refs/tags/v0.3.0
 1. 在 GitHub Actions 创建 `cnb-mirror` 环境，允许默认分支 `main` 和 `v*` 标签。在环境下添加 `CNB_TOKEN`，将 CNB 令牌的使用范围限于 `InterludeLab/Interlude`，授予 `repo-code:rw` 和 `repo-release:rw`。令牌仅供同步使用，APK 只包含镜像地址。
 2. 标签发版完成后会直接调用 `Mirror Android release to CNB`。GitHub 上手动发布或撤回时也会运行此工作流。CNB 标签统一指向其独立 `release-assets` 分支的空根提交，GitHub 源码、源码分支和提交历史留在 GitHub。镜像依次确认 APK、校验和、许可证和清单可公开下载，然后设置 CNB Latest。CNB 发布正文不追加外部链接。附件 `LICENSE.txt` 仅包含仓库的许可证原文。再次同步时，脚本会移除旧版自动追加的正文尾部链接，并仅在许可证附件与旧版生成内容完全一致时移除下载地址。其他人工编辑的内容会保留。凭据未配置时，工作流会显示提示并跳过镜像。
 3. GitHub Latest 变化时可在默认分支手动重跑，已验证的同名附件会复用。最新镜像被上游撤回时，工作流将其从 CNB Latest 移除，再同步当前正式版。
-4. 首次启用后，从国内网络匿名验证清单和 APK，再在支持双源的正式 APK 中选择 CNB 验证检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
+4. 首次启用后，从国内网络匿名验证清单和 APK，再在正式 APK 中验证默认检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
 
 迁移镜像仓库时，GitHub Actions 仓库变量 `CNB_REPOSITORY` 与构建参数 `-PpillboxCnbRepository=<公开 CNB 仓库路径>` 使用同一新路径。
 
-## 开发验证
+## 启动检查与设置页复验
+
+Android 15（API 35）模拟器，合成记录。启动提示用独立测试包和合成版本号 0.2.0 读取已发布的 0.3.0 清单。设置和关于页用测试证书签名的 0.3.0 Release 构建复验。
+
+- 360 × 800 dp、字号 1.0 下，冷启动进入「今日」后显示[新版提示](screenshots/android-updates/auto-startup.png)。点「稍后再说」关闭，返回首页未重复弹窗。旧版发布说明正文提及镜像名称，应用没有来源标签或选择器。
+- [设置首屏](screenshots/android-updates/auto-settings.png)把锁屏预览、提醒选项和说明放在同一张卡片内。切换到[详细提醒](screenshots/android-updates/settings-detail.png)后，卡片上方显示示例日期和药片信息。[关于有时](screenshots/android-updates/auto-about.png)显示版本、本机数据说明和清除入口。键盘焦点可移到应用更新。飞行模式下手动检查显示[重试入口](screenshots/android-updates/auto-offline.png)，恢复联网后重试得到[已是最新版](screenshots/android-updates/auto-current.png)。系统返回键可取消清除确认，再逐级返回设置和今日。
+- 320 × 720 dp、字号 2.0 下，滚动到[关于有时入口](screenshots/android-updates/auto-narrow-settings.png)，点开后[更新与数据说明](screenshots/android-updates/auto-narrow-about.png)均可见。左上角返回后保留设置页滚动位置。两种视口下各通过 17 项设置和更新测试，覆盖提醒切换、清除确认、长说明、断网、请求复用、取消下载和安装授权重试。检查了触控尺寸和选中语义，TalkBack 朗读和厂商真机安装待复验。
+
+## v0.3.0 开发验证
 
 - Android 15（API 35）模拟器验证了正式构建的设置入口、飞行模式下的重试和返回今日页。使用合成发布清单复验了 320 dp 窄屏、2.0 字号、来源选中状态和主要操作的 48 dp 触控区域。
 - 使用同一测试证书签名的 0.2.0 与 0.3.0 调试构建，验证了系统安装授权和覆盖安装。升级后读回药板、服药、出血、症状、专注和提醒设置，系统闹钟重新按合成计划排期。
