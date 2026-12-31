@@ -241,6 +241,30 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("经期健康").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun referencePainPanelAndEmptyStateUseSameSyntheticDate() {
+        val date = LocalDate.parse("2026-12-30")
+        periodStore.save(PeriodRecords(symptoms = listOf(
+            SymptomDay(date, pain = PainLevel.MILD, mood = MoodLevel.CALM, energy = EnergyLevel.MEDIUM),
+        )))
+        launchAt("2026-12-30T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        compose.onNodeWithText("痛经舒缓知识").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-a2")
+        compose.onNodeWithText("痛经舒缓知识").performClick()
+        compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-empty")
+        pressBack()
+        tap("无痛经")
+        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-none")
+        assertEquals(PainLevel.NONE, periodStore.records.value.symptoms.single().pain)
+    }
+
     private fun closeSheet() {
         compose.onNodeWithContentDescription("关闭状态快记")
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()

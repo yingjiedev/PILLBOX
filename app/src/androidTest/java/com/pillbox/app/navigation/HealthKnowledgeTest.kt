@@ -45,6 +45,8 @@ class HealthKnowledgeTest {
         }
         compose.onNodeWithText("合成测试标题").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("合成测试正文").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        captureHealthScreenshot("synthetic-article")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("合成测试正文").performScrollTo().assertIsDisplayed()
 
