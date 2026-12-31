@@ -30,10 +30,13 @@ class HealthTopicTest {
             HealthTopic.PAIN.browse(bundled, now).cards.map { it.id })
         assertEquals(setOf("BLEED_REVIEW", "HABIT_ACTIVITY", "HABIT_SLEEP"),
             HealthTopic.PERIOD.browse(bundled, now).cards.map { it.id }.toSet())
-        for (topic in listOf(HealthTopic.MEDICATION, HealthTopic.RELAX)) {
-            assertTrue(topic.browse(bundled, now).cards.isEmpty())
-            assertTrue(topic.browse(bundled, now).sources.isEmpty())
-        }
+        val medication = HealthTopic.MEDICATION.browse(bundled, now)
+        assertEquals(setOf("PILL_VERIFY", "PILL_CONCERN", "PILL_YAZ_LABEL"), medication.cards.map { it.id }.toSet())
+        assertEquals(medication.cards.flatMap { it.sourceIds }.toSet(), medication.sources.map { it.id }.toSet())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now).cards.isEmpty())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now).sources.isEmpty())
+        assertTrue(HealthTopic.MEDICATION.browse(bundled, now.plusYears(1)).cards.isEmpty())
+        assertTrue(HealthTopic.MEDICATION.browse(bundled, now.minusDays(1)).cards.isEmpty())
     }
 
     @Test fun reviewedCardAndEvidenceDisappearFromTopicOnExpiryOrWithdrawal() {
@@ -53,6 +56,18 @@ class HealthTopicTest {
         assertTrue(HealthTopic.PAIN.browse(candidate, now.plusDays(1)).sources.isEmpty())
         assertTrue(HealthTopic.PAIN.browse(candidate.copy(cards = listOf(
             synthetic.copy(status = HealthCardStatus.WITHDRAWN))), now).cards.isEmpty())
+    }
+
+    @Test fun yazLabelLiteracyIsConditionalAndNotProductTreatment() {
+        val visible = HealthTopic.MEDICATION.browse(bundled, now)
+        val card = visible.cards.single { it.id == "PILL_YAZ_LABEL" }
+        assertEquals(setOf(HealthApplicability.GENERAL), card.applicability)
+        assertTrue(card.actionText.startsWith("如果你使用的是拜耳原研优思悦"))
+        assertTrue(card.precautions.contains("尚未核验"))
+        assertTrue(card.precautions.contains("不能识别实际药品"))
+        assertEquals(setOf("M13", "M14"), card.sourceIds.toSet())
+        assertTrue(visible.sources.single { it.id == "M14" }.urls.contains("https://www.bayer.com.cn/zh-cn/contact-us"))
+        assertFalse(visible.cards.any { it.id == "PILL_PLAN" || it.id == "PILL_KNOWLEDGE" })
     }
 
     @Test fun topicNeverTreatsLocaleOrExistingMedicationBoardAsConfirmation() {

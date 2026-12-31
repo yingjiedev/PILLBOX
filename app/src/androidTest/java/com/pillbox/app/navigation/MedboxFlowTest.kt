@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -324,6 +325,82 @@ class MedboxFlowTest {
         compose.onNodeWithText("用药知识").performScrollTo().assertIsDisplayed()
         assertEquals(before, store.records.value)
         compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible() {
+        launchAt("2026-12-31T02:00:00Z", startingIndex = 13)
+        openTab(PillboxTab.MEDBOX)
+        val before = store.records.value
+        compose.onNodeWithText("用药知识").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("用药请遵医嘱及随药说明书，不要依据本应用自行调整药量。")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("用药疑问与紧急求助").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("若突然胸痛", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("用药疑问与紧急求助").performScrollTo()
+        captureHealthScreenshot("h2-medication-overview")
+        compose.onNodeWithText("查看注意事项与来源").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("及时寻求帮助").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("以上信号不是完整", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-medication-help")
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("M08 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("尚未记录，先核实")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("尚未记录，先核实").performScrollTo().performClick()
+        compose.onNodeWithText("提醒和打卡是记录工具", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("尚未记录，先核实").performScrollTo()
+        captureHealthScreenshot("h2-medication-article")
+        compose.onNodeWithText("核实前准备（示例）").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-medication-example")
+        compose.onNodeWithText("未记录不等于漏服", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("M13 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-entry")
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performClick()
+        compose.onNodeWithText("如果你使用的是拜耳原研优思悦", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-article")
+        compose.onNodeWithText("拿到新药盒时核对").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本内容仅帮助核对信息", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-limits")
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("M14 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("按已确认的计划记录").assertDoesNotExist()
+        compose.onNodeWithText("了解药板与说明书").assertDoesNotExist()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("健康建议，仅供参考")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun h2GeneralMedicationEducationIsAvailableWithoutABoard() {
+        launchAt("2026-12-31T02:00:00Z")
+        openTab(PillboxTab.MEDBOX)
+        val before = store.records.value
+        compose.onNodeWithText("用药知识").performScrollTo().performClick()
+        compose.onNodeWithText("用药疑问与紧急求助").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("尚未记录，先核实").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("按已确认的计划记录").assertDoesNotExist()
+        compose.onNodeWithText("了解药板与说明书").assertDoesNotExist()
+        compose.onNodeWithText("返回原页面").performClick()
+        compose.onNodeWithText("还没有设置药板").performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
     }
 
     private fun launchAt(
