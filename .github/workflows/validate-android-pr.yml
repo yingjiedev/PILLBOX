@@ -118,9 +118,10 @@ jobs:
           done
           "$adb" shell getprop sys.boot_completed | grep -q 1 || { cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; }
           "$adb" shell svc power stayon true
-          "$adb" shell input keyevent 224
+          # No injected wake/menu keys while Quickstep is still drawing its first window.
+          # Two disposable AVDs reported launcher ANRs before instrumentation because a
+          # key arrived without a focused window. Use window-manager dismissal instead.
           "$adb" shell wm dismiss-keyguard
-          "$adb" shell input keyevent 82
           "$adb" shell wm size 750x1634
           "$adb" shell wm density 320
           "$adb" shell settings put system font_scale 1.0
@@ -131,7 +132,26 @@ jobs:
           "$adb" install "$RUNNER_TEMP/pillbox-apks/androidTest/debug/app-debug-androidTest.apk"
           nohup "$adb" logcat -v threadtime > "$RUNNER_TEMP/device-logcat.txt" 2>&1 &
           free -h
-          sleep 15
+          # Boot completion is not launcher readiness. Let the launcher draw and
+          # acquire real input focus before any instrumentation starts.
+          "$adb" shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+          ready=false
+          for attempt in $(seq 1 45); do
+            windows=$("$adb" shell dumpsys window)
+            if grep -Eq 'mCurrentFocus=Window\{[^}]*com.android.launcher3/' <<< "$windows" &&
+               ! grep -q 'Application Not Responding:' <<< "$windows"; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$ready" == true ]]
+          sleep 5
+          "$adb" logcat -d -s ActivityManager:E > "$RUNNER_TEMP/boot-activity-errors.txt"
+          if grep -q 'ANR in com.android.launcher3' "$RUNNER_TEMP/boot-activity-errors.txt"; then
+            echo "Launcher ANR before test start; emulator is not a valid test environment"
+            exit 1
+          fi
       - name: Run instrumentation against compiled APKs
         env:
           TEST_CLASSES: ${{ matrix.classes }}
@@ -156,7 +176,9 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           for name in pain-a2 pain-empty pain-none synthetic-article h1-pain-overview h1-article h1-article-safety h1-article-sources h1-record-example h1-period-overview h1-bleed-example; do
             "$adb" exec-out run-as com.pillbox.app.debug cat "files/health-qa/$name.png" > "$RUNNER_TEMP/health-qa/$name.png"
-            test -s "$RUNNER_TEMP/health-qa/$name.png"
+            # adb exec-out can return error text with exit zero. Verify the PNG
+            # header, not just a nonempty file, before treating it as evidence.
+            python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n", sys.argv[1]' "$RUNNER_TEMP/health-qa/$name.png"
           done
       - name: Narrow viewport and enlarged text
         if: matrix.group == 'health'
