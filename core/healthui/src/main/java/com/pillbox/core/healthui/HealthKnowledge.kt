@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -43,8 +44,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -272,15 +271,21 @@ fun HealthKnowledgeDialog(
 
 @Composable
 private fun Notice(topic: HealthTopic) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F1F4))
-            .drawBehind { drawRect(Rose, size = Size(3.dp.toPx(), size.height)) }
-            .padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF6F2F4))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text(HealthEducationNotice.TITLE, color = Rose,
-            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = Rose)
+            Text(HealthEducationNotice.TITLE, Modifier.weight(1f), color = Rose,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        }
         Text(HealthEducationNotice.TEXT, color = PillboxColor.OnSurface,
             style = MaterialTheme.typography.bodySmall, lineHeight = 18.sp)
         if (topic == HealthTopic.MEDICATION) {
