@@ -9,8 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal interface UpdateClient {
-    val sources: List<UpdateSource>
-    suspend fun check(preferred: UpdateSource): CheckedUpdate
+    suspend fun check(): CheckedUpdate
     suspend fun download(update: CheckedUpdate, onProgress: (Int) -> Unit): File
 }
 
@@ -22,11 +21,9 @@ internal class AppUpdateService(
     private val verifyApk: (File, UpdateRelease) -> Unit,
     private val transfer: UpdateTransfer = UpdateHttp(),
 ) : UpdateClient {
-    override val sources = endpoints.map { it.source }
-
-    override suspend fun check(preferred: UpdateSource): CheckedUpdate = withContext(Dispatchers.IO) {
+    override suspend fun check(): CheckedUpdate = withContext(Dispatchers.IO) {
         var failure: IOException = UpdateNotPublished()
-        for (endpoint in ordered(preferred)) {
+        for (endpoint in endpoints) {
             ensureActive()
             try {
                 val release = UpdateRelease.parse(transfer.manifest(endpoint))

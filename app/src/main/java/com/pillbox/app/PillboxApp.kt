@@ -53,6 +53,8 @@ import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
+import com.pillbox.app.update.UpdateDialog
+import com.pillbox.app.update.updateViewModel
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.designsystem.component.PillboxFloatingBar
 import com.pillbox.core.designsystem.component.PillboxPageBackground
@@ -150,6 +152,14 @@ fun PillboxApp(
         navController.currentBackStackEntryFlow.first()
         navController.navigate(PillboxRoute.pillboxDate(date))
         onDateHandled()
+    }
+
+    val updates = updateViewModel()
+    if (updates != null) {
+        UpdateDialog(
+            model = updates,
+            allowPrompt = currentDestination?.route == PillboxRoute.TODAY && pendingDate == null,
+        )
     }
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
@@ -357,6 +367,7 @@ fun PillboxApp(
                     composable(PillboxRoute.SETTINGS) {
                         SettingsScreen(
                             privacySettings = storage.privacySettings,
+                            onCheckUpdates = updates?.let { it::checkManually },
                             dataOwner = storage.dataOwner,
                             focusStorageState = storageState,
                             pillStorageState = pillState,

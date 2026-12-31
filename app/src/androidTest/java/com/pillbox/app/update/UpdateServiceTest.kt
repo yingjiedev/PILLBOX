@@ -24,25 +24,30 @@ class UpdateServiceTest {
     private val endpoints = UpdateEndpoint.configured("example/PILLBOX")
 
     @Test
-    fun checksPreferredSourceAndFallsBackOnInvalidManifest() = runBlocking {
+    fun missingMirrorConfigurationUsesGithub() {
+        assertEquals(listOf(UpdateSource.GITHUB), UpdateEndpoint.configured("").map { it.source })
+    }
+
+    @Test
+    fun checksCnbAndFallsBackOnInvalidManifest() = runBlocking {
         val transfer = FakeTransfer { if (it == UpdateSource.CNB) "invalid" else manifest }
-        assertEquals(UpdateSource.GITHUB, service(transfer).check(UpdateSource.CNB).source)
+        assertEquals(UpdateSource.GITHUB, service(transfer).check().source)
         assertEquals(listOf(UpdateSource.CNB, UpdateSource.GITHUB), transfer.checks)
     }
 
     @Test
-    fun currentPreferredManifestDoesNotFallBackOrDowngrade() = runBlocking {
+    fun currentCnbManifestDoesNotFallBackOrDowngrade() = runBlocking {
         val transfer = FakeTransfer { manifest.replace("\"versionCode\":3", "\"versionCode\":1") }
-        assertEquals(CheckedUpdate(UpdateSource.CNB, UpdateStatus.Current), service(transfer).check(UpdateSource.CNB))
+        assertEquals(CheckedUpdate(UpdateSource.CNB, UpdateStatus.Current), service(transfer).check())
         assertEquals(listOf(UpdateSource.CNB), transfer.checks)
     }
 
     @Test
     fun missingManifestsHaveTheirOwnResultAndIncompatibleVersionCannotDownload() {
         val missing = FakeTransfer { throw UpdateNotPublished() }
-        assertThrows(UpdateNotPublished::class.java) { runBlocking { service(missing).check(UpdateSource.GITHUB) } }
+        assertThrows(UpdateNotPublished::class.java) { runBlocking { service(missing).check() } }
         val incompatible = FakeTransfer { manifest.replace("\"minSdk\":26", "\"minSdk\":36") }
-        assertTrue(runBlocking { service(incompatible).check(UpdateSource.GITHUB).status } is UpdateStatus.Incompatible)
+        assertTrue(runBlocking { service(incompatible).check().status } is UpdateStatus.Incompatible)
         assertTrue(incompatible.downloads.isEmpty())
     }
 
@@ -56,7 +61,7 @@ class UpdateServiceTest {
             assertArrayEquals(bytes, file.readBytes())
             verified++
         }
-        val checked = client.check(UpdateSource.CNB)
+        val checked = client.check()
         val downloaded = client.download(checked) {}
         assertEquals(listOf(UpdateSource.CNB, UpdateSource.GITHUB), transfer.downloads)
         assertEquals(listOf(downloaded), cache.root.listFiles()?.toList())
@@ -68,9 +73,9 @@ class UpdateServiceTest {
         val transfer = FakeTransfer { manifest }
         var reject = true
         val client = service(transfer) { _, _ -> if (reject) throw RejectedApk() }
-        val checked = client.check(UpdateSource.GITHUB)
+        val checked = client.check()
         assertThrows(RejectedApk::class.java) { runBlocking { client.download(checked) {} } }
-        assertEquals(listOf(UpdateSource.GITHUB), transfer.downloads)
+        assertEquals(listOf(UpdateSource.CNB), transfer.downloads)
         assertTrue(cache.root.listFiles().orEmpty().isEmpty())
         reject = false
         assertTrue(client.download(checked) {}.isFile)
@@ -82,8 +87,8 @@ class UpdateServiceTest {
         assertThrows(InvalidRelease::class.java) { UpdateRelease.parse(manifest.replace("\"versionCode\":3", "\"versionCode\":\"3\"")) }
         assertThrows(InvalidRelease::class.java) { UpdateRelease.parse(manifest.replace("0.3.0", "0.3.0/../../")) }
         val release = UpdateRelease.parse(manifest)
-        assertEquals("https://cnb.cool/example/PILLBOX/-/releases/download/v0.3.0/PILLBOX-0.3.0.apk", endpoints[1].apkUrl(release))
-        assertEquals("https://github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json", endpoints[0].manifestUrl)
+        assertEquals("https://cnb.cool/example/PILLBOX/-/releases/download/v0.3.0/PILLBOX-0.3.0.apk", endpoints[0].apkUrl(release))
+        assertEquals("https://github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json", endpoints[1].manifestUrl)
     }
 
     private fun service(transfer: UpdateTransfer, verifier: (File, UpdateRelease) -> Unit = { _, _ -> }) =

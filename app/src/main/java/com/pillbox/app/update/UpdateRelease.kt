@@ -11,10 +11,7 @@ private const val MAX_VERSION_CODE = 2_100_000_000L
 private val stableVersion = Regex("(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8})){2}")
 private val sha256Hex = Regex("[0-9a-f]{64}")
 
-internal enum class UpdateSource(val title: String) {
-    GITHUB("GitHub"),
-    CNB("CNB 国内镜像"),
-}
+internal enum class UpdateSource { CNB, GITHUB }
 
 internal data class UpdateRelease(
     val versionName: String,
@@ -90,10 +87,10 @@ internal class UpdateEndpoint(val source: UpdateSource, private val base: String
         private val cnbHosts = setOf("cnb.cool", "asset.cnb.cool")
 
         fun configured(cnbRepository: String): List<UpdateEndpoint> = buildList {
-            add(UpdateEndpoint(UpdateSource.GITHUB, GITHUB_RELEASES))
             if (cnbRepository.isNotEmpty()) {
                 add(UpdateEndpoint(UpdateSource.CNB, "https://cnb.cool/$cnbRepository/-/releases"))
             }
+            add(UpdateEndpoint(UpdateSource.GITHUB, GITHUB_RELEASES))
         }
     }
 }
