@@ -31,6 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Prepare Android SDK
         run: |
           set -euo pipefail
@@ -47,11 +48,24 @@ jobs:
           emulator="$ANDROID_HOME/emulator/emulator"
           adb="$ANDROID_HOME/platform-tools/adb"
           "$sdkmanager" 'system-images;android-35;google_apis;x86_64'
-          echo no | "$avdmanager" create avd --force --name pillbox-pr --package 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          # sdkmanager/avdmanager and emulator have different default home discovery on hosted runners.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pillbox-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$avdmanager" create avd --force --name pillbox-pr --path "$ANDROID_AVD_HOME/pillbox-pr.avd" --package 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          test -f "$ANDROID_AVD_HOME/pillbox-pr.ini"
+          "$emulator" -list-avds | grep -Fx pillbox-pr
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          "$emulator" -accel-check
+          "$adb" start-server
           nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
-          timeout 360 "$adb" wait-for-device
-          timeout 360 bash -c 'until "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          emulator_pid=$!
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; fi
+            if "$adb" shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          "$adb" shell getprop sys.boot_completed | grep -q 1 || { cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; }
           "$adb" shell input keyevent 82
           # Exact design viewport (750 physical px at density 2) and normal text first.
           "$adb" shell wm size 750x1634
