@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.CalendarDateField
@@ -143,6 +145,8 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
             }
         },
         confirmButton = {
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
             TextButton(onClick = {
                 val date = parseDate(dateText)
                 val time = runCatching { LocalTime.parse(timeText.trim()) }.getOrNull()
@@ -163,10 +167,24 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
                         }
                     }
                 }
-                if (error == null) onClose()
+                if (error == null) {
+                    // Close the editor's own IME before replacing its Dialog window.
+                    // Otherwise a late IME animation may consume the next system Back.
+                    focus.clearFocus(force = true)
+                    keyboard?.hide()
+                    onClose()
+                }
             }) { Text("保存记录") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("取消") } },
+        dismissButton = {
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            TextButton(onClick = {
+                focus.clearFocus(force = true)
+                keyboard?.hide()
+                onClose()
+            }) { Text("取消") }
+        },
     )
 }
 

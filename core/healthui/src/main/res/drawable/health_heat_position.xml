@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="168dp"
+    android:viewportWidth="320" android:viewportHeight="168">
+    <!-- Original patient-education diagram: supported sitting, covered heat source on lower abdomen.
+         Position only, not a prescribed treatment posture. All wording is accessible Compose text. -->
+    <path android:fillColor="#F7F4F5" android:pathData="M0,0H320V168H0Z"/>
+    <!-- simple chair and cushion -->
+    <path android:fillColor="#E8DDE2" android:strokeColor="#AB929C" android:strokeWidth="1.2" android:pathData="M76,30Q67,30 68,40L77,132Q78,140 88,140H218Q228,140 228,131V126Q228,121 218,120H113L99,40Q97,30 87,30Z"/>
+    <path android:strokeColor="#AB929C" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M91,140L87,158M208,140L212,158"/>
+    <!-- seated person clothed, left-to-right slight three-quarter silhouette -->
+    <path android:fillColor="#644F58" android:pathData="M99,22Q103,4 124,5Q146,5 149,26L149,43Q150,53 143,59L119,54L100,45Q96,38 99,22Z"/>
+    <path android:fillColor="#F2D2BE" android:strokeColor="#AF8576" android:strokeWidth="1.1" android:pathData="M111,21Q119,14 137,18L143,26V36Q142,45 133,48L134,59L115,59L116,46Q107,42 107,33Z"/>
+    <path android:strokeColor="#6D4E49" android:strokeWidth="1.1" android:strokeLineCap="round" android:pathData="M130,28L133,28M139,34L136,35"/>
+    <!-- relaxed back and clothed torso -->
+    <path android:fillColor="#F9E9E9" android:strokeColor="#9E7885" android:strokeWidth="1.25" android:pathData="M114,54Q105,53 97,61Q91,69 98,85L107,109Q110,121 125,125L162,126Q174,123 172,111L157,79Q154,62 135,55Q126,62 114,54Z"/>
+    <!-- trousers and bent legs on seat -->
+    <path android:fillColor="#C9B8C6" android:strokeColor="#8D7888" android:strokeWidth="1.2" android:pathData="M114,126Q137,129 157,126Q177,122 192,123L209,130Q217,134 218,142L223,159H200L191,145L160,145Q130,145 117,138Q109,133 114,126Z"/>
+    <path android:strokeColor="#8D7888" android:strokeWidth="1.1" android:strokeLineCap="round" android:pathData="M148,142L176,136Q190,130 200,136"/>
+    <!-- navel reference marked on shirt, heat pack below, visibly wrapped in a cloth -->
+    <path android:strokeColor="#9E7885" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M145,91Q147,94 149,92"/>
+    <path android:fillColor="#E9C6CE" android:strokeColor="#986173" android:strokeWidth="1.4" android:pathData="M124,100Q124,96 129,96L154,96Q160,97 163,101L171,118Q173,125 167,128L135,129Q130,128 127,122Z"/>
+    <path android:fillColor="#C88498" android:strokeColor="#98566E" android:strokeWidth="1.1" android:pathData="M136,99Q136,93 139,92L148,92Q152,92 152,97L155,100L155,108L136,108Z"/>
+    <path android:strokeColor="#986173" android:strokeWidth="1.15" android:strokeLineCap="round" android:pathData="M129,108L165,108M131,112L167,112M134,124L165,124"/>
+    <!-- relaxed arm and hand beside the cloth, no pressure -->
+    <path android:fillColor="#F9E9E9" android:strokeColor="#9E7885" android:strokeWidth="1.25" android:pathData="M103,61Q95,66 96,79L103,104Q105,109 110,113L126,119L131,109L118,102L113,74Q110,63 103,61Z"/>
+    <path android:fillColor="#F2D2BE" android:strokeColor="#AF8576" android:strokeWidth="1.1" android:pathData="M129,110L142,112Q146,113 146,116Q146,119 142,120L126,119Z"/>
+    <!-- crisp callout lines identify bag and towel; text remains outside drawing for scaling -->
+    <path android:strokeColor="#8D2850" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M166,106L205,73H269V69"/>
+    <path android:fillColor="#8D2850" android:pathData="M164,106a2,2 0,1 0,4 0a2,2 0,1 0,-4 0"/>
+    <!-- inset: covered pack shown alone, cloth boundary and pack interior -->
+    <path android:fillColor="#FFFDFE" android:strokeColor="#CEBBC2" android:strokeWidth="1" android:pathData="M239,26Q235,26 235,30V65Q235,69 239,69H298Q302,69 302,65V30Q302,26 298,26Z"/>
+    <path android:fillColor="#E9C6CE" android:strokeColor="#986173" android:strokeWidth="1.1" android:pathData="M250,42Q250,36 255,36H282Q287,36 287,42V60H250Z"/>
+    <path android:fillColor="#C88498" android:strokeColor="#98566E" android:strokeWidth="1" android:pathData="M263,38V32H274V38Q280,40 280,45V48H257V45Q257,40 263,38Z"/>
+    <path android:strokeColor="#986173" android:strokeWidth="1.1" android:pathData="M250,49H287M250,53H287M250,57H287"/>
+</vector>

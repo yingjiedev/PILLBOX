@@ -2,12 +2,19 @@ package com.pillbox.core.model.health
 
 import java.time.LocalDate
 
-/** Candidate copy from #73. Never render these drafts to end users. */
+/** Bundled, editor-reviewed general education and unpublished candidates from #73. */
 object BundledHealthContent {
     private val reviewedDraft = HealthContentReview(sourceCheckedAt = LocalDate.of(2026, 12, 30))
+    // H1 evidence/editorial review of general education (not independent clinical certification).
+    // The draft PR requires maintainer acceptance before merging or distribution.
+    private val reviewedH1 = HealthContentReview(
+        sourceCheckedAt = LocalDate.of(2026, 12, 31),
+        editorApprovedAt = LocalDate.of(2026, 12, 31),
+        reviewDue = LocalDate.of(2027, 12, 31),
+    )
     val catalog = HealthContentCatalog(
         schemaVersion = 1,
-        catalogVersion = "0.1.0",
+        catalogVersion = "0.2.0",
         locale = "zh-CN",
         sources = listOf(
         HealthEvidence("P01", "Yuan 等，2026，Frontiers in Medicine，热疗系统综述/Meta，DOI 10.3389/fmed.2025.1730505，SR", listOf("https://doi.org/10.3389/fmed.2025.1730505"),
@@ -26,7 +33,7 @@ object BundledHealthContent {
             "多观察性研究，方向不明，不能宣称睡眠改善痛经；日记供讨论"),
         HealthEvidence("P08", "2025，活动与痛经/PMS的观察研究综述，PMID 40766994，SR of OBS", listOf("https://pubmed.ncbi.nlm.nih.gov/40766994/"),
             "低质量、多横断面；关联非因果，不能将活动作为预测疾病或周期的指标"),
-        HealthEvidence("P09", "NHS Period pain、Pelvic pain，E；CDC Heavy menstrual bleeding，E", listOf("https://www.nhs.uk/symptoms/period-pain/", "https://www.nhs.uk/symptoms/pelvic-pain/", "https://www.cdc.gov/female-blood-disorders/about/heavy-menstrual-bleeding.html"),
+        HealthEvidence("P09", "NHS Period pain、Pelvic pain、Period problems、Heat and ice；CDC Heavy menstrual bleeding；Somerset Trading Standards 热水袋安全，E", listOf("https://www.nhs.uk/symptoms/period-pain/", "https://www.nhs.uk/symptoms/pelvic-pain/", "https://www.cdc.gov/female-blood-disorders/about/heavy-menstrual-bleeding.html", "https://www.nhs.uk/conditions/periods/period-problems/", "https://www.sfh-tr.nhs.uk/services/fracture-clinic-physiotherapy/general-advice/heat-and-ice/", "https://www.somerset.gov.uk/news/now-its-getting-colder-have-you-dug-out-your-hot-water-bottle-here-are-a-few-things-to-remember/", "https://midsuffolk.gov.uk/documents/d/mid-suffolk/warm-well"),
             "英美患者教育，用于拟议求助入口内容依据，本地急救渠道和中文措辞必须复核；不做完整临床分诊、不因没有填写危险症状而提示安全"),
         HealthEvidence("P10", "WHO Physical activity，G/E", listOf("https://www.who.int/europe/news-room/fact-sheets/item/physical-activity/"),
             "不作为痛经治疗或人人必须达到的目标，结合本人情况和专业建议"),
@@ -72,9 +79,9 @@ object BundledHealthContent {
             "异质性大、非App风险率；需允许停止、替代练习和专业求助"),
         HealthEvidence("E09", "WHO 2020 Doing What Matters in Times of Stress，E；NCCIH Mindfulness: effectiveness and safety，E；NHS PMDD，E", listOf("https://www.who.int/publications/i/item/9789240003927/", "https://www.nccih.nih.gov/health/meditation-and-mindfulness-effectiveness-and-safety", "https://www.nhs.uk/conditions/pmdd-premenstrual-dysphoric-disorder/", "https://en.nhc.gov.cn/2025-02/14/c_86388.htm"),
             "用自行原创中文练习、避免直接复制手册；心理危机优先求助，无自诊。中国12356心理援助官方线索：国家卫健委 2025，上线前核对实际地区可用性，非急救替代"),
-        HealthEvidence("H01", "Bull 等，WHO 2020活动指南，BJSM，10.1136/bjsports-2020-102955，G", listOf("https://bjsm.bmj.com/content/54/24/1451"),
+        HealthEvidence("H01", "Bull 等，WHO 2020活动指南，BJSM，10.1136/bjsports-2020-102955，G", listOf("https://bjsm.bmj.com/content/54/24/1451", "https://www.who.int/news-room/fact-sheets/detail/physical-activity"),
             "一般成人每周150–300min中等或75–150min高强度等效、有力量活动每周至少2天；因人循序渐进。用户自己定目标，年龄不明/孕产/有医嘱限制不自动套用。"),
-        HealthEvidence("H02", "Watson 等，AASM/SRS 2015成人睡眠共识，DOI 10.5664/jcsm.4758，G", listOf("https://pmc.ncbi.nlm.nih.gov/articles/PMC4442216/"),
+        HealthEvidence("H02", "Watson 等，AASM/SRS 2015成人睡眠共识，DOI 10.5664/jcsm.4758，G", listOf("https://pmc.ncbi.nlm.nih.gov/articles/PMC4442216/", "https://www.cdc.gov/sleep/about/"),
             "健康18–60成人规律≥7小时的一般建议；不是个人处方或诊断。按7日有记录中位数/覆盖率展示。"),
         HealthEvidence("H03", "FIGO 2018术语 DOI 10.1002/ijgo.12666，G；2023综述 DOI 10.1002/ijgo.14946", listOf("https://doi.org/10.1002/ijgo.12666", "https://pmc.ncbi.nlm.nih.gov/articles/PMC10952771/"),
             "自然周期成人的出血频率/时长/规律性参考（24–38日，连续出血≤8日，规律性年龄相关）；不适用于妊娠、产后、激素避孕等场景。App不以阈值判疾病，优思悦仅展示实际出血。"),
@@ -82,7 +89,7 @@ object BundledHealthContent {
             "周期并非恒定28天，数据由自报/应用使用行为影响；首项排除未识别排卵周期、厂商资助。不能单靠记录或药板预测排卵。"),
         HealthEvidence("H05", "Johnson 等，2018，PMID 29749274，DOI 10.1080/03007995.2018.1475348，OBS；Worsfold 等，周期跟踪App测试，PMID 34629005", listOf("https://pubmed.ncbi.nlm.nih.gov/29749274/", "https://doi.org/10.1080/03007995.2018.1475348", "https://pubmed.ncbi.nlm.nih.gov/34629005/"),
             "同一周期长度的排卵日仍有变异；5组虚构画像/10款App的测试显示预测差异，36项排卵预测仅3项准确。仅按长度预测排卵不可依赖。维持非避孕工具定位。"),
-        HealthEvidence("H06", "宫颈癌筛查中国七学会2023指南，原文，G；国家卫健委2022公共筛查项目，G", listOf("https://www.sciencedirect.com/science/article/pii/S2667164623000891", "https://www.nhc.gov.cn/fys/c100078/202201/e4209b0a6e604f6aba3e793d8eddebf3/files/1733998298755_31891.pdf"),
+        HealthEvidence("H06", "宫颈癌筛查中国七学会2023指南，原文，G；国家卫健委2022公共筛查项目，G", listOf("https://www.who.int/news-room/fact-sheets/detail/cervical-cancer", "https://www.sciencedirect.com/science/article/pii/S2667164623000891", "https://www.nhc.gov.cn/fys/c100078/202201/e4209b0a6e604f6aba3e793d8eddebf3/files/1733998298755_31891.pdf"),
             "指南一般25–64岁、HPV或联合检测5年/细胞学3年；公共项目35–64岁是不同范围；任何个体筛查间隔要结合年龄、病史和结果，App仅提供科普/用户自定日期，不自动生成筛查方案。"),
         HealthEvidence("H07", "Zhang 等，JAMA Oncology 2021，中国多中心RCT 60,732名35–64岁，PMID 33377903，DOI 10.1001/jamaoncol.2020.6575", listOf("https://pubmed.ncbi.nlm.nih.gov/33377903/", "https://doi.org/10.1001/jamaoncol.2020.6575"),
             "支持高危HPV初筛策略在研究人群中的价值；不自动解释筛查结果或适用范围。"),
@@ -96,18 +103,22 @@ object BundledHealthContent {
             "自我照护补充而非替代专业医疗；循证、明确适用性与风险、可获得专业帮助，非诊疗或危机替代。"),
         ),
         cards = listOf(
+        HealthCard("PAIN_HELP", HealthCategory.PERIOD, "何时需要就医",
+            "如果盆腔或腹部突然剧痛、疼痛严重或持续加重，或者伴有晕厥、明显头晕、呼吸困难或大量出血，请立即联系当地急救服务或就近急诊。可能怀孕且出现腹痛或出血，或腹痛伴发热、异常出血或分泌物，请尽快就医。痛经反复加重、影响上学工作或日常生活、经量明显改变，也值得及时咨询医生。",
+            "这些是通用求助提示，不是完整的危险情况清单。没有上述表现不代表一定安全；本应用不能判断病因。不要为了完成记录或尝试自我照护而延误就医。", listOf("P05", "P09", "H09"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("PAIN_WARM", HealthCategory.PERIOD, "试试温暖热敷",
-            "觉得舒适时可以尝试包裹后的热水袋或热敷垫，留意皮肤感受，按器具说明使用。",
-            "P01/P02/P09；原发痛经证据而非病因判断。避免直接接触皮肤、睡眠中使用、过热；皮肤感觉异常或不适时停止。急症信息优先。", listOf("P01", "P02", "P09"), review = reviewedDraft),
+            "如果是熟悉的经期不适、没有需要紧急就医的情况，可以尝试把隔着毛巾的温暖热水袋或热敷垫放在下腹，按器具说明使用。部分原发性痛经研究提示热疗可能缓解疼痛，效果因人而异。",
+            "温暖即可，不用沸水，不直接贴皮肤。保持清醒，避免睡眠中使用；皮肤破损、感觉异常或循环不良时不要热敷。出现灼痛、皮肤异常或不舒服立即停止。疼痛严重、突然出现或明显加重时先就医，不继续热敷。", listOf("P01", "P02", "P09"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("PAIN_GENTLE_MOVE", HealthCategory.PERIOD, "轻柔活动，量力而行",
-            "如果感觉舒适，可以走一走或做简单伸展；想休息也没关系。",
-            "P03/P09；规律运动研究、因人而异，不承诺一次运动止痛。疼痛严重、加重、不适或有医嘱限制不鼓励继续。", listOf("P03", "P09"), review = reviewedDraft),
+            "如果感觉舒适，可以按自己的节奏走一走，或尝试轻柔伸展。规律运动的研究提示原发性痛经可能有所缓解，但没有确立一次活动就能止痛的效果。想休息也可以。",
+            "不必完成固定强度或时长。疼痛加重、头晕、身体不适或医生要求限制活动时停止；突然或严重疼痛请就医。", listOf("P03", "P09"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("PAIN_RECORD", HealthCategory.PERIOD, "记下今天的感受",
-            "可以记录疼痛和对睡眠、日常生活的影响，方便回顾或向医生描述。",
-            "P05/P06；主观记录非病情评分；0与未填写分开，不用评分自动判病。", listOf("P05", "P06"), review = reviewedDraft),
-        HealthCard("PAIN_HELP", HealthCategory.PERIOD, "何时寻求帮助",
-            "疼痛反复加重、明显影响日常或出现异常出血，建议及时咨询医生；突然严重疼痛或伴晕厥、呼吸困难等，请立即寻求紧急医疗帮助。",
-            "P05/P06/P09/H09；权威公开患者教育，不是完整分诊清单；可能怀孕伴腹痛、出血亦提示及时就医，严重症状紧急求助。", listOf("P05", "P06", "P09", "H09"), review = reviewedDraft),
+            "可以在经期快记里记录实际疼痛程度、情绪、精力和睡眠质量；如果愿意，另外记下疼痛出现时间及对学习、工作、睡眠的影响，方便回顾，也方便向医生描述。",
+            "只记录真实感受，不必每天填写。无痛与未填写不同。疼痛等级只是主观记录，不用于判断病因、计算风险或延迟就医。", listOf("P05", "P09"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("PILL_PLAN", HealthCategory.MEDICATION, "按已确认的计划记录",
             "根据医生指导和本人药品说明书设置每日提醒；已经服用的药片可以如实记录。",
             "M01–M04/M06/M07；仅在本人确认药品和计划时显示既有粒序。提醒与记录不证明实际服药或避孕成功。", listOf("M01", "M02", "M03", "M04", "M06", "M07"), applicability = setOf(HealthApplicability.CONFIRMED_PRODUCT), review = reviewedDraft),
@@ -136,17 +147,20 @@ object BundledHealthContent {
             "如果持续的情绪困扰影响生活，可以联系专业人员或可信赖的人；若目前无法保证自身安全，请立即联系当地紧急援助。",
             "E08/E09；不自动监控、不发短信、不把冥想计时器当危机处理。无地区配置时不猜测号码。", listOf("E08", "E09"), review = reviewedDraft),
         HealthCard("HABIT_ACTIVITY", HealthCategory.HABITS, "给活动安排一个小目标",
-            "按自己的能力和实际情况选择活动，循序渐进，记录想记录的时间。",
-            "H01/P10；WHO成人目标仅为适用人群科普，不指定周期锻炼，特殊身体状况遵医嘱。", listOf("H01", "P10"), review = reviewedDraft),
+            "选择自己喜欢、适合体能的日常活动，例如散步、轻松骑行或家务，从容易坚持的量开始，慢慢增加。日常活动有益长期健康，并不只有运动训练才算活动。",
+            "不按经期阶段设置强度或目标，不保证治疗痛经。孕产期、慢性疾病、术后或有医嘱限制时，先向专业人员确认适合自己的活动；不适时停止。", listOf("H01", "P10"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("HABIT_SLEEP", HealthCategory.HABITS, "照顾自己的作息",
-            "可以记录起睡时间或睡眠质量，观察一段时间的生活习惯。",
-            "H02/P07/E07；不单日判疾病；成人一般建议与个体需要区分。", listOf("H02", "P07", "E07"), review = reviewedDraft),
+            "尽量保持规律的起床和睡觉时间，给睡前留几分钟安静的时间。可以在经期快记中记录主观睡眠质量，也可以另行记下实际作息，观察一段时间的习惯。",
+            "睡眠需要因年龄、健康状况和个体而异，无需因为一次睡不好而焦虑。持续睡眠困难或明显影响白天生活时咨询专业人员；不宣称规律睡眠能够治疗痛经。", listOf("H02", "P07"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("BLEED_REVIEW", HealthCategory.PERIOD, "回顾实际出血记录",
-            "查看已记录的出血日期、经量和生活影响，必要时带着记录向医生咨询。",
-            "H03/H04/H05/P06；不推断自然周期、排卵、激素、妊娠。药物期间仅展示实际记录。", listOf("H03", "H04", "H05", "P06"), review = reviewedDraft),
+            "回顾经期页面已记录的出血日期与持续时间；如愿意可另记经量变化、是否影响日常以及伴随症状，带着这些真实记录向医生咨询。",
+            "只回顾实际记录。出血不一定等同自然月经；使用激素类药物、妊娠或产后期间尤其不据此推断排卵、激素水平或妊娠。经量明显变化、持续异常或影响生活请及时咨询；大量出血伴不适或剧痛等情况请立即就医。", listOf("H05", "P09"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH1),
         HealthCard("PREVENTIVE_INFO", HealthCategory.HABITS, "了解预防性检查",
-            "可查看适用地区的HPV疫苗与宫颈筛查科普，并按照医生或实际预约设置提醒。",
-            "H06/H07；不合并指南与公共筛查项目适用年龄，不使用默认自动筛查间隔，不解释检查结果。", listOf("H06", "H07"), applicability = setOf(HealthApplicability.CONFIRMED_REGION, HealthApplicability.CONFIRMED_ADULT), allowedRegions = setOf("CN"), review = reviewedDraft),
+            "HPV疫苗与宫颈癌筛查均是预防的重要方式。可以向当地医疗机构了解适用年龄、接种和筛查安排。",
+            "不提供个人接种剂次、年龄阈值、筛查间隔或检查结果解释；各地安排和个人情况不同，须核实地区和适用性后再发布。", listOf("H06", "H07"), applicability = setOf(HealthApplicability.CONFIRMED_REGION, HealthApplicability.CONFIRMED_ADULT), allowedRegions = setOf("CN"), review = reviewedDraft),
         ),
     )
 }
