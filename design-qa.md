@@ -1,5 +1,18 @@
 # Android 界面复验
 
+## 与主分支底栏合并后的复验
+
+保留「有时」名称、桌面图标、通用锁屏提醒和跟手拖动底栏。只从待合并文件构建，不包含其他分支的应用更新功能。Debug 应用与测试 APK 均构建成功，276 项单元测试和 157 项 Android 测试全部通过，应用 Lint 为 0 错误、24 条警告。
+
+Android 15 模拟器在 375 × 817 dp、1.1 倍字号下复验四个页面。另在 320 × 640 dp、2 倍字号下复验 11 项底栏与导航用例和专注回顾大字号用例。下列截图均使用合成数据。
+
+- [今日](docs/screenshots/journal-home/home.png)的跨日时间和铃铛位置不变。从底栏拖至经期后可切换周历，再返回首页。检查连续五帧，每帧只显示一个页面。
+- [药盒](docs/screenshots/journal-medbox/entry.png)用 12 月 30 日第 2 粒的样本，核对[标记后](docs/screenshots/journal-medbox/taken.png)的时间、更正入口和本板进度。另测[服药日历](docs/screenshots/journal-medbox/calendar.png)及[未建板](docs/screenshots/journal-medbox/empty.png)。
+- [经期](docs/screenshots/journal-period/entry.png)打开[状态快记](docs/screenshots/journal-symptoms/entry.png)，点选、清除并关闭面板后选中日期不变。
+- [专注](docs/screenshots/journal-focus/entry.png)首屏保留表盘和今日记录。滚到底时，[周视图](docs/screenshots/journal-focus-review/week.png)的「定位日期」和[月视图](docs/screenshots/journal-focus-review/month.png)最后一条记录位于底栏上方。
+
+合并前的专注回顾在 Android 17 模拟器按小米实测参数（1220 × 2656 px、520 dpi、1.1 倍字号）预览。合并底栏后的整包、TalkBack 朗读和真实锁屏通知投递仍待在实体手机上复验。
+
 ## 专注回顾
 
 [选稿与范围](docs/design/frontend.md#专注回顾)限定在「今日专注」以下。Android 15（API 35）模拟器使用固定日期 2026 年 12 月 31 日和内存中的合成记录。常规视口 375 × 817 dp，字号 1.1 倍。将选稿与实测截图按相同宽度并排比较。
