@@ -21,7 +21,7 @@ const stable = {
 };
 const json = (body, status = 200) => Response.json(body, { status });
 
-function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
+function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites = false, ignorePromotion = false } = {}) {
   const calls = [];
   const files = new Map();
   const pending = new Map();
@@ -67,7 +67,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
         prerelease: true, make_latest: 'false',
       });
       staged = { id: 'stage', tag_name: tag, prerelease: true, is_latest: false, assets: [] };
-      return json(staged, 201);
+      return emptyWrites ? new Response(null, { status: 201 }) : json(staged, 201);
     }
     if (method === 'POST' && name === 'asset-upload-url') {
       const { asset_name } = JSON.parse(options.body);
@@ -92,8 +92,8 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
       assert.deepEqual(files.get('SHA256SUMS.txt'), checksums);
       assert.deepEqual(files.get('latest.json'), manifest);
       staged = { ...staged, prerelease: false, is_latest: true };
-      latestId = 'stage';
-      return new Response(null, { status: 204 });
+      if (!ignorePromotion) latestId = 'stage';
+      return new Response(null, { status: emptyWrites ? 200 : 204 });
     }
     assert.fail(`${method} ${address}`);
   }
@@ -118,6 +118,17 @@ test('mirrors byte-identical assets before promoting, then verifies on retry', a
   mirror.calls.length = 0;
   await mirror.run();
   assert.ok(!mirror.calls.some(call => /^(PUT|PATCH|push)/.test(call)));
+});
+
+test('empty CNB create and update responses are verified by reading back the release', async () => {
+  const mirror = fixture({ emptyWrites: true });
+  assert.equal(await mirror.run(), 'CNB Latest verified at v0.3.0');
+  assert.equal(mirror.calls.at(-1), `GET api.cnb.cool${releasePath}/latest`);
+});
+
+test('a successful update response alone cannot confirm CNB Latest', async () => {
+  const mirror = fixture({ emptyWrites: true, ignorePromotion: true });
+  await assert.rejects(mirror.run(), /CNB Latest is not yet/);
 });
 
 test('an upstream APK mismatch never creates a mirror', async () => {

@@ -21,7 +21,16 @@ async function api(fetcher, address, token, method = 'GET', body, optional = fal
   });
   if (optional && response.status === 404) return null;
   if (!response.ok) throw new Error(`${method} ${new URL(address).hostname} returned HTTP ${response.status}`);
-  return response.status === 204 ? null : response.json();
+  // A successful CNB update can return HTTP 200 with an empty body.
+  if (method === 'PATCH') {
+    await response.body?.cancel();
+    return null;
+  }
+  if (method === 'POST' && address.endsWith('/-/releases')) {
+    const text = await response.text();
+    return text.trim() ? JSON.parse(text) : null;
+  }
+  return response.json();
 }
 
 async function readAsset(fetcher, address, allowedHosts, limit) {
@@ -143,7 +152,8 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
       tag_name: tag, target_commitish: commit, name: latest.name || tag,
       body: `${latest.body || ''}\n\n[对应版本的源代码](${source})`,
       prerelease: true, make_latest: 'false',
-    });
+    }) ?? await cnbGet(cnbTag);
+    if (!mirror?.id) throw new Error(`Cannot find the newly created CNB release ${tag}`);
   }
   const assets = [
     { name: packageName, bytes: apk },
@@ -168,6 +178,8 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   }
   if (!mirror.is_latest || mirror.prerelease) {
     await patch(mirror.id, { prerelease: false, make_latest: 'true' });
+    const promoted = await cnbGet('/latest');
+    if (!stable(promoted) || promoted.tag_name !== tag) throw new Error(`CNB Latest is not yet ${tag}`);
   }
   return `CNB Latest verified at ${tag}`;
 }

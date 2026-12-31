@@ -2,6 +2,18 @@
 
 本文件记录各版本的模拟器检查与真机验收结果。每次发布追加一节，不覆盖历史。验收范围见 [验收清单](acceptance/checklist.md)。
 
+## [v0.3.0](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.3.0) · 2026-12-31
+
+标签指向 `9304610`，包名 `com.pillbox.app`，构建号 3，最低 Android 8.0。新增设置内手动检查更新。v0.2.0 尚无该入口，需下载正式 APK 覆盖安装，保留原应用和本机记录。
+
+| 检查 | 结果 |
+| --- | --- |
+| 构建与签名 | 标签任务找不到 sdkmanager，本次从相同源码在本地完成 Release 构建和签名。Lint 0 错误、24 项警告，zipalign 及 APK v2、v3 签名校验通过，证书与 v0.2.0 相同 |
+| 覆盖安装 | Android 15 API 35 模拟器上安装并启动 v0.2.0 正式版，覆盖安装 v0.3.0 后冷启动成功，首次安装时间未变 |
+| 双源分发 | 匿名下载 GitHub 和 [CNB](https://cnb.cool/InterludeLab/Interlude/-/releases/tag/v0.3.0) 的版本附件，两边 APK、清单和校验文件均与本地一致。两个 Latest 入口返回相同清单。CNB 标签指向独立空提交 |
+
+APK 共 9,356,290 字节，SHA-256 为 `616ed170dbf2f9a487b8e1e0b8c68543fa17abf0bf5def5439f6955d583cedc2`。厂商真机安装及下一版正式包的应用内升级仍待验证。
+
 ## [v0.2.0](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.2.0) · 2026-12-28
 
 首个公开签名 APK，包名 `com.pillbox.app`，构建号 2，最低 Android 8.0。应用功能基于 `fbe8ea7`，本次只修改版本号和发布文档。正式版与 `.debug` 版数据独立，安装前请保留需要查阅的调试版记录。

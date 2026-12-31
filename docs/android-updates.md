@@ -62,6 +62,6 @@ git push origin refs/tags/v0.3.0
 
 - Android 15（API 35）模拟器验证了正式构建的设置入口、飞行模式下的重试和返回今日页。使用合成发布清单复验了 320 dp 窄屏、2.0 字号、来源选中状态和主要操作的 48 dp 触控区域。
 - 使用同一测试证书签名的 0.2.0 与 0.3.0 调试构建，验证了系统安装授权和覆盖安装。升级后读回药板、服药、出血、症状、专注和提醒设置，系统闹钟重新按合成计划排期。
-- 用公开发布的 v0.2.0 APK 验证了清单生成器和正式证书。CNB 附件上传顺序、摘要验证、重试和撤回使用模拟 API 验证。正式版公网下载、CNB 实仓同步和厂商真机安装待发版验收。
+- 用 v0.2.0 和 v0.3.0 正式 APK 验证同证书覆盖安装。GitHub 和 CNB 的公开附件及 Latest 清单已比对，详见[发布记录](release-record.md)。CNB 撤回流程使用模拟 API 验证，厂商真机安装仍待验证。
 
 参考 [GitHub Release 下载链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)、[CNB OpenAPI](https://api.cnb.cool/swagger.json)、[CNB Release 文档](https://docs.cnb.cool/zh/build/internal-steps/git/release.html)、[Android 版本规则](https://developer.android.com/studio/publish/versioning)、[Android 应用签名](https://developer.android.com/studio/publish/app-signing)与 [FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)。
