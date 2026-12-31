@@ -4,6 +4,8 @@
 
 [下载 Android 安装包](https://github.com/yingjiedev/PILLBOX/releases/latest) · 支持 Android 8.0 及以上。正式版与调试版独立保存数据，安装正式版不会迁移调试版记录。
 
+包含更新入口的正式版可在「今日 → 设置 → 应用更新」检查新版。发布与镜像配置见 [Android 应用内更新](docs/android-updates.md)。
+
 | 页面 | 首版功能 |
 | --- | --- |
 | 今日 | 查看今日药片、提醒时间、经期摘要和专注时长。点「＋」选择补记日期、记录经期或填写症状，点周历可查看当天的药盒。 |
