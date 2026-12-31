@@ -406,6 +406,11 @@ class TodayFlowTest {
         assertEquals(initialLogs.toSet() + saved, store.records.value.logs.toSet())
 
         tap("关闭")
+        // AlertDialog is hosted in a separate Android window; window detachment may follow
+        // Compose's frame-idle signal. Still require the dialog to disappear within a bounded time.
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNode(isDialog()).assertDoesNotExist()
         pressBack()
         compose.waitUntil(5_000) {
