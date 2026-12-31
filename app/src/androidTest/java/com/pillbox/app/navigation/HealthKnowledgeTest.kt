@@ -61,6 +61,20 @@ class HealthKnowledgeTest {
         compose.onNodeWithText("健康建议，仅供参考").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun relaxationEmptyStateKeepsStopAndEmergencyHelp() {
+        compose.setContent {
+            PillboxTheme {
+                HealthKnowledgeDialog(HealthTopic.RELAX, LocalDate.parse("2027-12-31"), onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("练习完全自愿，可以随时停止。不替代专业心理或医疗帮助。")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("若担心自己即将伤害自己", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("按自己的节奏呼吸").assertDoesNotExist()
+        compose.onNodeWithText("返回原页面").assertHeightIsAtLeast(48.dp)
+    }
+
     @Test fun medicationEmptyStateHasFixedWarningAndNoDrugAdvice() {
         compose.setContent {
             PillboxTheme {

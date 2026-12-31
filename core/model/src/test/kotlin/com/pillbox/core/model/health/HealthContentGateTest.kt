@@ -11,13 +11,14 @@ class HealthContentGateTest {
     private val today = checked.plusDays(1)
     private val bundled = BundledHealthContent.catalog
 
-    @Test fun h2CatalogIsTraceableAndOnlyReviewedGeneralCardsAreVisible() {
+    @Test fun h3CatalogIsTraceableAndOnlyReviewedGeneralCardsAreVisible() {
         assertEquals(18, bundled.cards.size)
-        assertEquals(44, bundled.sources.size)
+        assertEquals(46, bundled.sources.size)
         val expected = setOf("PAIN_HELP", "PAIN_WARM", "PAIN_GENTLE_MOVE", "PAIN_RECORD",
-            "HABIT_ACTIVITY", "HABIT_SLEEP", "BLEED_REVIEW", "PILL_VERIFY", "PILL_CONCERN", "PILL_YAZ_LABEL")
+            "HABIT_ACTIVITY", "HABIT_SLEEP", "BLEED_REVIEW", "PILL_VERIFY", "PILL_CONCERN", "PILL_YAZ_LABEL",
+            "MOOD_NOTE", "MOOD_BREATHE", "MOOD_GROUND", "MOOD_REST", "MOOD_HELP")
         assertEquals(expected, bundled.cards.filter { it.status == HealthCardStatus.READY_GENERAL }.map { it.id }.toSet())
-        assertEquals(8, bundled.cards.count { it.status == HealthCardStatus.DRAFT })
+        assertEquals(3, bundled.cards.count { it.status == HealthCardStatus.DRAFT })
         assertTrue(bundled.cards.filter { it.id in expected }.all {
             it.applicability == setOf(HealthApplicability.GENERAL) &&
                 it.review.editorApprovedAt == today && it.review.reviewDue == today.plusYears(1)

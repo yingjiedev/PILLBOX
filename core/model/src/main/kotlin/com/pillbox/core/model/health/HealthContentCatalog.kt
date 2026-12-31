@@ -47,6 +47,8 @@ object HealthEducationNotice {
     const val TITLE = "健康建议，仅供参考"
     const val TEXT = "专业医疗及用药问题请遵医嘱。本应用不提供诊断或治疗，必要时咨询医生或药师。"
     const val MEDICATION = "用药请遵医嘱及随药说明书，不要依据本应用自行调整药量。"
+    const val RELAX = "练习完全自愿，可以随时停止。不替代专业心理或医疗帮助。"
+    const val RELAX_HELP = "若担心自己即将伤害自己或无法保证自身安全，请立即联系当地急救服务或就近急诊。情绪困扰持续或影响生活时，请寻求专业帮助。"
     const val HELP_TITLE = "需要帮助？"
     const val HELP = "如有医疗或用药疑问，请咨询医生或药师。如遇紧急情况，请立即联系当地急救服务或就近急诊。"
 }

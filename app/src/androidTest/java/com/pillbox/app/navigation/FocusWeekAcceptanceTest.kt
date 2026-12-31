@@ -1,6 +1,7 @@
 package com.pillbox.app.navigation
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
@@ -231,6 +233,73 @@ class FocusWeekAcceptanceTest {
         compose.onNodeWithText("放松与冥想").assertDoesNotExist()
         show("继续").performClick()
         compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("结束并计入").performClick()
+        show("放松与冥想")
+    }
+
+    @Test
+    fun h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible() {
+        advanceTo(31, 10, 0)
+        complete(25)
+        val before = focus.sessionsOn(clock.today())
+        val dates = focus.sessionDates()
+        launch()
+        openFocus()
+        show("放松与冥想").assertHeightIsAtLeast(48.dp)
+        captureHealthScreenshot("h3-relax-entry")
+        show("放松与冥想").performClick()
+        show("练习完全自愿，可以随时停止。不替代专业心理或医疗帮助。")
+        show("需要时寻求支持")
+        captureHealthScreenshot("h3-relax-overview")
+        show("查看注意事项与来源").assertHeightIsAtLeast(48.dp).performClick()
+        show("及时寻求帮助")
+        compose.onNodeWithText("不用先完成冥想或记录", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h3-relax-help")
+        show("证据来源与审校").performClick()
+        compose.onNodeWithText("E11 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
+
+        show("按自己的节奏呼吸").performClick()
+        show("先了解何时需要求助")
+        show("舒服的支撑姿势")
+        compose.onNodeWithContentDescription("坐靠有支撑的椅子", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h3-relax-breathe")
+        show("按自己的节奏试试")
+        compose.onNodeWithText("不要求闭眼、屏息", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h3-relax-breathe-steps")
+        show("证据来源与审校").performClick()
+        compose.onNodeWithText("E10 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("返回健康知识").performClick()
+
+        show("把注意力带回当下").performClick()
+        show("选一个感官试试")
+        captureHealthScreenshot("h3-relax-ground")
+        compose.onNodeWithText("返回健康知识").performClick()
+        show("给睡前留一点安静时间").performClick()
+        show("睡前安静一下（示例）")
+        captureHealthScreenshot("h3-relax-rest")
+        compose.onNodeWithText("返回健康知识").performClick()
+        show("给此刻的心情留个记录").performClick()
+        show("记录示例（非本人记录）")
+        captureHealthScreenshot("h3-relax-note")
+        compose.onNodeWithText("返回健康知识").performClick()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("健康建议，仅供参考")).fetchSemanticsNodes().isEmpty()
+        }
+        show("放松与冥想")
+        assertDaily("25 分钟", 1)
+        assertEquals(before, focus.sessionsOn(clock.today()))
+        assertEquals(dates, focus.sessionDates())
+        show("开始专注").performClick()
+        compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("暂停").performClick()
+        compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("继续").performClick()
         show("结束并计入").performClick()
         show("放松与冥想")
     }

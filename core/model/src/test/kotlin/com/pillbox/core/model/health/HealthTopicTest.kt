@@ -33,8 +33,12 @@ class HealthTopicTest {
         val medication = HealthTopic.MEDICATION.browse(bundled, now)
         assertEquals(setOf("PILL_VERIFY", "PILL_CONCERN", "PILL_YAZ_LABEL"), medication.cards.map { it.id }.toSet())
         assertEquals(medication.cards.flatMap { it.sourceIds }.toSet(), medication.sources.map { it.id }.toSet())
-        assertTrue(HealthTopic.RELAX.browse(bundled, now).cards.isEmpty())
-        assertTrue(HealthTopic.RELAX.browse(bundled, now).sources.isEmpty())
+        val relax = HealthTopic.RELAX.browse(bundled, now)
+        assertEquals(setOf("MOOD_NOTE", "MOOD_BREATHE", "MOOD_GROUND", "MOOD_REST", "MOOD_HELP"),
+            relax.cards.map { it.id }.toSet())
+        assertEquals(relax.cards.flatMap { it.sourceIds }.toSet(), relax.sources.map { it.id }.toSet())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now.minusDays(1)).cards.isEmpty())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now.plusYears(1)).cards.isEmpty())
         assertTrue(HealthTopic.MEDICATION.browse(bundled, now.plusYears(1)).cards.isEmpty())
         assertTrue(HealthTopic.MEDICATION.browse(bundled, now.minusDays(1)).cards.isEmpty())
     }
@@ -68,6 +72,19 @@ class HealthTopicTest {
         assertEquals(setOf("M13", "M14"), card.sourceIds.toSet())
         assertTrue(visible.sources.single { it.id == "M14" }.urls.contains("https://www.bayer.com.cn/zh-cn/contact-us"))
         assertFalse(visible.cards.any { it.id == "PILL_PLAN" || it.id == "PILL_KNOWLEDGE" })
+    }
+
+    @Test fun relaxationEvidenceAndFixedSafetyRemainConservative() {
+        val read = HealthTopic.RELAX.browse(bundled, now)
+        val breathe = read.cards.single { it.id == "MOOD_BREATHE" }
+        assertTrue(breathe.precautions.contains("立即停止"))
+        assertTrue(breathe.precautions.contains("不要求闭眼、屏息"))
+        assertTrue(read.cards.single { it.id == "MOOD_HELP" }.actionText.contains("立即联系当地急救"))
+        assertEquals(setOf("E06", "E08", "E10"), breathe.sourceIds.toSet())
+        assertTrue(HealthEducationNotice.RELAX.contains("随时停止"))
+        assertTrue(HealthEducationNotice.RELAX_HELP.contains("立即联系当地急救服务"))
+        assertTrue(HealthTopic.RELAX.browse(null, now).cards.isEmpty())
+        assertTrue(HealthTopic.RELAX.browse(null, now).sources.isEmpty())
     }
 
     @Test fun topicNeverTreatsLocaleOrExistingMedicationBoardAsConfirmation() {
