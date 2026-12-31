@@ -155,11 +155,14 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
     if (!mirror?.id) throw new Error(`Cannot find the newly created CNB release ${tag}`);
   }
   const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  const source = `https://github.com/${githubRepo}/archive/refs/tags/${tag}.zip`;
+  // Only the exact attachment produced by the old mirror can be replaced after publication.
+  const legacyLicense = Buffer.from(
+    `PILLBOX ${tag} · 源码下载\nhttps://github.com/${githubRepo}/archive/refs/tags/${tag}.zip\n\n${license}`,
+  );
   const assets = [
     { name: packageName, bytes: apk },
     { name: checksumsName, bytes: checksums },
-    { name: 'LICENSE.txt', bytes: Buffer.from(`PILLBOX ${tag} · 源码下载\n${source}\n\n${license}`) },
+    { name: 'LICENSE.txt', bytes: Buffer.from(license), previous: legacyLicense },
     { name: manifestName, bytes: manifest },
   ];
   const cnbDownload = `https://cnb.cool/${cnbRepo}/-/releases/download/${tag}`;
@@ -167,9 +170,12 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
     const existing = mirror.assets?.some(info => info.name === asset.name) ?? false;
     const address = `${cnbDownload}/${asset.name}`;
     if (existing) {
-      const remote = await readAsset(fetcher, address, cnbHosts, Math.max(asset.bytes.length, manifestLimit));
+      const limit = Math.max(asset.bytes.length, asset.previous?.length ?? 0, manifestLimit);
+      const remote = await readAsset(fetcher, address, cnbHosts, limit);
       if (asset.bytes.equals(remote)) continue;
-      if (!mirror.prerelease) throw new Error(`Published CNB attachment ${asset.name} differs from GitHub`);
+      if (!mirror.prerelease && !asset.previous?.equals(remote)) {
+        throw new Error(`Published CNB attachment ${asset.name} differs from the expected content`);
+      }
     }
     await upload(fetcher, cnb, cnbToken, mirror.id, asset, existing);
     const remote = await readAsset(fetcher, address, cnbHosts, asset.bytes.length);
