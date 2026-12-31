@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -147,17 +147,19 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   let mirror = await cnbGet(cnbTag);
   if (!mirror) {
     const commit = await pushTag(tag);
-    const source = `https://github.com/${githubRepo}/releases/tag/${tag}`;
     mirror = await api(fetcher, cnb, cnbToken, 'POST', {
       tag_name: tag, target_commitish: commit, name: latest.name || tag,
-      body: `${latest.body || ''}\n\n[对应版本的源代码](${source})`,
+      body: latest.body || '',
       prerelease: true, make_latest: 'false',
     }) ?? await cnbGet(cnbTag);
     if (!mirror?.id) throw new Error(`Cannot find the newly created CNB release ${tag}`);
   }
+  const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const source = `https://github.com/${githubRepo}/archive/refs/tags/${tag}.zip`;
   const assets = [
     { name: packageName, bytes: apk },
     { name: checksumsName, bytes: checksums },
+    { name: 'LICENSE.txt', bytes: Buffer.from(`PILLBOX ${tag} · 源码下载\n${source}\n\n${license}`) },
     { name: manifestName, bytes: manifest },
   ];
   const cnbDownload = `https://cnb.cool/${cnbRepo}/-/releases/download/${tag}`;
@@ -175,6 +177,13 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   }
   if ((await github('/latest'))?.tag_name !== tag) {
     throw new Error('GitHub Latest changed while mirroring; run the mirror again');
+  }
+  // Remove only the footer appended by older mirror jobs, preserving CNB edits.
+  const footer = `\n\n[对应版本的源代码](https://github.com/${githubRepo}/releases/tag/${tag})`;
+  if (mirror.body?.endsWith(footer)) {
+    const body = mirror.body.slice(0, -footer.length).trimEnd();
+    await patch(mirror.id, { body });
+    if ((await cnbGet(cnbTag))?.body !== body) throw new Error(`CNB release notes did not update for ${tag}`);
   }
   if (!mirror.is_latest || mirror.prerelease) {
     await patch(mirror.id, { prerelease: false, make_latest: 'true' });
