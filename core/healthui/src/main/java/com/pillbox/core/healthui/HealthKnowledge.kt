@@ -324,6 +324,11 @@ private fun ArticleBody(card: HealthCard) {
         // Figures and worked examples answer a concrete reader question; do not use generic
         // cover art on entries that do not need a physical instruction.
         when (card.id) {
+            "PILL_YAZ_LABEL" -> ReadingExample(
+                "拿到新药盒时核对",
+                listOf("药盒" to "药名、规格、持有人", "包装" to "有效期、是否完好", "说明书" to "保留中国上市版、留意修订日期"),
+                "仅作核对清单，不凭颜色、格数识别药品。如不确定，请咨询医生或药师。",
+            )
             "PILL_VERIFY" -> ReadingExample(
                 "核实前准备（示例）",
                 listOf("药品名称" to "核对随药包装", "实际服用时间" to "确认后再记录", "不确定的情况" to "如实告诉医生或药师"),
@@ -396,6 +401,7 @@ private fun PriorityHelpPanel(card: HealthCard, onOpen: () -> Unit) {
 
 private fun HealthCard.summary(): String? = when (id) {
     "PILL_VERIFY" -> "区分未记录与未服用，了解如何核实"
+    "PILL_YAZ_LABEL" -> "适用于自行核对拜耳原研包装和说明书"
     "PAIN_WARM" -> "热敷位置与防烫注意事项"
     "PAIN_GENTLE_MOVE" -> "按自己的节奏活动，感到不适就停下"
     "PAIN_RECORD" -> "记录实际感受，方便回顾与咨询"

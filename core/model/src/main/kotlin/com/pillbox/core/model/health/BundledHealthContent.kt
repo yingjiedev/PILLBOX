@@ -20,7 +20,7 @@ object BundledHealthContent {
     )
     val catalog = HealthContentCatalog(
         schemaVersion = 1,
-        catalogVersion = "0.3.0",
+        catalogVersion = "0.3.1",
         locale = "zh-CN",
         sources = listOf(
         HealthEvidence("P01", "Yuan 等，2026，Frontiers in Medicine，热疗系统综述/Meta，DOI 10.3389/fmed.2025.1730505，SR", listOf("https://doi.org/10.3389/fmed.2025.1730505"),
@@ -69,6 +69,8 @@ object BundledHealthContent {
             "不把情绪趋势解释为药品治疗效果或激素原因"),
         HealthEvidence("M13", "FDA 安全用药、药师咨询与药物清单患者教育", listOf("https://www.fda.gov/consumers/womens-health/use-medicines-wisely", "https://www.fda.gov/consumers/consumer-updates/create-and-keep-medication-list-your-health", "https://www.fda.gov/drugs/information-consumers-and-patients-drugs/stop-learn-go-tips-talking-your-pharmacist-learn-how-use-medicines-safely"),
             "仅一般用药沟通与真实记录；不代表个人处方、药品鉴定、服用证明或本App临床效果"),
+        HealthEvidence("M14", "拜耳中国：优思悦产品动态（2025）及官方产品咨询", listOf("https://www.bayer.com.cn/zh-cn/media/news/2025/dibajiejinbohuiyuanmanluomubaierdachengchaoshixiangzhanlueqianyue", "https://www.bayer.com.cn/zh-cn/contact-us"),
+            "原厂确认产品及包装动态、产品咨询渠道；不是现行完整批准说明书、药品真伪鉴定或诊疗依据。官方联系页披露隐私及跨境传输说明。"),
         HealthEvidence("E01", "Linardon 等，Clinical Psychology Review 2024，PMID 38056219，DOI 10.1016/j.cpr.2023.102370，SR/Meta", listOf("https://pubmed.ncbi.nlm.nih.gov/38056219/", "https://doi.org/10.1016/j.cpr.2023.102370"),
             "短期小效应，与主动治疗比较没有确立优势，长期不明。自主练习，不宣称治疗"),
         HealthEvidence("E02", "Goyal 等，JAMA Intern Med 2014，PMID 24395196，DOI 10.1001/jamainternmed.2013.13018，SR", listOf("https://pubmed.ncbi.nlm.nih.gov/24395196/", "https://doi.org/10.1001/jamainternmed.2013.13018"),
@@ -137,6 +139,10 @@ object BundledHealthContent {
         HealthCard("PILL_CONCERN", HealthCategory.MEDICATION, "用药疑问与紧急求助",
             "若突然胸痛、呼吸困难、面部或一侧肢体无力、说话困难，请立即联系当地急救服务或就近急诊；单侧腿明显肿痛也应尽快就医。复方激素避孕药使用者尤其应了解这些求助信号。漏服、误服、持续呕吐或严重腹泻，或新增其他药物时，请及时咨询医生或药师。",
             "以上信号不是完整的危险情况清单，也不等于发生血栓；本应用不判断风险、禁忌、相互作用或药物吸收。没有上述情况不代表安全。就医不应因记录而延误。咨询时可以带药盒和说明书、已确认的服药时间、其他药物和补充剂清单，以及出现的症状；担心避孕影响请尽早咨询。", listOf("M03", "M04", "M08", "M13"),
+            status = HealthCardStatus.READY_GENERAL, review = reviewedH2),
+        HealthCard("PILL_YAZ_LABEL", HealthCategory.MEDICATION, "优思悦：核对药盒与说明书",
+            "如果你使用的是拜耳原研优思悦，请保留药盒和中国上市版随药说明书。每次领取新包装时，核对药名、规格、上市许可持有人及有效期，留意说明书修订日期。对药片外观、包装变化、使用方法或不良反应有疑问时，请向医生或药师确认。说明书缺失时可通过拜耳中国官方产品咨询渠道了解获取方式。",
+            "本内容仅帮助核对信息，并非优思悦官方说明书或拜耳授权的诊疗建议。中国现行原研完整说明书尚未核验；其他地区版本不可直接替代。应用药板颜色、格数及记录不能识别实际药品、判断真伪或避孕效果。漏服、误服、是否需要调整用药等请以本人随药说明书和医嘱为准；不适及时就医。", listOf("M13", "M14"),
             status = HealthCardStatus.READY_GENERAL, review = reviewedH2),
         HealthCard("PILL_KNOWLEDGE", HealthCategory.MEDICATION, "了解药板与说明书",
             "区分含活性成分与无活性成分的药片；查看本人随药说明书，处方问题以医生指导为准。",

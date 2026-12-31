@@ -12,10 +12,10 @@ class HealthContentGateTest {
     private val bundled = BundledHealthContent.catalog
 
     @Test fun h2CatalogIsTraceableAndOnlyReviewedGeneralCardsAreVisible() {
-        assertEquals(17, bundled.cards.size)
-        assertEquals(43, bundled.sources.size)
+        assertEquals(18, bundled.cards.size)
+        assertEquals(44, bundled.sources.size)
         val expected = setOf("PAIN_HELP", "PAIN_WARM", "PAIN_GENTLE_MOVE", "PAIN_RECORD",
-            "HABIT_ACTIVITY", "HABIT_SLEEP", "BLEED_REVIEW", "PILL_VERIFY", "PILL_CONCERN")
+            "HABIT_ACTIVITY", "HABIT_SLEEP", "BLEED_REVIEW", "PILL_VERIFY", "PILL_CONCERN", "PILL_YAZ_LABEL")
         assertEquals(expected, bundled.cards.filter { it.status == HealthCardStatus.READY_GENERAL }.map { it.id }.toSet())
         assertEquals(8, bundled.cards.count { it.status == HealthCardStatus.DRAFT })
         assertTrue(bundled.cards.filter { it.id in expected }.all {

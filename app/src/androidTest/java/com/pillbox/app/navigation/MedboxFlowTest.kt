@@ -362,6 +362,21 @@ class MedboxFlowTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
         }
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-entry")
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performClick()
+        compose.onNodeWithText("如果你使用的是拜耳原研优思悦", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-article")
+        compose.onNodeWithText("拿到新药盒时核对").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本内容仅帮助核对信息", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h2-yaz-limits")
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("M14 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithText("按已确认的计划记录").assertDoesNotExist()
         compose.onNodeWithText("了解药板与说明书").assertDoesNotExist()
         compose.pressSystemBack()
@@ -380,6 +395,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("用药知识").performScrollTo().performClick()
         compose.onNodeWithText("用药疑问与紧急求助").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("尚未记录，先核实").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("优思悦：核对药盒与说明书").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("按已确认的计划记录").assertDoesNotExist()
         compose.onNodeWithText("了解药板与说明书").assertDoesNotExist()
         compose.onNodeWithText("返回原页面").performClick()
