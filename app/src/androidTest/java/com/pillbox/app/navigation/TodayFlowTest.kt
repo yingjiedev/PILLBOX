@@ -280,8 +280,7 @@ class TodayFlowTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已开启，21:00"))
         val tab = PillboxTab.MEDBOX
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用")
+        compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，已服用", substring = true)
             .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("实际服用 2026-12-06 08:15:00").performScrollTo().assertIsDisplayed()
     }
@@ -473,8 +472,9 @@ class TodayFlowTest {
 
         compose.onNodeWithContentDescription("药板缩略图，2026-11-25 至 2026-12-22", substring = true)
             .performScrollTo().assertIsDisplayed().performClick()
-        // 缩略图进入药盒页：药盒页显示当前药板与区间。
-        compose.onNodeWithText("当前药板").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 13 粒，2026-12-07，活性片，未记录", substring = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -567,12 +567,14 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         compose.onNodeWithText("记录症状").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("今日状态快记").assertIsDisplayed()
-        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsFocused()
+        compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
         pressBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录经期")
-        compose.onNodeWithText("尚未记录结束日，不会自动补齐。").assertIsDisplayed()
+        compose.onNodeWithText("记录结束日").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("编辑出血记录").assertIsDisplayed()
         pressBack()
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
     }

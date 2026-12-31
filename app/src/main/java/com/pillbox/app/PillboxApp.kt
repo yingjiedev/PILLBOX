@@ -60,7 +60,6 @@ import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStorageState
-import com.pillbox.core.model.focus.FocusWeek
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.navigation.PeriodSection
@@ -72,6 +71,7 @@ import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
+import com.pillbox.feature.focus.rememberFocusReviewState
 import com.pillbox.feature.focus.SessionEditorDialog
 import com.pillbox.feature.medbox.BoardEditor
 import com.pillbox.feature.medbox.MedboxScreen
@@ -80,7 +80,6 @@ import com.pillbox.feature.medbox.rememberReminderUiState
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
-import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -152,7 +151,8 @@ fun PillboxApp(
 
     PillboxPageBackground(
         focus = selectedTab == PillboxTab.FOCUS && showBottomBar,
-        journal = currentDestination?.route == PillboxRoute.TODAY,
+        journal = currentDestination?.route == PillboxRoute.TODAY ||
+            PillboxTab.MEDBOX.matches(currentDestination?.route) || PillboxTab.PERIOD.matches(currentDestination?.route),
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -312,6 +312,9 @@ fun PillboxApp(
                                 initialSection = PeriodSection.entries.firstOrNull {
                                     it.name == entry.arguments?.getString("section")
                                 } ?: PeriodSection.CALENDAR,
+                                onCloseSymptomEntry = {
+                                    if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                                },
                             )
                         }
                     }
@@ -342,12 +345,7 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // 周、月各自浏览。进入新的自然月时回到当月。
-    var weekAnchor by remember(today) { mutableStateOf(today) }
-    val currentMonth = YearMonth.from(today)
-    var monthAnchor by remember(currentMonth) { mutableStateOf(currentMonth) }
-    // 用户选中的历史日期；选中的那天没有记录时回退到最近一个有记录的日期。
-    var selectedHistoryDate by remember { mutableStateOf<LocalDate?>(null) }
+    val review = rememberFocusReviewState(today)
     var editing by remember { mutableStateOf<FocusSession?>(null) }
     var deleting by remember { mutableStateOf<FocusSession?>(null) }
 
@@ -355,14 +353,13 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     val revision by focus.version.collectAsState(0)
     val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
     val sessions = remember(focus, today, revision) { focus.sessionsOn(today) }
-    val week = remember(focus, weekAnchor, revision) { focus.weekSummary(weekAnchor) }
-    val month = remember(focus, monthAnchor, revision) { focus.monthSummary(monthAnchor) }
+    val week = remember(focus, review.weekStart, revision) { focus.weekSummary(review.weekStart) }
+    val month = remember(focus, review.month, revision) { focus.monthSummary(review.month) }
     val historyDates = remember(focus, revision) { focus.sessionDates() }
-    // 选中的那天若已没有记录（例如刚被删空），回退到最近一个有记录的日期。
-    val historyDate = selectedHistoryDate?.takeIf { historyDates.contains(it) }
-        ?: historyDates.firstOrNull()
-        ?: today
-    val historySessions = remember(focus, historyDate, revision) { focus.sessionsOn(historyDate) }
+    val historyDate = review.selectedDate(historyDates)
+    val historySessions = remember(focus, historyDate, revision) {
+        historyDate?.let(focus::sessionsOn).orEmpty()
+    }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
     LaunchedEffect(focus, summary.running?.id, summary.running?.state) {
@@ -378,18 +375,13 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         errorMessage = (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
     }
 
-    // 下一周不能超过今天所在的那一周：没有未来的记录。
-    val currentWeekStart = FocusWeek.startOf(today)
-    val canGoNextWeek = FocusWeek.startOf(weekAnchor).isBefore(currentWeekStart)
-
     FocusScreen(
         summary = summary,
         sessions = sessions,
         today = today,
         week = week,
-        canGoNextWeek = canGoNextWeek,
+        review = review,
         month = month,
-        onSelectMonth = { monthAnchor = it.coerceAtMost(currentMonth) },
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,
@@ -402,9 +394,6 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         onResume = { handle(focus.resume(it)) },
         onFinish = { handle(focus.finish(it)) },
         onCancel = { handle(focus.cancel(it)) },
-        onPreviousWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).minusWeeks(1) },
-        onNextWeek = { weekAnchor = FocusWeek.startOf(weekAnchor).plusWeeks(1) },
-        onSelectHistoryDate = { selectedHistoryDate = it },
         onEditSession = { editing = it },
         onDeleteSession = { deleting = it },
         errorMessage = errorMessage,

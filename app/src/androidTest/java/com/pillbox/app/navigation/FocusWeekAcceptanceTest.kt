@@ -1,16 +1,14 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -59,8 +57,8 @@ class FocusWeekAcceptanceTest {
         show("结束并计入").performClick()
         assertDaily("0 分钟", 0)
         show("上一段 15 分钟 开始于昨天，已计入昨日。")
-        show("上一周").performClick()
-        show("12 月 13 日 · 15 分钟 · 1 段")
+        compose.reviewControl("上一周").performClick()
+        assertDay(13, "15 分钟", 1)
     }
 
     @Test
@@ -72,26 +70,20 @@ class FocusWeekAcceptanceTest {
 
         openFocus()
         assertDaily("0 分钟", 0)
-        show("周统计")
-        show("12 月 7 日 至 12 月 13 日")
-        show("3 段")
-        show("本周累计 1 小时 55 分钟")
-        show("月累计 1 小时 55 分钟")
-        show("完成 3 段 · 活跃 1 天")
-        show("12 月 7 日 · 1 小时 55 分钟 · 3 段")
-        show("12 月 8 日 · 无记录")
-        show(
-            "周一为一周的开始，共七天。跨午夜的一段会话整段计入开始日，" +
-                "不在周日与周一之间拆分；已取消的会话不计入。",
-        )
+        show("专注回顾")
+        show("12月7日 – 12月13日")
+        compose.assertWeekTotal("1 小时 55 分钟", 3, 1)
+        assertDay(7, "1 小时 55 分钟", 3)
+        assertDay(8, "无记录")
         show("上一段 40 分钟 开始于昨天，已计入昨日。")
-        selectDate("12/7")
-        show("23:40 – 00:20")
-        show("40 分钟 · 目标 40 分钟")
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.assertReviewSession("23:40 – 00:20", "40 分钟", "40 分钟")
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("1 小时 55 分钟", 3, 1)
     }
 
     @Test
-    fun d2_3_5_10_sundayStaysInPreviousWeekAndHistoryIsNewestFirst() {
+    fun d2_3_5_10_sundayStaysInPreviousWeekAndViewRecordsOpensLatestDay() {
         recordThroughTuesday()
         advanceTo(13, 23, 50)
         complete(30)
@@ -102,38 +94,34 @@ class FocusWeekAcceptanceTest {
         openFocus()
         assertDaily("0 分钟", 0)
         show("上一段 30 分钟 开始于昨天，已计入昨日。")
-        show("12 月 14 日 至 12 月 20 日")
+        show("12月14日 – 12月20日")
         assertEmptyWeek()
-        show("下一周").assertIsNotEnabled()
-        show("上一周").performClick()
-        show("12 月 7 日 至 12 月 13 日")
-        show("本周累计 2 小时 25 分钟")
-        show("月累计 2 小时 25 分钟")
-        show("完成 4 段 · 活跃 2 天")
-        show("4 段")
-        show("12 月 7 日 · 1 小时 55 分钟 · 3 段")
-        show("12 月 13 日 · 30 分钟 · 1 段")
-        show("下一周").assertIsEnabled().performClick()
-        show("12 月 14 日 至 12 月 20 日")
+        compose.reviewControl("下一周").assertIsNotEnabled()
+        compose.reviewControl("上一周").performClick()
+        show("12月7日 – 12月13日")
+        compose.assertWeekTotal("2 小时 25 分钟", 4, 2)
+        assertDay(7, "1 小时 55 分钟", 3)
+        assertDay(13, "30 分钟", 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("2 小时 25 分钟", 4, 2)
+        compose.selectReviewTab("周")
+        compose.reviewControl("下一周").assertIsEnabled().performClick()
+        show("12月14日 – 12月20日")
         assertEmptyWeek()
-        show("下一周").assertIsNotEnabled()
+        compose.reviewControl("下一周").assertIsNotEnabled()
 
-        show("共 2 天有记录")
-        selectDate("12/7")
-        val sunday = compose.onNodeWithText("12/13").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val monday = compose.onNodeWithText("12/7").fetchSemanticsNode().boundsInRoot
-        assertTrue("历史日期应倒序显示", sunday.right <= monday.left)
-        show("09:30 – 09:55")
-        show("25 分钟 · 目标 25 分钟")
-        show("14:00 – 14:54")
-        show("50 分钟 · 目标 50 分钟")
-        show("16:00 – 16:10")
-        show("取消前 10 分钟")
-        show("23:40 – 00:20")
-        selectDate("12/13")
-        show("23:50 – 00:20")
-        show("30 分钟 · 目标 30 分钟")
-        compose.onNodeWithText("23:40 – 00:20").assertDoesNotExist()
+        // 今天没有记录，查看记录应定位最近的周日，并允许展开同周更早的一天。
+        show("查看记录").performClick()
+        compose.reviewControl("2026年12月13日").assertIsSelected()
+        compose.reviewControl("2026年12月7日").performClick().assertIsSelected()
+        compose.assertReviewSession("09:30 – 09:55", "25 分钟", "25 分钟")
+        compose.assertReviewSession("14:00 – 14:54", "50 分钟", "50 分钟")
+        compose.assertReviewSession("16:00 – 16:10", "10 分钟", "25 分钟")
+        show("已取消")
+        compose.assertReviewSession("23:40 – 00:20", "40 分钟", "40 分钟")
+        compose.reviewControl("2026年12月13日").performClick().assertIsSelected()
+        compose.assertReviewSession("23:50 – 00:20", "30 分钟", "30 分钟")
+        compose.reviewSession("23:40 – 00:20", "40 分钟").assertDoesNotExist()
     }
 
     @Test
@@ -153,20 +141,19 @@ class FocusWeekAcceptanceTest {
         assertToday("1 小时 15 分钟", 2, "本周累计 1 小时 15 分钟 · 2 段")
         openFocus()
         assertDaily("1 小时 15 分钟", 2)
-        show("本周累计 1 小时 15 分钟")
-        selectDate("12/7")
-        compose.onAllNodesWithText("更正")[0].performScrollTo().performClick()
+        compose.assertWeekTotal("1 小时 15 分钟", 2, 1)
+        compose.openSessionMenu("09:30 – 09:55")
+        compose.onNodeWithText("更正").performClick()
         compose.onNode(hasSetTextAction() and hasText("25")).performTextReplacement("35")
         compose.onNodeWithText("保存").performClick()
 
-        show("09:30 – 10:05")
-        show("35 分钟 · 目标 25 分钟")
+        compose.assertReviewSession("09:30 – 10:05", "35 分钟", "25 分钟")
         compose.onNodeWithText("09:30 – 09:55").assertDoesNotExist()
         assertDaily("1 小时 25 分钟", 2)
-        show("本周累计 1 小时 25 分钟")
-        show("月累计 1 小时 25 分钟")
-        show("完成 2 段 · 活跃 1 天")
-        show("12 月 7 日 · 1 小时 25 分钟 · 2 段")
+        compose.assertWeekTotal("1 小时 25 分钟", 2, 1)
+        assertDay(7, "1 小时 25 分钟", 2)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("1 小时 25 分钟", 2, 1)
         openToday()
         assertToday("1 小时 25 分钟", 2, "本周累计 1 小时 25 分钟 · 2 段")
     }
@@ -176,8 +163,8 @@ class FocusWeekAcceptanceTest {
         recordMonday()
         launch()
         openFocus()
-        selectDate("12/7")
-        compose.onAllNodesWithText("更正")[1].performScrollTo().performClick()
+        compose.openSessionMenu("14:00 – 14:54")
+        compose.onNodeWithText("更正").performClick()
         compose.onNodeWithText("2026-12-07").performTextReplacement("2026-12-08")
         compose.onNodeWithText("保存").performClick()
         show("归属日期不能晚于今天。")
@@ -185,20 +172,20 @@ class FocusWeekAcceptanceTest {
 
         compose.onNodeWithText("2026-12-08").performTextReplacement("2026-12-06")
         compose.onNodeWithText("保存").performClick()
-        selectDate("12/7")
-        compose.onNodeWithText("14:00 – 14:54").assertDoesNotExist()
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.reviewSession("14:00 – 14:54", "50 分钟").assertDoesNotExist()
         assertDaily("25 分钟", 1)
-        show("本周累计 25 分钟")
-        show("月累计 1 小时 15 分钟")
-        show("完成 2 段 · 活跃 2 天")
-        show("12 月 7 日 · 25 分钟 · 1 段")
-        selectDate("12/6")
-        show("14:00 – 14:54")
-        show("50 分钟 · 目标 50 分钟")
-        show("上一周").performClick()
-        show("11 月 30 日 至 12 月 6 日")
-        show("本周累计 50 分钟")
-        show("12 月 6 日 · 50 分钟 · 1 段")
+        compose.assertWeekTotal("25 分钟", 1, 1)
+        assertDay(7, "25 分钟", 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("1 小时 15 分钟", 2, 2)
+        compose.reviewControl("2026年12月6日").performClick().assertIsSelected()
+        compose.assertReviewSession("14:00 – 14:54", "50 分钟", "50 分钟")
+        compose.selectReviewTab("周")
+        compose.reviewControl("上一周").performClick()
+        show("11月30日 – 12月6日")
+        compose.assertWeekTotal("50 分钟", 1, 1)
+        assertDay(6, "50 分钟", 1)
         openToday()
         assertToday("25 分钟", 1, "本周累计 25 分钟 · 1 段")
     }
@@ -210,19 +197,18 @@ class FocusWeekAcceptanceTest {
         launch()
         assertToday("1 小时 15 分钟", 2, "本周累计 1 小时 15 分钟 · 2 段")
         openFocus()
-        selectDate("12/7")
-        compose.onAllNodesWithText("删除")[0].performScrollTo().performClick()
+        compose.openSessionMenu("09:30 – 09:55")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
 
         compose.onNodeWithText("09:30 – 09:55").assertDoesNotExist()
-        show("14:00 – 14:54")
-        show("50 分钟 · 目标 50 分钟")
-        show("16:00 – 16:10")
+        compose.assertReviewSession("14:00 – 14:54", "50 分钟", "50 分钟")
+        compose.reviewControl("更多操作，16:00 – 16:10")
         assertDaily("50 分钟", 1)
-        show("本周累计 50 分钟")
-        show("月累计 50 分钟")
-        show("完成 1 段 · 活跃 1 天")
-        show("12 月 7 日 · 50 分钟 · 1 段")
+        compose.assertWeekTotal("50 分钟", 1, 1)
+        assertDay(7, "50 分钟", 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("50 分钟", 1, 1)
         val remaining = focus.sessionsOn(clock.today())
         assertEquals(2, remaining.size)
         assertEquals(WriteResult.Ok(Unit), focus.deleteSession(firstId))
@@ -287,9 +273,11 @@ class FocusWeekAcceptanceTest {
 
     private fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
 
-    private fun selectDate(label: String) {
-        compose.onNodeWithTag("focus-history-dates").performScrollTo()
-        compose.onNodeWithText(label).assertIsDisplayed().performClick().assertIsSelected()
+    private fun assertDay(day: Int, duration: String, count: Int? = null) {
+        val row = compose.reviewControl("2026年12月${day}日")
+        val state = row.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertTrue(state, duration in state)
+        if (count != null) assertTrue(state, "$count 段" in state)
     }
 
     private fun assertToday(duration: String, count: Int, week: String) {
@@ -299,13 +287,12 @@ class FocusWeekAcceptanceTest {
     }
 
     private fun assertDaily(duration: String, count: Int) {
-        // 预设按钮、今日会话也可能显示同一时长，只核对「今日专注」卡。
-        compose.onNode(hasText(duration) and hasAnySibling(hasText("$count 段已完成")))
+        compose.onNodeWithContentDescription("已完成 $count 段，共 $duration")
             .performScrollTo().assertIsDisplayed()
     }
 
     private fun assertEmptyWeek() {
         show("这一周还没有完成的专注记录。")
-        compose.onNodeWithText("本周累计", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("本周累计", substring = true).assertDoesNotExist()
     }
 }

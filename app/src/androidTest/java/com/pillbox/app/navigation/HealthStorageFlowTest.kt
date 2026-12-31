@@ -2,6 +2,7 @@ package com.pillbox.app.navigation
 
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -86,7 +87,9 @@ class HealthStorageFlowTest {
         show("标记已服用").performClick()
         show("药盒变更尚未保存，退出后可能丢失。")
         open(PillboxTab.PERIOD)
+        show("记症状").performClick()
         show("无痛经").performClick()
+        compose.onNodeWithContentDescription("关闭状态快记").performClick()
         show("经期变更尚未保存，退出后可能丢失。")
         open(PillboxTab.TODAY)
         show("重试经期").performClick()
@@ -99,6 +102,22 @@ class HealthStorageFlowTest {
         show("已服用")
         show("10:00")
         assertEquals(clock.today(), pills.records.value.logs.single().date)
+        assertEquals(clock.today(), periods.records.value.symptoms.single().date)
+    }
+
+    @Test
+    fun symptomSheetCanRetryPendingRecordsWithoutTogglingTheChoice() {
+        pills.retry()
+        periods.retry()
+        launch()
+        open(PillboxTab.PERIOD)
+        show("记症状").performClick()
+        show("无痛经").performClick()
+        compose.onNodeWithText("记录尚未保存，退出后可能丢失。").assertIsDisplayed()
+        compose.onNodeWithText("重试保存").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        absent("重试保存")
+        show("无痛经").assertIsSelected()
+        assertEquals(StorageState.SAVED, periods.storageState.value)
         assertEquals(clock.today(), periods.records.value.symptoms.single().date)
     }
 

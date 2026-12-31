@@ -1,8 +1,9 @@
 package com.pillbox.app.navigation
 
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
@@ -61,16 +63,23 @@ class PeriodSymptomFlowTest {
         openTab(PillboxTab.PERIOD)
 
         // 四项初始都是未填写。
+        compose.onNodeWithText("今日状态").performScrollTo().assertIsDisplayed()
+        for (field in listOf("痛经", "情绪", "精力", "睡眠")) {
+            compose.onNodeWithContentDescription("$field，未填写").performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("痛经，无痛经").assertDoesNotExist()
+        tap("记症状")
         assertValue("痛经", "未填写")
         assertValue("情绪", "未填写")
 
         // 主动选择「无痛经」。
-        val choice = compose.onNodeWithText("无痛经").performScrollTo()
+        val choice = compose.onNodeWithContentDescription("痛经，无痛经").performScrollTo()
+            .assertIsNotSelected()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         val initialTop = choice.fetchSemanticsNode().positionInRoot.y
         choice.performClick()
-        // 首次填写会让上方的月度回顾增加历史记录，操作区仍应停留在原位置。
+        // 首次填写使月度回顾增加历史记录，快记面板中的选项仍应留在原位置。
         choice.assertIsSelected().assertIsDisplayed()
         assertEquals(initialTop, choice.fetchSemanticsNode().positionInRoot.y, 1f)
         assertValue("痛经", "无痛经")
@@ -78,20 +87,52 @@ class PeriodSymptomFlowTest {
         assertValue("情绪", "未填写")
         assertValue("精力", "未填写")
         assertValue("睡眠", "未填写")
+        closeSheet()
+        compose.onNodeWithContentDescription("痛经，已记为无痛经").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("睡眠，未填写").performScrollTo().assertIsDisplayed()
 
         // 再补填情绪，其余项不受影响。
+        tap("记症状")
+        choice.assertIsSelected()
         tap("烦躁")
         assertValue("情绪", "烦躁")
         assertValue("痛经", "无痛经")
 
-        // 清除痛经后回到未填写，情绪保留。
-        tap("清除痛经")
+        // 再点「无痛经」回到未填写，情绪保留。
+        choice.performScrollTo().performClick()
+        choice.assertIsNotSelected()
         assertValue("痛经", "未填写")
         assertValue("情绪", "烦躁")
+        closeSheet()
+        compose.onNodeWithContentDescription("痛经，未填写").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("情绪，已记为烦躁").performScrollTo().assertIsDisplayed()
 
         val symptom = periodStore.records.value.symptoms.single()
         assertNull(symptom.pain)
         assertEquals(MoodLevel.IRRITABLE, symptom.mood)
+    }
+
+    @Test
+    fun identicalLabelsInTwoRowsCanBeSelectedIndependentlyAndBackKeepsTheSavedChoice() {
+        launchAt("2026-12-07T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        val energy = compose.onNodeWithContentDescription("精力，一般")
+        val sleep = compose.onNodeWithContentDescription("睡眠，一般")
+        energy.performScrollTo().performClick()
+        sleep.assertIsNotSelected().performScrollTo().performClick()
+        energy.assertIsSelected().performScrollTo().performClick()
+        sleep.assertIsSelected()
+        assertEquals(
+            SymptomDay(LocalDate.parse("2026-12-07"), sleep = SleepLevel.NORMAL),
+            periodStore.records.value.symptoms.single(),
+        )
+        pressBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
+        compose.onNodeWithContentDescription("睡眠，已记为一般").performScrollTo().assertIsDisplayed()
+        tap("记症状")
+        energy.assertIsNotSelected()
+        sleep.assertIsSelected()
     }
 
     @Test
@@ -108,27 +149,37 @@ class PeriodSymptomFlowTest {
         openTab(PillboxTab.PERIOD)
 
         tapDay("2026 年 12 月 7 日，周一")
+        compose.onNodeWithText("当天状态").performScrollTo().assertIsDisplayed()
+        tap("记症状")
         tap("无痛经")
         assertValue("痛经", "无痛经")
+        closeSheet()
 
         // 切到前一天：那一项应回到未填写，不串用 12-07 的记录。
         tapDay("2026 年 12 月 6 日，周日")
+        tap("记症状")
         assertValue("痛经", "未填写")
+        closeSheet()
 
         // 从回顾打开最新快记，再从历史切回前一天。
         compose.onNodeWithText("有快记 2 天").performScrollTo().assertIsDisplayed()
         tap("查看 12 月 8 日的快记")
-        compose.onNodeWithContentDescription("2026 年 12 月 8 日，周二，今天").assertIsSelected()
         assertValue("痛经", "轻度痛经")
         assertValue("情绪", "平稳")
         assertValue("精力", "偏低")
         assertValue("睡眠", "一般")
+        closeSheet()
+        compose.onNodeWithContentDescription("2026 年 12 月 8 日，周二，今天").assertIsSelected()
+        for (value in listOf("痛经，已记为轻度", "情绪，已记为平稳", "精力，已记为偏低", "睡眠，已记为一般")) {
+            compose.onNodeWithContentDescription(value).performScrollTo().assertIsDisplayed()
+        }
         tap("12 月 7 日")
-        compose.onNodeWithText("12 月 7 日 · 当前").assertIsSelected()
         assertValue("痛经", "无痛经")
         assertValue("情绪", "未填写")
         assertValue("精力", "未填写")
         assertValue("睡眠", "未填写")
+        closeSheet()
+        compose.onNodeWithText("12 月 7 日 · 当前").assertIsSelected()
     }
 
     @Test
@@ -139,12 +190,14 @@ class PeriodSymptomFlowTest {
         // 补记 11-30：先切到上个月。
         compose.onNodeWithContentDescription("上个月").performScrollTo().performClick()
         tapDay("2026 年 11 月 30 日，周一")
+        tap("记症状")
         tap("中度")
 
         // 记录写入库中，且能在历史里回看。
         val backfilled = periodStore.records.value.symptoms.single()
         assertEquals(LocalDate.parse("2026-11-30"), backfilled.date)
         assertEquals(PainLevel.MODERATE, backfilled.pain)
+        closeSheet()
         compose.onNodeWithText("快记历史").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("下个月").performScrollTo().performClick()
         compose.onNodeWithText("有快记 0 天").performScrollTo().assertIsDisplayed()
@@ -152,8 +205,14 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithContentDescription("上个月").performScrollTo().performClick()
         compose.onNodeWithText("有快记 1 天").performScrollTo().assertIsDisplayed()
         tap("查看 11 月 30 日的快记")
-        compose.onNodeWithText("11 月 30 日 · 当前").assertIsSelected()
         assertValue("痛经", "中度痛经")
+        closeSheet()
+        compose.onNodeWithText("11 月 30 日 · 当前").assertIsSelected()
+    }
+
+    private fun closeSheet() {
+        compose.onNodeWithContentDescription("关闭状态快记")
+            .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
     }
 
     /** 断言某一项当前显示的取值。 */
@@ -180,7 +239,6 @@ class PeriodSymptomFlowTest {
 
     private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
-        if (tab == PillboxTab.PERIOD) tap("月历")
     }
 
     private fun tap(text: String) {
@@ -188,7 +246,7 @@ class PeriodSymptomFlowTest {
     }
 
     private fun tapDay(description: String) {
-        // 从快记面板回到月历，再在窄屏的横向网格内找到目标日期。
+        // 先回到月历，再在窄屏的横向网格内找到目标日期。
         compose.onNodeWithContentDescription("上个月").performScrollTo()
         compose.onNodeWithContentDescription(description).performScrollTo().performClick()
     }

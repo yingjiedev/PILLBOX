@@ -9,21 +9,19 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -67,23 +65,27 @@ class FocusHistoryJumpTest {
             narrow = true,
             now = leapDay.plusDays(1),
         )
-        show("月统计").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        show("2024年3月")
-        show("下个月").assertIsNotEnabled()
-        show("上个月").performClick()
-        show("2024年2月")
+        show("专注回顾").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.selectReviewTab("月")
+        compose.reviewControl("选择专注统计年月，2024 年 3 月")
+        compose.reviewControl("下个月").assertIsNotEnabled()
+        compose.reviewControl("上个月").performClick()
+        compose.reviewControl("选择专注统计年月，2024 年 2 月")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        show("月累计 1 分钟")
-        show("完成 3 段 · 活跃 2 天")
-        compose.onNodeWithContentDescription("查看2024年2月29日的会话，已完成 2 段")
-            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertHasClickAction().performClick()
-        compose.onNodeWithContentDescription("2024年2月29日").assertIsSelected().assertIsDisplayed()
-        compose.onNodeWithText("09:00 – 09:00").assertIsDisplayed()
-        show("13:00 – 13:00")
-        compose.onNodeWithText("11:00 – 11:10").assertDoesNotExist()
-        show("下个月").assertIsEnabled().performClick()
-        show("月累计 10 分钟")
-        show("下个月").assertIsNotEnabled()
+        compose.assertMonthTotal("1 分钟", 3, 2)
+        // 窄屏日历横向滚动，先让外层页面把最后一周带到视口内，再点选该周的日期。
+        show("回到本月")
+        compose.reviewControl("2024年2月28日").performClick().assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:00", "25 秒")
+        compose.reviewControl("2024年2月29日")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertHasClickAction()
+            .performClick().assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:00", "20 秒")
+        compose.assertReviewSession("13:00 – 13:00", "30 秒")
+        compose.reviewSession("11:00 – 11:10", "10 分钟").assertDoesNotExist()
+        compose.reviewControl("下个月").assertIsEnabled().performClick()
+        compose.assertMonthTotal("10 分钟", 1, 1)
+        compose.reviewControl("下个月").assertIsNotEnabled()
     }
 
     @Test
@@ -93,49 +95,56 @@ class FocusHistoryJumpTest {
             listOf(session(lastDay, 23, 55), session(lastDay.minusYears(1), 11)),
             now = lastDay.plusDays(1),
         )
-        show("2027 年 1 月")
+        compose.selectReviewTab("月")
+        compose.reviewControl("选择专注统计年月，2027 年 1 月")
         show("这个月还没有完成的专注记录。")
-        compose.onNodeWithText("月累计", substring = true).assertDoesNotExist()
-        show("上个月").performClick()
-        show("2026 年 12 月")
-        show("月累计 10 分钟")
-        show("完成 1 段 · 活跃 1 天")
+        compose.onNodeWithContentDescription("月累计", substring = true).assertDoesNotExist()
+        compose.reviewControl("上个月").performClick()
+        compose.reviewControl("选择专注统计年月，2026 年 12 月")
+        compose.assertMonthTotal("10 分钟", 1, 1)
+        compose.onNodeWithText("定位日期").assertDoesNotExist()
+        compose.selectReviewTab("周")
         jump("20251231")
-        show("11:00 – 11:10")
-        show("31 日").performClick()
-        compose.onNodeWithContentDescription("2026年12月31日").assertIsSelected().assertIsDisplayed()
-        compose.onNodeWithText("23:55 – 00:05").assertIsDisplayed()
-        compose.onNodeWithText("11:00 – 11:10").assertDoesNotExist()
-        show("上个月").performClick()
-        show("2026 年 11 月")
+        compose.onNodeWithText("周").assertIsSelected()
+        compose.assertReviewSession("11:00 – 11:10", "10 分钟")
+        compose.selectReviewTab("月")
+        compose.reviewControl("2026年12月31日").performClick().assertIsSelected()
+        compose.assertReviewSession("23:55 – 00:05", "10 分钟")
+        compose.reviewSession("11:00 – 11:10", "10 分钟").assertDoesNotExist()
+        compose.reviewControl("上个月").performClick()
+        compose.reviewControl("选择专注统计年月，2026 年 11 月")
         show("回到本月").performClick()
-        show("2027 年 1 月")
-        show("下个月").assertIsNotEnabled()
+        compose.reviewControl("选择专注统计年月，2027 年 1 月")
+        compose.reviewControl("下个月").assertIsNotEnabled()
     }
 
     @Test
     fun movingAcrossMonthsThenDeletingUpdatesHistoryDayWeekMonthAndToday() {
         launch(listOf(session(today)))
-        show("月累计 10 分钟")
-        show("7 日").performClick()
-        show("更正").performClick()
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("10 分钟", 1, 1)
+        compose.reviewControl("2026年12月7日").performClick().assertIsSelected()
+        compose.openSessionMenu("09:00 – 09:10")
+        compose.onNodeWithText("更正").performClick()
         compose.onNodeWithText("2026-12-07").performTextReplacement("2026-11-30")
         compose.onNodeWithText("保存").performClick()
-        show("0 段已完成")
-        show("这一周还没有完成的专注记录。")
+        compose.reviewControl("已完成 0 段，共 0 分钟")
         show("这个月还没有完成的专注记录。")
-        show("上个月").performClick()
-        show("月累计 10 分钟")
-        show("上一周").performClick()
-        show("本周累计 10 分钟")
-        show("30 日").performClick()
-        compose.onNodeWithContentDescription("2026年11月30日").assertIsSelected()
-        show("删除").performClick()
+        compose.reviewControl("上个月").performClick()
+        compose.assertMonthTotal("10 分钟", 1, 1)
+        compose.selectReviewTab("周")
+        show("这一周还没有完成的专注记录。")
+        compose.reviewControl("上一周").performClick()
+        compose.assertWeekTotal("10 分钟", 1, 1)
+        compose.reviewControl("2026年11月30日").assertIsSelected()
+        compose.openSessionMenu("09:00 – 09:10")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
         show("还没有历史记录")
         show("这一周还没有完成的专注记录。")
+        compose.selectReviewTab("月")
         show("这个月还没有完成的专注记录。")
-        compose.onNodeWithText("30 日").assertDoesNotExist()
+        compose.reviewSession("09:00 – 09:10", "10 分钟").assertDoesNotExist()
         compose.onNodeWithContentDescription("今日，今日页，查看当天服药、经期和专注摘要").performClick()
         show("已完成 0 段会话")
         show("本周还没有完成的专注记录")
@@ -144,19 +153,17 @@ class FocusHistoryJumpTest {
     @Test
     fun sameMonthAndDayHaveDistinctLabelsAndOnlyShowTheirOwnSessions() {
         launch(listOf(session(today), session(today.minusYears(1), 23, 55)))
-        val recent = compose.onNodeWithContentDescription("2026年12月7日")
-        val earlier = compose.onNodeWithContentDescription("2025年12月7日")
-        recent.assert(hasText("2026年") and hasText("12/7")).assertIsSelected()
-        earlier.assert(hasText("2025年") and hasText("12/7")).performClick()
-        earlier.assertIsSelected()
-        compose.onNodeWithText("23:55 – 00:05").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("09:00 – 09:10").assertDoesNotExist()
-        compose.onNodeWithText("本周累计 10 分钟").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("1 段已完成").performScrollTo().assertIsDisplayed()
-        dates().performScrollTo()
-        recent.performClick()
-        compose.onNodeWithText("09:00 – 09:10").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("23:55 – 00:05").assertDoesNotExist()
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        jump("20251207")
+        compose.reviewControl("2025年12月7日").assertIsSelected()
+        compose.assertReviewSession("23:55 – 00:05", "10 分钟")
+        compose.reviewSession("09:00 – 09:10", "10 分钟").assertDoesNotExist()
+        compose.assertWeekTotal("10 分钟", 1, 1)
+        compose.reviewControl("已完成 1 段，共 10 分钟")
+        jump("20261207")
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:10", "10 分钟")
+        compose.reviewSession("23:55 – 00:05", "10 分钟").assertDoesNotExist()
     }
 
     @Test
@@ -165,20 +172,23 @@ class FocusHistoryJumpTest {
         jump("20240229")
         val selected = compose.onNodeWithContentDescription("2024年2月29日")
         selected.assertIsSelected().assertIsDisplayed()
-        dates().performScrollToIndex(0)
-        selected.assertDoesNotExist()
+        show("专注回顾")
+        selected.assertIsSelected()
         jump("2024-02-29")
         selected.assertIsSelected().assertIsDisplayed()
-        compose.onNodeWithText("删除").performScrollTo().performClick()
+        compose.openSessionMenu("09:00 – 09:10")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
-        dates().performScrollTo()
-        compose.onNodeWithContentDescription("2025年2月28日").assertIsSelected().assertIsDisplayed()
+        // 删除后回退到当前周内最近的有记录日。更远日期仍可定位。
+        compose.reviewControl("2024年3月3日").assertIsSelected()
+        jump("20250228")
+        compose.reviewControl("2025年2月28日").assertIsSelected()
     }
 
     @Test
     fun invalidMissingAndFutureDatesKeepTheCurrentSelectionOnCancel() {
         launch(listOf(session(today), session(leapDay)))
-        compose.onNodeWithText("定位日期").performClick()
+        show("定位日期").performClick()
         for ((input, message) in listOf(
             "20250229" to "请输入有效日期，例如 20240229。",
             "20261206" to "这一天没有专注记录。",
@@ -192,18 +202,19 @@ class FocusHistoryJumpTest {
     }
 
     @Test
-    fun movingLastSessionFallsBackToLatestAndNewDateIsReachable() {
+    fun movingLastSessionSelectsItsNewDayInTheSameWeek() {
         launch(listOf(session(today), session(leapDay, 11)))
         jump("20240229")
-        compose.onNodeWithText("更正").performScrollTo().performClick()
+        compose.openSessionMenu("11:00 – 11:10")
+        compose.onNodeWithText("更正").performClick()
         compose.onNodeWithText("2024-02-29").performTextReplacement("2024-03-01")
         compose.onNodeWithText("保存").performClick()
-        dates().performScrollTo()
-        compose.onNodeWithContentDescription("2026年12月7日").assertIsSelected()
-        compose.onNodeWithContentDescription("2024年2月29日").assertDoesNotExist()
-        compose.onNodeWithText("11:00 – 11:10").assertDoesNotExist()
-        jump("20240301")
-        compose.onNodeWithText("11:00 – 11:10").performScrollTo().assertIsDisplayed()
+        compose.reviewControl("2024年3月1日").assertIsSelected()
+        show("定位日期").performClick()
+        enterDate("20240229")
+        compose.onNodeWithText("这一天没有专注记录。").assertIsDisplayed()
+        enterDate("20240301")
+        compose.assertReviewSession("11:00 – 11:10", "10 分钟")
     }
 
     @Test
@@ -214,8 +225,6 @@ class FocusHistoryJumpTest {
     }
 
     private fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
-
-    private fun dates() = compose.onNodeWithTag("focus-history-dates")
 
     private fun jump(input: String) {
         compose.onNodeWithText("定位日期").performScrollTo().performClick()
@@ -244,7 +253,6 @@ class FocusHistoryJumpTest {
             }
         }
         compose.onNodeWithContentDescription("专注，专注页，查看计时与今日累计").performClick()
-        if (sessions.isNotEmpty()) dates().performScrollTo()
     }
 
     private fun session(date: LocalDate, hour: Int = 9, minute: Int = 0, seconds: Int = 600): FocusSession {

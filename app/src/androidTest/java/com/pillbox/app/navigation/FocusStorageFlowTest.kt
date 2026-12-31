@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -87,7 +88,7 @@ class FocusStorageFlowTest {
         absent("本周还没有完成的专注记录")
         openFocus()
         absent("还没有历史记录")
-        absent("月统计")
+        absent("专注回顾")
         absent("这个月还没有完成的专注记录。")
         absent("开始专注")
         val load = CompletableDeferred<Unit>()
@@ -96,16 +97,16 @@ class FocusStorageFlowTest {
             disk.fail = false
             compose.onNodeWithText("重试").performClick()
             notice("正在读取专注记录…")
-            absent("月统计")
+            absent("专注回顾")
             absent("这个月还没有完成的专注记录。")
         } finally {
             load.complete(Unit)
         }
         awaitWrites()
-        show("本周累计 25 分钟")
-        show("月累计 25 分钟")
-        show("完成 1 段 · 活跃 1 天")
-        show("09:30 – 09:55")
+        compose.assertWeekTotal("25 分钟", 1, 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("25 分钟", 1, 1)
+        compose.assertReviewSession("09:30 – 09:55", "25 分钟")
         openToday()
         show("本周累计 25 分钟 · 1 段")
         show("本次 25 分钟")
@@ -116,19 +117,19 @@ class FocusStorageFlowTest {
     fun startingFromScrolledHistoryRevealsTimerAndPauseWithoutPullingBackLater() {
         launch()
         openFocus()
-        show("历史会话")
+        show("专注回顾")
         show("开始专注").performClick()
         // 不调用 show，直接验证启动后的视口。
         compose.onNodeWithText("25:00").assertIsDisplayed()
         compose.onNodeWithText("暂停").assertIsDisplayed()
 
-        show("历史会话")
+        show("专注回顾")
         compose.runOnIdle {
             timer.advanceSeconds(1)
             clock.advanceSeconds(1)
             focus.pause(checkNotNull(focus.todaySummary().running).id)
         }
-        compose.onNodeWithText("历史会话").assertIsDisplayed()
+        compose.onNodeWithText("专注回顾").assertIsDisplayed()
         show("继续")
     }
 
@@ -180,21 +181,26 @@ class FocusStorageFlowTest {
 
         openFocus()
         disk.fail = true
-        show("更正").performClick()
+        compose.openSessionMenu("12:00 – 12:05")
+        compose.onNodeWithText("更正").performClick()
         compose.onNode(hasSetTextAction() and hasText("5")).performTextReplacement("8")
         compose.onNodeWithText("保存").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
-        show("月累计 8 分钟")
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("8 分钟", 1, 1)
         retry()
         assertEquals(id, disk.rows.single().id)
         assertEquals(480, disk.rows.single().activeSeconds)
-        show("本周累计 8 分钟")
-        show("月累计 8 分钟")
+        compose.selectReviewTab("周")
+        compose.assertWeekTotal("8 分钟", 1, 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("8 分钟", 1, 1)
         assertReopenedTotals(480, 1)
 
         disk.fail = true
-        show("删除").performClick()
+        compose.openSessionMenu("12:00 – 12:08")
+        compose.onNodeWithText("删除").performClick()
         compose.onNodeWithText("确认删除").performClick()
         awaitWrites()
         notice("专注记录删除失败，重开后可能再次出现。")
@@ -248,9 +254,32 @@ class FocusStorageFlowTest {
         assertEquals(FocusStatus.COMPLETED, completed.status)
         assertEquals(60, completed.activeSeconds)
         openFocus()
-        show("1 段已完成")
-        show("月累计 1 分钟")
+        compose.onNodeWithContentDescription("已完成 1 段，共 1 分钟").performScrollTo().assertIsDisplayed()
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("1 分钟", 1, 1)
         assertReopenedTotals(60, 1)
+    }
+
+    @Test
+    fun shortSessionShowsSecondsAndOpensTodaysHistory() {
+        launch()
+        openFocus()
+        show("开始专注").assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle {
+            timer.advanceSeconds(7)
+            clock.advanceSeconds(7)
+        }
+        show("结束并计入").performClick()
+        awaitWrites()
+        show("今日已专注 7 秒")
+        compose.onNodeWithContentDescription("已完成 1 段，共 7 秒").performScrollTo().assertIsDisplayed()
+        show("查看记录").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.reviewSession("12:00 – 12:00", "7 秒").assertIsDisplayed().assert(hasText("提前结束"))
+        compose.assertReviewSession("12:00 – 12:00", "7 秒", "25 分钟")
+        compose.assertWeekTotal("7 秒", 1, 1)
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("7 秒", 1, 1)
+        assertReopenedTotals(7, 1)
     }
 
     @Test
@@ -325,7 +354,9 @@ class FocusStorageFlowTest {
         compose.onNodeWithContentDescription("减少一分钟").performScrollTo()
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         show("开始专注").performClick()
-        show("目标 3 小时")
+        // 目标也显示在回顾行，先核对表盘下方独立的目标提示。
+        compose.onNode(hasText("目标 3 小时") and !hasContentDescription("目标 3 小时", substring = true))
+            .performScrollTo().assertIsDisplayed()
         show("结束并计入").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
     }
 
@@ -356,10 +387,9 @@ class FocusStorageFlowTest {
         assertEquals(FocusStatus.CANCELLED, disk.rows.single().status)
         assertEquals(37, disk.rows.single().activeSeconds)
         // 今日专注与历史明细使用同一个实际时长。
-        val cancelled = compose.onAllNodes(hasText("取消前 37 秒"))
-        cancelled.assertCountEquals(2)
-        cancelled[0].performScrollTo().assertIsDisplayed()
-        cancelled[1].performScrollTo().assertIsDisplayed()
+        show("取消前 37 秒")
+        compose.reviewSession("12:00 – 12:00", "37 秒")
+            .performScrollTo().assertIsDisplayed().assert(hasText("已取消"))
         assertReopenedTotals(0, 0)
     }
 
@@ -419,6 +449,7 @@ class FocusStorageFlowTest {
         show("开始专注")
         openFocus()
         show("还没有历史记录")
+        compose.selectReviewTab("月")
         show("这个月还没有完成的专注记录。")
         assertReopenedTotals(0, 0)
     }

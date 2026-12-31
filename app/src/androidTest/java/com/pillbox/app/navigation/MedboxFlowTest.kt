@@ -74,12 +74,13 @@ class MedboxFlowTest {
     fun boardAndMonthFitSevenColumnsAt360Dp() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, standardWidth = true)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("查看全部记录").performScrollTo().performClick()
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 1 粒，2026-11-25，活性片，未记录")
             .performScrollTo().assertWidthIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("第 7 粒，2026-12-01，活性片，未记录")
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp)
-        compose.onNodeWithText("查看计划日历").performScrollTo().performClick()
+        compose.onNodeWithText("全部记录").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("收起计划日历").assertIsDisplayed()
         compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
         compose.onNodeWithContentDescription("计划日 2026-12-06，活性片，第 12 粒，未记录")
             .performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
@@ -120,8 +121,10 @@ class MedboxFlowTest {
         compose.onNodeWithText("当天粒序（1–28）").performTextReplacement("13")
         tap("保存药板")
 
-        tap("标记已服用")
-        compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("标记已服用").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("更正记录").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("实际服用 2026-12-07 10:00:00").assertIsDisplayed()
         tap("关闭")
         openTab(PillboxTab.TODAY)
@@ -130,18 +133,41 @@ class MedboxFlowTest {
         compose.onNodeWithText("10:00").assertIsDisplayed()
 
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithContentDescription("今天 · 第 13 粒 · 已服用", substring = true).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("第 13 粒，2026-12-07，活性片，已服用", substring = true)
+            .performScrollTo().performClick()
         tap("撤销记录")
         tap("关闭")
+        compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
         compose.onNodeWithText("未记录").assertIsDisplayed()
+    }
+
+    @Test
+    fun correctingAcrossNewYearKeepsThePlanDateAndBoardCount() {
+        launchAt("2027-01-01T02:00:00Z", startingIndex = 2)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithContentDescription("本板共 28 粒，已服用 0 粒").assertExists()
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        tap("更正记录")
+        tap("更正时间")
+        compose.onNodeWithText("实际服用日期").performTextReplacement("2026-12-31")
+        compose.onNodeWithText("实际服用时间").performTextReplacement("23:50")
+        tap("保存记录")
+        compose.onNodeWithText("计划日期 2027-01-01").assertIsDisplayed()
+        tap("关闭")
+
+        compose.onNodeWithText("2026年12月31日 23:50").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("本板共 28 粒，已服用 1 粒").assertExists()
+        compose.onNodeWithContentDescription("第 1 粒，2026-12-31，活性片，未记录").assertExists()
+        compose.onNodeWithContentDescription("第 2 粒，2027-01-01，活性片，已服用，实际时间 2026-12-31 23:50")
+            .assertExists()
+        assertEquals(LocalDate.parse("2027-01-01"), store.records.value.logs.single().date)
     }
 
     @Test
     fun backfillsDecemberFifthWithTheActualTime() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
-        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("第 11 粒，2026-12-05，活性片，未记录")
             .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
@@ -155,8 +181,7 @@ class MedboxFlowTest {
     fun backfillsAndCorrectsActualTimeThroughThePlanDate() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
-        // 点阵里的每一粒由读屏描述定位：粒序、日期、类型与状态在同一个节点上。
-        compose.onNodeWithText("查看全部记录").performScrollTo().assertIsDisplayed().performClick()
+        // 每一粒的读屏描述包含粒序、日期、类型与状态。
         compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，未记录")
             .performScrollTo().assertIsDisplayed().performClick()
         tap("补记服药")
@@ -174,34 +199,36 @@ class MedboxFlowTest {
     }
 
     @Test
-    fun recentDoseOpensItsPlanAndTheFullBoardRemainsReachable() {
+    fun calendarShortcutOpensTheMonthAndKeepsTheBoardReachable() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithContentDescription("确认下一板").assertDoesNotExist()
-        compose.onNodeWithContentDescription("服药记录，2026-12-06，第 12 粒，活性片，未记录")
-            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("服药日历").assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("收起计划日历").assertIsDisplayed()
+        compose.onNodeWithContentDescription("计划日 2026-12-06，活性片，第 12 粒，未记录")
+            .assertIsDisplayed().performClick()
         compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
         tap("关闭")
-        compose.onNodeWithText("查看全部记录").performScrollTo().performClick()
-        compose.onNodeWithText("当前药板").assertIsDisplayed()
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
         assertEquals(0, store.records.value.logs.size)
     }
 
     @Test
-    fun tappingTheDateOpensTheSamePlanAndBackfillChangesToCorrection() {
+    fun tappingThePillOpensItsPlanAndBackfillChangesToCorrection() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, standardWidth = true)
         openTab(PillboxTab.MEDBOX)
-        val yesterday = compose.onNodeWithContentDescription("服药记录，2026-12-06，第 12 粒，活性片，未记录")
-            .performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(300.dp)
+        val yesterday = compose.onNodeWithContentDescription("第 12 粒，2026-12-06，活性片，未记录")
+            .performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         assertEquals("补记服药记录", yesterday.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
-        yesterday.performTouchInput { click(Offset(16.dp.toPx(), center.y)) }
+        yesterday.performTouchInput { click(Offset(4.dp.toPx(), center.y)) }
         compose.onNodeWithText("计划日期 2026-12-06").assertIsDisplayed()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("22:15")
         tap("保存记录")
         tap("关闭")
         val recorded = compose.onNodeWithContentDescription(
-            "服药记录，2026-12-06，第 12 粒，活性片，已服用，实际时间 2026-12-06 22:15",
+            "第 12 粒，2026-12-06，活性片，已服用，实际时间 2026-12-06 22:15",
         )
         assertEquals("更正服药记录", recorded.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         recorded.performScrollTo().performClick()
@@ -220,7 +247,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("计划日期 2026-11-25").assertIsDisplayed()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         tap("关闭")
-        val readOnly = compose.onNodeWithContentDescription("服药记录，2026-12-21，第 27 粒，安慰剂，未记录，只读")
+        val readOnly = compose.onNodeWithContentDescription("第 27 粒，2026-12-21，安慰剂，未记录，只读")
         assertEquals("查看服药记录", readOnly.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         readOnly.performScrollTo().performClick()
         compose.onNodeWithText("计划日期 2026-12-21").assertIsDisplayed()
@@ -228,7 +255,7 @@ class MedboxFlowTest {
         tap("关闭")
         compose.onNodeWithContentDescription(tabDescription(PillboxTab.MEDBOX)).assertIsSelected()
         compose.onNodeWithText("返回当前药板").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("2026-12-23 至 2027-01-19").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12月23日 – 2027年1月19日").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 9 粒，2026-12-31，活性片，计划中").assertExists()
         compose.onNodeWithContentDescription("第 10 粒，2027-01-01，活性片，计划中").assertExists()
         assertEquals(2, store.records.value.boards.size)
@@ -260,12 +287,27 @@ class MedboxFlowTest {
     }
 
     @Test
-    fun narrowTimelineKeepsTheWholeCheckInButtonAfterTextWraps() {
+    fun doubleTextSizeKeepsLastPlaceboReachableOnANarrowScreen() {
+        launchAt("2026-12-30T04:00:00Z", startingIndex = 2, narrow = true)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("1–24 粒  活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 28 粒，2027-01-25，安慰剂，计划中")
+            .performScrollTo().assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("计划日期 2027-01-25").assertIsDisplayed()
+        compose.onNodeWithText("标记已服用").assertDoesNotExist()
+        assertEquals(0, store.records.value.logs.size)
+    }
+
+    @Test
+    fun narrowBoardKeepsTheWholeCheckInButtonAfterTextWraps() {
         launchAt("2026-12-27T13:08:00Z", startingIndex = 14, narrow = true)
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithText("标记已服用").performScrollTo().assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performTouchInput { click() }
-        compose.onNodeWithContentDescription("今天 · 第 14 粒 · 已服用", substring = true).assertExists()
+        compose.onNodeWithContentDescription("第 14 粒，2026-12-27，活性片，已服用", substring = true).assertExists()
+        compose.onNodeWithText("更正记录").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         compose.onNodeWithText("计划日期 2026-12-27").assertDoesNotExist()
         assertEquals(1, store.records.value.logs.size)
     }
