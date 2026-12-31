@@ -111,6 +111,8 @@ class PlatformReminderScheduler internal constructor(
         state.trackCleanup(known)
         state.setScheduledDates(emptySet())
         (known + sweep).distinct().forEach { cancelAlarm(it) }
+        // 刚提交的通知可能还没有出现在 activeNotifications 中，先按已知日期撤销。
+        known.forEach(::cancelNotification)
         ReminderNotifier.cancelTest(appContext)
         // 未启用服药提醒时也会走这里，不能撤销专注等其他渠道的通知。
         appContext.getSystemService(NotificationManager::class.java)
