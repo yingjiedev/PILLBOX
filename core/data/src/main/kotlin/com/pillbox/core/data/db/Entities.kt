@@ -127,6 +127,10 @@ data class FocusSessionEntity(
     /** 目标时长；`null` 表示自由计时。历史行升级后为 null。 */
     @ColumnInfo(name = "target_seconds")
     val targetSeconds: Int? = null,
+    @ColumnInfo(name = "boot_count")
+    val bootCount: Int? = null,
+    @ColumnInfo(name = "deadline_nanos")
+    val deadlineNanos: Long? = null,
 )
 
 /**

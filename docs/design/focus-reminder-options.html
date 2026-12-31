@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>专注结束提醒设置方案</title>
+<style>
+body{margin:0;color:var(--foreground,#392f36);font:14px/1.55 var(--font-sans,system-ui)}
+main{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));max-width:850px}
+article{container-type:inline-size}h3{margin:0 0 8px;font-size:15px}p{margin:8px 0;font-size:13px}
+section{position:relative;overflow:hidden;border-radius:18px;color:#392f36;background:#fff4fb url('../screenshots/focus-alerts/entry.png') center top/100% auto no-repeat;aspect-ratio:375/745;box-shadow:0 0 0 1px #98738a44;font-size:4cqw}
+section:before{content:'';position:absolute;inset:0;background:#251a2c60}
+aside{position:absolute;background:white;bottom:0;width:100%;border-radius:7cqw 7cqw 0 0;box-sizing:border-box;padding:5cqw 5cqw 7cqw}
+header,div{display:flex;justify-content:space-between;align-items:center}header{font-size:5cqw;font-weight:600;margin-bottom:4cqw}
+b{font-size:4cqw;color:#914168}i{background:#914168;border-radius:5cqw;width:12cqw;padding:1cqw}i:after{content:'';display:block;background:white;border-radius:50%;width:6cqw;height:6cqw;margin-left:auto}
+small{display:block;color:#665966;font-size:3.5cqw}hr{border:0;border-top:1px solid #e9e5ef;margin:4cqw auto}footer{background:#914168;color:white;text-align:center;padding:3cqw;border-radius:9cqw;margin:4cqw auto 2cqw}
+.a aside{bottom:29%;width:86%;left:7%;border-radius:6cqw}.b:before{background:inherit;background-position:center -37cqw;top:114cqw}.b aside{top:37cqw;bottom:auto;border-radius:3cqw;left:3%;width:94%}
+</style><main></main>
+<script>
+const options=[['A · 居中弹窗','操作集中。放大字号后内容宽度有限，弹窗遮住剩余时间。'],['B · 页内展开','设置与计时同页。展开时表盘和开始按钮下移，读完还要收起。'],['C · 底部面板 ✓','保留计时位置，按钮靠近拇指。与服药提醒面板一致，正文可滚动。']]
+for(const [index,[title,detail]] of options.entries()){
+document.querySelector('main').insertAdjacentHTML('beforeend','<article><h3>'+title+'</h3><section class="'+['a','b','c'][index]+'"><aside><header>结束提醒<b>完成</b></header><div>倒计时结束提醒<i></i></div><small>提前结束和正计时不提醒。</small><hr><div>铃声与振动<b>响铃和振动　›</b></div><footer>试发提醒</footer><small style="text-align:center">实际效果受音量和勿扰模式影响。</small></aside></section><p>'+detail+'</p></article>')}
+</script></html>

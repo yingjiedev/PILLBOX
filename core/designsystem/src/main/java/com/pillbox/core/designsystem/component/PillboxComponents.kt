@@ -55,6 +55,7 @@ fun PillboxPageHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    titleAction: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -65,11 +66,14 @@ fun PillboxPageHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = PillboxColor.OnSurface,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = PillboxColor.OnSurface,
+                )
+                titleAction?.invoke()
+            }
             if (subtitle != null) {
                 Text(
                     text = subtitle,

@@ -60,13 +60,20 @@ internal fun LocalDate.recordLabel(today: LocalDate): String =
     if (year == today.year) "${monthValue}月${dayOfMonth}日" else "${year}年${monthValue}月${dayOfMonth}日"
 
 @Composable
-internal fun MedboxHeader(today: LocalDate, onCalendar: () -> Unit, onNext: (() -> Unit)?) {
+internal fun MedboxHeader(
+    today: LocalDate,
+    titleAction: (@Composable () -> Unit)?,
+    onCalendar: () -> Unit,
+    onNext: (() -> Unit)?,
+) {
     Column(Modifier.fillMaxWidth().padding(start = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "药盒", Modifier.weight(1f).semantics { heading() },
+                "药盒", Modifier.semantics { heading() },
                 color = PillboxColor.OnSurface, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
             )
+            titleAction?.invoke()
+            Spacer(Modifier.weight(1f))
             if (onNext != null) {
                 IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Add, "确认下一板", Modifier.size(26.dp))

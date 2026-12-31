@@ -2,6 +2,7 @@ package com.pillbox.app.reminder
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -44,13 +45,19 @@ class PlatformReminderScheduler internal constructor(
     private var lastScheduleUsedFallback = false
 
     /** 由 Activity 注入的权限请求器；未注入时只回报当前状态。 */
-    private var permissionRequester: ((callback: (Boolean) -> Unit) -> Unit)? = null
+    private var permissionRequester: (() -> Unit)? = null
 
     private var pendingPermissionCallback: ((PermissionState) -> Unit)? = null
 
     /** 注入 Activity 侧的权限请求能力。 */
-    fun attachPermissionRequester(requester: (callback: (Boolean) -> Unit) -> Unit) {
+    fun attachPermissionRequester(requester: () -> Unit): () -> Unit {
         permissionRequester = requester
+        return {
+            if (permissionRequester === requester) {
+                permissionRequester = null
+                pendingPermissionCallback = null
+            }
+        }
     }
 
     /** Activity 收到系统权限结果时回调。 */
@@ -104,7 +111,13 @@ class PlatformReminderScheduler internal constructor(
         state.trackCleanup(known)
         state.setScheduledDates(emptySet())
         (known + sweep).distinct().forEach { cancelAlarm(it) }
-        notifications.cancelAll()
+        // 刚提交的通知可能还没有出现在 activeNotifications 中，先按已知日期撤销。
+        known.forEach(::cancelNotification)
+        ReminderNotifier.cancelTest(appContext)
+        // 未启用服药提醒时也会走这里，不能撤销专注等其他渠道的通知。
+        appContext.getSystemService(NotificationManager::class.java)
+            .activeNotifications.filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
+            .forEach { notifications.cancel(it.tag, it.id) }
         state.clearScheduling()
         lastScheduleUsedFallback = false
     }
@@ -147,26 +160,35 @@ class PlatformReminderScheduler internal constructor(
             return
         }
         pendingPermissionCallback = callback
-        requester { granted ->
-            onPermissionResult(granted)
+        requester()
+    }
+
+    override fun notificationChannel() =
+        appContext.getSystemService(NotificationManager::class.java).reminderChannel(ReminderNotifier.CHANNEL_ID)
+
+    @Synchronized
+    override fun sendTest() = ReminderNotifier.postTest(appContext)
+
+    override fun openNotificationChannelSettings() = openChannel(ReminderNotifier.CHANNEL_ID)
+
+    fun openChannel(channelId: String) {
+        val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (!notifications.areNotificationsEnabled()) return openAppNotificationSettings()
+        runCatching { appContext.startActivity(channelSettings) }.onFailure {
+            openAppNotificationSettings()
         }
     }
 
-    override fun notificationChannelEnabled(): Boolean = ReminderNotifier.isChannelEnabled(appContext)
-
-    override fun openNotificationChannelSettings() {
-        val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+    private fun openAppNotificationSettings() {
+        val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
-            putExtra(Settings.EXTRA_CHANNEL_ID, ReminderNotifier.CHANNEL_ID)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { appContext.startActivity(channelSettings) }.onFailure {
-            val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { appContext.startActivity(appSettings) }
-        }
+        runCatching { appContext.startActivity(appSettings) }
     }
 
     override fun exactAlarmAllowed(): Boolean = !lastScheduleUsedFallback && alarms.canScheduleExact()

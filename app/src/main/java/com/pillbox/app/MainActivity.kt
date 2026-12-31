@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -15,8 +16,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.reminder.ReminderIntents
 import com.pillbox.core.designsystem.theme.PillboxTheme
+import com.pillbox.core.model.reminder.PermissionState
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -31,6 +34,39 @@ class MainActivity : ComponentActivity() {
     /** 通知带过来的服药日期；消费后置空，避免重复跳转。 */
     private val openDate = mutableStateOf<LocalDate?>(null)
 
+    private val openFocus = mutableStateOf(false)
+    private var detachPermissionRequester: (() -> Unit)? = null
+    private val app get() = application as PillboxApplication
+
+    private fun checkCountdownPermission(showWarning: Boolean = true) {
+        if (!app.focusNotifications.status.value.enabled) return
+        // 启动时已排期，只有实际弹出系统授权框才需要在回调里重新安排。
+        if (app.reminderScheduler.permissionState() != PermissionState.NOT_REQUESTED) {
+            if (showWarning) showAlertWarning()
+            return
+        }
+        app.reminderScheduler.requestPermission {
+            app.focusNotifications.refreshStatus()
+            app.focus.refreshAlert()
+            if (showWarning) showAlertWarning()
+        }
+    }
+
+    private fun showAlertWarning() {
+        app.focusNotifications.status.value.warning?.let { message ->
+            Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.focusNotifications.refreshStatus()
+        lifecycleScope.launch {
+            app.focus.awaitLoaded()
+            app.focus.refreshAlert()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pillboxApplication = application as PillboxApplication
@@ -42,12 +78,13 @@ class MainActivity : ComponentActivity() {
             pillboxApplication.reminderScheduler.onPermissionResult(granted)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pillboxApplication.reminderScheduler.attachPermissionRequester {
+            detachPermissionRequester = pillboxApplication.reminderScheduler.attachPermissionRequester {
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
 
         openDate.value = ReminderIntents.extractOpenDate(intent)
+        openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
 
         // 应用固定使用浅色背景，系统深色模式下也要保证状态栏图标可读。
         val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
@@ -66,6 +103,26 @@ class MainActivity : ComponentActivity() {
                         medicationClock = pillboxApplication.medicationClock,
                         reminder = pillboxApplication.reminderCoordinator,
                         pendingDate = openDate.value,
+                        pendingFocus = openFocus.value,
+                        onFocusHandled = {
+                            intent.action = null
+                            openFocus.value = false
+                        },
+                        onCountdownStarted = { checkCountdownPermission() },
+                        alertSettings = {
+                            FocusAlertSettings(
+                                alerts = app.focusNotifications,
+                                onRefresh = app.focus::refreshAlert,
+                                onOpenSound = {
+                                    if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
+                                        checkCountdownPermission(showWarning = false)
+                                    } else {
+                                        app.reminderScheduler.openChannel(FocusNotifications.CHANNEL)
+                                    }
+                                },
+                                onExact = app.reminderScheduler::requestExactAlarmPermission,
+                            )
+                        },
                         onDateHandled = {
                             intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
                             openDate.value = null
@@ -88,9 +145,15 @@ class MainActivity : ComponentActivity() {
         (application as PillboxApplication).focus.flush()
     }
 
+    override fun onDestroy() {
+        detachPermissionRequester?.invoke()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         openDate.value = ReminderIntents.extractOpenDate(intent)
+        openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
     }
 }

@@ -94,6 +94,32 @@ class PillboxSchemaTest {
         v2.close()
     }
 
+    @Test
+    fun interruptedDeadlineMigrationPreservesRunningSessionOnRetry() {
+        helper.createDatabase(TEST_DB, 2).use {
+            it.execSQL(
+                """INSERT INTO focus_sessions
+                   (id, date, started_at, offset_minutes, active_seconds, status, paused, target_seconds)
+                   VALUES ('running', '2026-12-07', 1765000000000, 480, 17, 'RUNNING', 0, 60)""",
+            )
+        }
+        val interrupted = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE focus_sessions ADD COLUMN boot_count INTEGER")
+                error("模拟中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 3, true, interrupted) }.isFailure)
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, *PillboxMigrations.ALL).use { db ->
+            db.query("SELECT active_seconds, target_seconds, boot_count, deadline_nanos FROM focus_sessions").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(17, it.getInt(0))
+                assertEquals(60, it.getInt(1))
+                assertTrue(it.isNull(2) && it.isNull(3))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "pillbox-schema-test.db"
     }

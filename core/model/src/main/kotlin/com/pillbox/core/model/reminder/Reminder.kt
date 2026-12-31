@@ -75,12 +75,25 @@ enum class ReminderScheduleStatus {
     FAILED,
 }
 
+/** 系统渠道配置。实际响铃和振动还受设备设置影响。 */
+data class ReminderChannel(val sound: Boolean, val vibration: Boolean)
+
+interface ReminderChannelControl {
+    /** 渠道不存在或被关闭时返回 null，独立于应用通知权限。 */
+    fun notificationChannel(): ReminderChannel? = ReminderChannel(sound = true, vibration = true)
+
+    fun openNotificationChannelSettings() = Unit
+
+    /** 只试发一条通用通知，不更改排期或记录。 */
+    fun sendTest(): Boolean = false
+}
+
 /**
  * 提醒调度端口。
  *
  * 由药盒声明，平台层实现。业务代码不直接调用系统通知 API。
  */
-interface ReminderScheduler {
+interface ReminderScheduler : ReminderChannelControl {
 
     /** 排期或取消。 */
     fun schedule(plan: ReminderPlan)
@@ -103,12 +116,6 @@ interface ReminderScheduler {
      */
     fun requestPermission(callback: (PermissionState) -> Unit)
 
-    /** 每日提醒渠道是否开启，独立于应用通知权限。 */
-    fun notificationChannelEnabled(): Boolean = true
-
-    /** 打开每日提醒的系统渠道设置。 */
-    fun openNotificationChannelSettings() = Unit
-
     /**
      * 当前排期是否可以使用精确闹钟。
      *
@@ -126,7 +133,7 @@ interface ReminderScheduler {
  * 设置归药盒模块所有，这里只做转发；权限与精确闹钟属于平台能力，
  * 由实现方给出结论，界面据此提示用户。
  */
-interface ReminderControl {
+interface ReminderControl : ReminderChannelControl {
 
     val scheduleStatus: StateFlow<ReminderScheduleStatus>
 
@@ -146,12 +153,6 @@ interface ReminderControl {
 
     /** 请求通知权限；结果通过回调返回。 */
     fun requestPermission(callback: (PermissionState) -> Unit)
-
-    /** 每日提醒渠道是否开启，独立于应用通知权限。 */
-    fun notificationChannelEnabled(): Boolean = true
-
-    /** 打开每日提醒的系统渠道设置。 */
-    fun openNotificationChannelSettings() = Unit
 
     /**
      * 当前排期是否可以使用精确闹钟。

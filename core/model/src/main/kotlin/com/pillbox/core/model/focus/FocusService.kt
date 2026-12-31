@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.scan
  * 专注模块实现。
  *
  * 计时用单调时钟推进；前台检查到点结算并定期落库。
- * 进程重启后从落盘的 `activeSeconds` 与 `paused` 恢复（跨模块约定 §1.5）。
+ * 同次开机内从倒计时截止点恢复，设备重启后暂停。
  *
  * 界面用 [observeTodaySummary] / [observeSessionsOn] 订阅快照，
  * 运行中的秒数由调用方按需刷新 [todaySummary] 取得。
@@ -35,6 +35,8 @@ class FocusService(
     private val clock: Clock,
     private val store: FocusStore,
     private val timer: MonotonicTimer = SystemMonotonicTimer(),
+    private val bootCount: Int? = null,
+    private val alerts: FocusAlerts? = null,
 ) : FocusModule, DataClearTarget {
 
     /** 运行中会话的标识；无会话时为 null。 */
@@ -127,6 +129,29 @@ class FocusService(
             }
     }
 
+    /** 前台恢复、权限变化和系统重排共用。核对到点后才允许再次排期。 */
+    @Synchronized
+    fun refreshAlert() {
+        ensureRestored()
+        if (!store.isLoaded) return
+        val session = currentSession()
+        if (session == null || session.paused || session.deadlineNanos == null) {
+            alerts?.cancel()
+            return
+        }
+        if (settleOrComplete(session).status == FocusStatus.RUNNING) {
+            alerts?.schedule(session.id, session.deadlineNanos)
+        }
+    }
+
+    @Synchronized
+    fun onAlarm(sessionId: String, deadlineNanos: Long) {
+        ensureRestored()
+        val session = currentSession(sessionId) ?: return
+        if (session.paused || session.deadlineNanos != deadlineNanos) return
+        refreshAlert()
+    }
+
     @Synchronized
     private fun activeSessionId(): String? {
         ensureRestored()
@@ -184,10 +209,18 @@ class FocusService(
             targetSeconds = targetSeconds,
         )
         runningId = session.id
-        runningSinceNanos = timer.nowNanos()
         lastSettledId = null
-        store.save(session)
-        return WriteResult.Ok(session)
+        return WriteResult.Ok(beginSegment(session))
+    }
+
+    private fun beginSegment(session: FocusSession): FocusSession {
+        val now = timer.nowNanos()
+        runningSinceNanos = now
+        val deadline = session.targetSeconds?.let { now + (it - session.activeSeconds) * NANOS_PER_SECOND }
+        val running = session.copy(paused = false, bootCount = bootCount, deadlineNanos = deadline)
+        store.save(running)
+        if (deadline != null) alerts?.schedule(session.id, deadline)
+        return running
     }
 
     override fun pause(): WriteResult<Unit> = pause(null)
@@ -202,7 +235,8 @@ class FocusService(
         val settled = settleOrComplete(session)
         if (settled.status == FocusStatus.COMPLETED) return WriteResult.Ok(Unit)
         runningSinceNanos = null
-        store.save(settled.copy(paused = true))
+        store.save(settled.copy(paused = true, deadlineNanos = null, bootCount = null))
+        alerts?.cancel()
         return WriteResult.Ok(Unit)
     }
 
@@ -219,8 +253,7 @@ class FocusService(
             return WriteResult.Ok(Unit)
         }
 
-        runningSinceNanos = timer.nowNanos()
-        store.save(session.copy(paused = false))
+        beginSegment(session)
         return WriteResult.Ok(Unit)
     }
 
@@ -253,12 +286,16 @@ class FocusService(
             activeSeconds = active,
             endedAt = clock.now().minus(overdue),
             status = FocusStatus.COMPLETED,
+            deadlineNanos = null,
+            bootCount = null,
             paused = false,
         )
         runningId = null
         runningSinceNanos = null
         lastSettledId = settled.id
         store.save(settled)
+        alerts?.cancel()
+        if (reachedTarget) alerts?.notifyCompletion(session.id)
         return settled
     }
 
@@ -274,12 +311,15 @@ class FocusService(
         val cancelled = settled.copy(
             endedAt = clock.now(),
             status = FocusStatus.CANCELLED,
+            deadlineNanos = null,
+            bootCount = null,
             paused = false,
         )
         runningId = null
         runningSinceNanos = null
         lastSettledId = null
         store.save(cancelled)
+        alerts?.cancel()
         return WriteResult.Ok(Unit)
     }
 
@@ -364,6 +404,7 @@ class FocusService(
         runningSinceNanos = null
         lastSettledId = null
         restored = true
+        alerts?.reset()
         store.clear()
     }
 
@@ -377,11 +418,20 @@ class FocusService(
             .filter { it.status == FocusStatus.RUNNING }
             .maxByOrNull { it.startedAt }
         runningId = running?.id
-        // 暂停中的会话恢复后仍停在暂停态，不自动继续计时。
-        runningSinceNanos = when {
-            running == null -> null
-            running.paused -> null
-            else -> timer.nowNanos()
+        if (running == null || running.paused) return
+        if (running.bootCount != null && running.bootCount != bootCount) {
+            store.save(running.copy(paused = true, deadlineNanos = null, bootCount = null))
+            alerts?.cancel()
+            return
+        }
+        if (bootCount != null && running.deadlineNanos != null && running.targetSeconds != null) {
+            // 检查点已经计入 activeSeconds，恢复时只补剩余的运行段。
+            runningSinceNanos = running.deadlineNanos - (running.targetSeconds - running.activeSeconds) * NANOS_PER_SECOND
+        } else if (bootCount != null && running.bootCount == null) {
+            // 旧库只保留活跃秒数，不能从墙钟推算进程退出期间的时长。
+            beginSegment(running)
+        } else {
+            runningSinceNanos = timer.nowNanos()
         }
     }
 

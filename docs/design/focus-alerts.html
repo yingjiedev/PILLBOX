@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>专注结束提醒入口对比</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,system-ui);color:var(--foreground,#35212e)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(213px,1fr));gap:12px}
+article{container-type:inline-size;max-width:375px}
+h3{font-size:15px;margin:6px 0 10px}
+p{font-size:14px;line-height:1.6;margin:8px 0}
+section{border-radius:var(--radius,16px);background:linear-gradient(#fce8f4,#fff5fb 52%,#f2ecfc);padding:5cqw;color:#281622;font-size:4cqw;height:169cqw;overflow:hidden}
+header,footer,.cta,nav,.bell{display:flex;align-items:center;justify-content:space-between}
+b{font-size:8cqw}
+nav{font-size:3.75cqw;border:1px solid white;border-radius:10cqw;padding-right:3cqw;gap:2cqw}
+strong{background:white;padding:3cqw;border-radius:10cqw;color:#783457}
+svg{width:6cqw;height:6cqw;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:#914168}
+small{font-size:3.6cqw;color:#635260}
+i{display:block;text-align:center;border-radius:50%;border:4cqw solid #e7d9f1;border-bottom-color:transparent;margin:6cqw auto 2cqw;width:78cqw;height:78cqw;padding-top:15cqw;font-style:normal}
+em{display:block;font-size:16cqw;font-style:normal;font-weight:bold;line-height:1.55}
+footer{color:#605060;padding:3cqw 1cqw}
+u{color:#b82158;font-weight:700;text-decoration:none}
+.cta{gap:2cqw;height:13cqw}
+.go{flex:1;line-height:13cqw;text-align:center;background:#914168;border-radius:3cqw;color:white;font-weight:bold;font-size:4.5cqw}
+.side{width:14cqw;text-align:center;border-radius:4cqw;background:white;line-height:13cqw}
+.bell{height:13cqw;justify-content:center;gap:2cqw;color:#914168}
+hr{border:0;border-top:1px solid #dbcdd8;margin:0}
+.records{padding-top:5cqw}
+</style>
+<main>
+  <article>
+    <h3>A　按钮下方文字</h3>
+    <section>
+      <header><b>专注 </b><nav><strong>番茄专注</strong>自由计时</nav></header>
+      <small>12月30日　星期三</small><i>倒计时<em>25:00</em>今日已专注 50 分钟</i>
+      <footer>15 分钟 <u>25 分钟</u>45 分钟　60 分钟</footer>
+      <div class="cta"><div class="go">开始专注　▶</div></div><div class="bell"><svg viewBox="0 0 24 24"><path d="M5 11a7 7 0 0114 0q0 4 2 6H3q2-2 2-6M10 20q2 2 4 0M12 2v2"/></svg> 结束提醒 · 已开启</div>
+      <footer class="records">今日专注　2 段<span>查看记录 〉</span></footer>
+      <hr><footer>09:10 – 09:35<span>25 分钟</span></footer>
+      <footer>14:20 – 14:45<span>25 分钟</span></footer>
+    </section>
+    <p>状态最直观，首屏会少显示一段记录。</p>
+  </article>
+  <article>
+    <h3>B　开始按钮旁</h3>
+    <section>
+      <header><b>专注 </b><nav><strong>番茄专注</strong>自由计时</nav></header>
+      <small>12月30日　星期三</small><i>倒计时<em>25:00</em>今日已专注 50 分钟</i>
+      <footer>15 分钟 <u>25 分钟</u>45 分钟　60 分钟</footer>
+      <div class="cta"><div class="go">开始专注　▶</div><div class="side"><svg viewBox="0 0 24 24"><path d="M5 11a7 7 0 0114 0q0 4 2 6H3q2-2 2-6M10 20q2 2 4 0M12 2v2"/></svg></div></div>
+      <footer class="records">今日专注　2 段<span>查看记录 〉</span></footer>
+      <hr><footer>09:10 – 09:35<span>25 分钟</span></footer>
+      <footer>14:20 – 14:45<span>25 分钟</span></footer>
+    </section>
+    <p>靠近操作，运行后要与暂停和结束并排。</p>
+  </article>
+  <article>
+    <h3>C　专注标题旁 · 选用</h3>
+    <section>
+      <header><b>专注 <svg viewBox="0 0 24 24"><path d="M5 11a7 7 0 0114 0q0 4 2 6H3q2-2 2-6M10 20q2 2 4 0M12 2v2"/></svg></b><nav><strong>番茄专注</strong>自由计时</nav></header>
+      <small>12月30日　星期三</small><i>倒计时<em>25:00</em>今日已专注 50 分钟</i>
+      <footer>15 分钟 <u>25 分钟</u>45 分钟　60 分钟</footer>
+      <div class="cta"><div class="go">开始专注　▶</div></div>
+      <footer class="records">今日专注　2 段<span>查看记录 〉</span></footer>
+      <hr><footer>09:10 – 09:35<span>25 分钟</span></footer>
+      <footer>14:20 – 14:45<span>25 分钟</span></footer>
+    </section>
+    <p>不挤压计时操作，运行和暂停时位置一致。</p>
+  </article>
+</main>
+</html>

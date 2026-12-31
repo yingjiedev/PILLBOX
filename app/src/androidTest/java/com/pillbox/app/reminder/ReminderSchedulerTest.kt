@@ -1,8 +1,10 @@
 package com.pillbox.app.reminder
 
 import android.Manifest
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,6 +14,7 @@ import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.NotificationText
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.privacy.ReminderNotificationText
+import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.reminder.ReminderNotification
 import com.pillbox.core.model.reminder.ReminderPlan
 import java.time.Instant
@@ -91,12 +94,63 @@ class ReminderSchedulerTest {
         assertEquals(setOf(LocalDate.of(2027, 12, 8).toEpochDay()), state.scheduledDates())
     }
 
+    private fun posted() = NotificationManagerCompat.from(context).activeNotifications
+        .filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
+
+    private fun awaitCount(expected: Int, requiredTag: String? = null) {
+        fun ready() = posted().let { notifications ->
+            notifications.size == expected && (requiredTag == null || notifications.any { it.tag == requiredTag })
+        }
+        val deadline = SystemClock.elapsedRealtime() + 2_000
+        while (!ready() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(25)
+        assertTrue("Expected $expected daily notifications, required tag $requiredTag", ready())
+    }
+
+    @Test
+    fun trialIsPrivateAndDoesNotConsumeOrReplaceDailyReminder() {
+        val date = LocalDate.of(2027, 12, 7)
+        val day = date.toEpochDay()
+        try {
+            scheduler.schedule(plan(listOf(date)))
+            if (scheduler.permissionState() != PermissionState.GRANTED || scheduler.notificationChannel() == null) {
+                assertTrue(!scheduler.sendTest())
+                awaitCount(0)
+                return
+            }
+            assertTrue(scheduler.sendTest())
+            awaitCount(1)
+            val trial = posted().single().notification
+            assertEquals(Notification.VISIBILITY_PRIVATE, trial.visibility)
+            assertEquals(10_000L, trial.timeoutAfter)
+            assertEquals("这是每日提醒的通知效果。", trial.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertNull(trial.contentIntent)
+            assertEquals(setOf(day), state.scheduledDates())
+            assertTrue(state.notifiedDates().isEmpty())
+
+            scheduler.postIfScheduled(date) {
+                ReminderNotifier.post(
+                    context, ReminderNotification(date, "brd_a"),
+                    NotificationText(ReminderNotificationText.GENERIC_TITLE, ReminderNotificationText.GENERIC_BODY),
+                    showDetails = false,
+                )
+            }
+            assertEquals(setOf(day), state.notifiedDates())
+            assertTrue(scheduler.sendTest())
+            awaitCount(2)
+            assertNotNull(posted().single { it.id == notificationId(date) }.notification.contentIntent)
+            assertEquals(setOf(day), state.notifiedDates())
+        } finally {
+            scheduler.cancelAll()
+            awaitCount(0)
+        }
+    }
+
     @Test
     fun 取消全部后不残留已排日期与通知() {
         val date = LocalDate.of(2027, 12, 7)
         scheduler.schedule(plan(listOf(date)))
         state.addNotifiedDate(date.toEpochDay())
-        ReminderNotifier.post(
+        val sent = ReminderNotifier.post(
             context = context,
             notification = ReminderNotification(localDate = date, boardId = "brd_a"),
             text = NotificationText(ReminderNotificationText.GENERIC_TITLE, ReminderNotificationText.GENERIC_BODY),
@@ -107,8 +161,16 @@ class ReminderSchedulerTest {
 
         assertTrue(state.scheduledDates().isEmpty())
         assertTrue(state.notifiedDates().isEmpty())
-        val active = NotificationManagerCompat.from(context).activeNotifications
-        assertTrue(active.none { it.id == notificationId(date) })
+        // 以同渠道的后续投递作为同步点，避免在系统尚未处理首条通知时就判定撤销成功。
+        if (sent) {
+            try {
+                assertTrue(scheduler.sendTest())
+                awaitCount(1, requiredTag = ReminderNotifier.CHANNEL_ID)
+            } finally {
+                scheduler.cancelAll()
+            }
+        }
+        awaitCount(0)
     }
 
     @Test

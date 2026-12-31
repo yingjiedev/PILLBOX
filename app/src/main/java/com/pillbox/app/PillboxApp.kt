@@ -109,6 +109,10 @@ fun PillboxApp(
     reminder: ReminderControl? = null,
     pendingDate: LocalDate? = null,
     onDateHandled: () -> Unit = {},
+    pendingFocus: Boolean = false,
+    onFocusHandled: () -> Unit = {},
+    onCountdownStarted: () -> Unit = {},
+    alertSettings: @Composable () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val reminderState = reminder?.let { rememberReminderUiState(it) }
@@ -154,11 +158,21 @@ fun PillboxApp(
         onDateHandled()
     }
 
+    LaunchedEffect(pendingFocus) {
+        if (!pendingFocus) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        navController.navigate(PillboxRoute.FOCUS) {
+            popUpTo(navController.graph.findStartDestination().id)
+            launchSingleTop = true
+        }
+        onFocusHandled()
+    }
+
     val updates = updateViewModel()
     if (updates != null) {
         UpdateDialog(
             model = updates,
-            allowPrompt = currentDestination?.route == PillboxRoute.TODAY && pendingDate == null,
+            allowPrompt = currentDestination?.route == PillboxRoute.TODAY && pendingDate == null && !pendingFocus,
         )
     }
 
@@ -256,6 +270,7 @@ fun PillboxApp(
                                 BoardEditor(null, today, pillbox, onClose = { creating = false }, onSaved = { creating = false })
                             }
                             TodayDestination(
+                                onCountdownStarted = onCountdownStarted,
                                 onCreateBoard = { creating = true },
                                 clock = medicationClock,
                                 pillbox = pillbox,
@@ -361,7 +376,7 @@ fun PillboxApp(
                     }
                     tabPage(PillboxRoute.FOCUS) {
                         key(dataGeneration.intValue) {
-                            if (focusReady) FocusDestination(focus, today)
+                            if (focusReady) FocusDestination(focus, today, onCountdownStarted, alertSettings)
                         }
                     }
                     composable(PillboxRoute.SETTINGS) {
@@ -388,7 +403,12 @@ private fun isTabSwitch(from: String?, to: String?): Boolean {
 }
 
 @Composable
-private fun FocusDestination(focus: FocusService, today: LocalDate) {
+private fun FocusDestination(
+    focus: FocusService,
+    today: LocalDate,
+    onCountdownStarted: () -> Unit,
+    alertSettings: @Composable () -> Unit,
+) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -423,6 +443,7 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
     }
 
     FocusScreen(
+        alertSettings = alertSettings,
         summary = summary,
         sessions = sessions,
         today = today,
@@ -435,6 +456,7 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
         onStart = { seconds ->
             val result = if (seconds == null) focus.startFree() else focus.start(seconds)
             handle(result)
+            if (seconds != null && result is WriteResult.Ok) onCountdownStarted()
             result is WriteResult.Ok
         },
         onPause = { handle(focus.pause(it)) },
@@ -487,6 +509,7 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
  */
 @Composable
 private fun TodayDestination(
+    onCountdownStarted: () -> Unit,
     onCreateBoard: () -> Unit,
     clock: Clock,
     pillbox: PillboxModule,
@@ -542,6 +565,7 @@ private fun TodayDestination(
         periodReady = periodReady,
         onStartFocus = {
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
+            else onCountdownStarted()
         },
         reminderWarning = reminderWarning,
         onOpenReminder = onOpenReminder,

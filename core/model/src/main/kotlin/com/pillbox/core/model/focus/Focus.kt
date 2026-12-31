@@ -57,6 +57,9 @@ data class FocusSession(
     val status: FocusStatus = FocusStatus.RUNNING,
     val paused: Boolean = false,
     val targetSeconds: Int? = null,
+    /** 单调时间只能在同一次开机内比较。 */
+    val bootCount: Int? = null,
+    val deadlineNanos: Long? = null,
 ) {
     /**
      * 展示用的结束点。

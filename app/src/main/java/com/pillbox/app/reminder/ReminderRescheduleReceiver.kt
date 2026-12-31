@@ -29,6 +29,11 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
                 // 开机后首次打开数据库可能要几秒，超时就让下一次重排补上，不要拖住广播。
                 withTimeoutOrNull(RESCHEDULE_TIMEOUT_MS) {
                     val app = context.applicationContext as? PillboxApplication ?: return@withTimeoutOrNull
+                    launch {
+                        app.focus.awaitLoaded()
+                        app.focus.refreshAlert()
+                        app.focusStore.awaitPendingWrites()
+                    }
                     // 真实存储异步读盘，先等首屏快照就绪再重排，避免把空快照当成「没有药板」。
                     if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
                     app.pillbox.awaitLoaded()
