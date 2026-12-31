@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.pillboxShadow
@@ -78,7 +79,7 @@ fun TodayScreen(
         val taskSpacing = ((viewport - 442.dp) / 10).coerceIn(6.dp, 23.dp)
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
+                .pillboxPageScroll(rememberScrollState())
                 .padding(horizontal = calendarPageInset()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

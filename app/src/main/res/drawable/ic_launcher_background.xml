@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  启动图标背景层：与前景花纹同源的粉色渐变。
-  前景层是花瓣浮雕，前后同色，遮罩裁切后看不到接缝。
--->
+<!-- 桌面视差使用与图稿同色系的底色。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:angle="315"
-        android:startColor="#FAF7D6"
-        android:centerColor="#F7B2BE"
-        android:endColor="#F49BAB"
+        android:startColor="#F55C66"
+        android:centerColor="#DB3260"
+        android:endColor="#B91B51"
         android:type="linear" />
 </shape>

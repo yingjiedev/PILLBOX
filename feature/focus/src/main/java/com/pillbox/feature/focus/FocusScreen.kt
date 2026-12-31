@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.R as DesignR
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusMonthSummary
@@ -132,7 +133,7 @@ fun FocusScreen(
         val diameter = minOf(maxWidth, 420.dp, (maxHeight - controlsHeight).coerceAtLeast(160.dp))
         val inset = Modifier.padding(horizontal = 16.dp)
         Column(
-            modifier = Modifier.fillMaxSize().imePadding().verticalScroll(scrollState)
+            modifier = Modifier.fillMaxSize().imePadding().pillboxPageScroll(scrollState)
                 .padding(vertical = if (compact) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

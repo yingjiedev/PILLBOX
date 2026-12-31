@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.FirstPickerMonth
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
@@ -154,7 +155,7 @@ fun PeriodScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .pillboxPageScroll(scrollState)
             .padding(horizontal = calendarPageInset()).padding(top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

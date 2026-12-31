@@ -4,15 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -38,8 +39,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -50,6 +54,7 @@ import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.designsystem.component.PillboxFloatingBar
 import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.FocusModule
@@ -149,6 +154,37 @@ fun PillboxApp(
 
     val showBottomBar = currentDestination?.route != PillboxRoute.SETTINGS
 
+    fun NavGraphBuilder.tabPage(
+        route: String,
+        arguments: List<NamedNavArgument> = emptyList(),
+        content: @Composable (NavBackStackEntry) -> Unit,
+    ) {
+        composable(
+            route = route,
+            arguments = arguments,
+            enterTransition = {
+                if (isTabSwitch(initialState.destination.route, route)) EnterTransition.None else null
+            },
+            exitTransition = {
+                if (isTabSwitch(route, targetState.destination.route)) ExitTransition.None else null
+            },
+        ) { entry ->
+            // NavHost 在零时长转场也会短暂保留两页。等新页进入布局后再隐藏旧页，避免重影和空帧。
+            Box(Modifier.fillMaxSize().layout { measurable, constraints ->
+                val page = measurable.measure(constraints)
+                layout(page.width, page.height) {
+                    if (transition.targetState != EnterExitState.PostExit ||
+                        !isTabSwitch(route, backStackEntry?.destination?.route)
+                    ) {
+                        page.place(0, 0)
+                    }
+                }
+            }) {
+                content(entry)
+            }
+        }
+    }
+
     PillboxPageBackground(
         focus = selectedTab == PillboxTab.FOCUS && showBottomBar,
         journal = currentDestination?.route == PillboxRoute.TODAY ||
@@ -158,12 +194,7 @@ fun PillboxApp(
             containerColor = Color.Transparent,
             bottomBar = {
                 if (showBottomBar) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
+                    PillboxFloatingBar {
                         PillboxBottomBar(
                             selectedTab = selectedTab,
                             onTabSelected = { tab ->
@@ -181,7 +212,7 @@ fun PillboxApp(
                 }
             },
         ) { innerPadding ->
-            Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            Column(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
                 val storageState by focus.storageState.collectAsState()
                 val focusReady = storageState != FocusStorageState.LOADING &&
                     storageState != FocusStorageState.LOAD_FAILED
@@ -208,7 +239,7 @@ fun PillboxApp(
                     startDestination = PillboxRoute.TODAY,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    composable(PillboxRoute.TODAY) { entry ->
+                    tabPage(PillboxRoute.TODAY) { entry ->
                         key(dataGeneration.intValue) {
                             var creating by rememberSaveable { mutableStateOf(false) }
                             if (creating && pillState.isLoaded) {
@@ -253,7 +284,7 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(PillboxRoute.PILLBOX) { entry ->
+                    tabPage(PillboxRoute.PILLBOX) { entry ->
                         val openReminder by entry.savedStateHandle.getStateFlow(OPEN_REMINDER, false).collectAsState()
                         key(dataGeneration.intValue) {
                             if (pillState.isLoaded) MedboxDestination(
@@ -266,7 +297,7 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(
+                    tabPage(
                         route = PillboxRoute.PILLBOX_DATE,
                         arguments = listOf(navArgument("date") { type = NavType.StringType }),
                     ) { entry ->
@@ -284,7 +315,7 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(PillboxRoute.PERIOD) {
+                    tabPage(PillboxRoute.PERIOD) {
                         key(dataGeneration.intValue) {
                             if (periodState.isLoaded) PeriodScreen(
                                 period = period,
@@ -292,7 +323,7 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(
+                    tabPage(
                         route = PillboxRoute.PERIOD_DATE,
                         arguments = listOf(
                             navArgument("date") { type = NavType.StringType },
@@ -318,7 +349,7 @@ fun PillboxApp(
                             )
                         }
                     }
-                    composable(PillboxRoute.FOCUS) {
+                    tabPage(PillboxRoute.FOCUS) {
                         key(dataGeneration.intValue) {
                             if (focusReady) FocusDestination(focus, today)
                         }
@@ -339,6 +370,11 @@ fun PillboxApp(
     }
 }
 
+
+private fun isTabSwitch(from: String?, to: String?): Boolean {
+    val current = PillboxTab.entries.firstOrNull { it.matches(from) } ?: return false
+    return PillboxTab.entries.any { it != current && it.matches(to) }
+}
 
 @Composable
 private fun FocusDestination(focus: FocusService, today: LocalDate) {

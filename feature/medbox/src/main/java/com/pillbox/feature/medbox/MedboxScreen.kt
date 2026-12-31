@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
@@ -141,7 +142,7 @@ fun MedboxScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .pillboxPageScroll(scrollState)
             .padding(horizontal = calendarPageInset())
             .padding(top = if (board == null) 12.dp else 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

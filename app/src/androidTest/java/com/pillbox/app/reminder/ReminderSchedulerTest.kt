@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pillbox.app.R
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.NotificationText
@@ -98,7 +99,7 @@ class ReminderSchedulerTest {
         ReminderNotifier.post(
             context = context,
             notification = ReminderNotification(localDate = date, boardId = "brd_a"),
-            text = NotificationText("你有一条提醒", "点击打开 PILLBOX 查看今天的安排"),
+            text = NotificationText(ReminderNotificationText.GENERIC_TITLE, ReminderNotificationText.GENERIC_BODY),
             showDetails = false,
         )
 
@@ -134,7 +135,8 @@ class ReminderSchedulerTest {
         )
 
         assertEquals(ReminderNotificationText.GENERIC_TITLE, generic.title)
-        assertEquals(ReminderNotificationText.GENERIC_BODY, generic.body)
+        val appName = context.getString(R.string.app_name)
+        assertEquals("打开「$appName」，查看今天的安排", generic.body)
         assertTrue(!generic.body.contains("13"))
     }
 
