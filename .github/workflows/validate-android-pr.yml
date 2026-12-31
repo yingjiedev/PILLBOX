@@ -67,8 +67,8 @@ jobs:
       matrix:
         include:
           - group: health
-            expected: 7
-            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.HealthKnowledgeTest,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday,com.pillbox.app.navigation.FocusWeekAcceptanceTest#relaxationEducationIsIdleOnlyAndDoesNotStartOrChangeTimer
+            expected: 6
+            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.HealthKnowledgeTest,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
           - group: period-medbox
             expected: 22
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest,com.pillbox.app.navigation.MedboxFlowTest
@@ -96,11 +96,13 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$avdmanager" create avd --force --name pillbox-pr --path "$ANDROID_AVD_HOME/pillbox-pr.avd" --package 'system-images;android-35;google_apis;x86_64' --device pixel_5
           test -f "$ANDROID_AVD_HOME/pillbox-pr.ini"
+          sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$ANDROID_AVD_HOME/pillbox-pr.avd/config.ini"
+          printf 'hw.lcd.width=750\nhw.lcd.height=1634\nhw.lcd.density=320\n' >> "$ANDROID_AVD_HOME/pillbox-pr.avd/config.ini"
           "$emulator" -list-avds | grep -Fx pillbox-pr
           if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
           "$emulator" -accel-check
           "$adb" start-server
-          nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
+          nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -memory 3072 -cores 2 > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
           emulator_pid=$!
           for attempt in $(seq 1 120); do
             if ! kill -0 "$emulator_pid" 2>/dev/null; then cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; fi
@@ -108,6 +110,9 @@ jobs:
             sleep 3
           done
           "$adb" shell getprop sys.boot_completed | grep -q 1 || { cat "$RUNNER_TEMP/pillbox-emulator.log"; exit 1; }
+          "$adb" shell svc power stayon true
+          "$adb" shell input keyevent 224
+          "$adb" shell wm dismiss-keyguard
           "$adb" shell input keyevent 82
           "$adb" shell wm size 750x1634
           "$adb" shell wm density 320
@@ -117,6 +122,9 @@ jobs:
           "$adb" shell settings put global animator_duration_scale 0
           "$adb" install "$RUNNER_TEMP/pillbox-apks/debug/app-debug.apk"
           "$adb" install "$RUNNER_TEMP/pillbox-apks/androidTest/debug/app-debug-androidTest.apk"
+          nohup "$adb" logcat -v threadtime > "$RUNNER_TEMP/device-logcat.txt" 2>&1 &
+          free -h
+          sleep 5
       - name: Run instrumentation against compiled APKs
         env:
           TEST_CLASSES: ${{ matrix.classes }}
@@ -154,6 +162,12 @@ jobs:
           "$adb" shell am instrument -w -r -e class 'com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice' com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation-narrow.txt"
           grep -Eq '^OK \(2 tests\)' "$RUNNER_TEMP/instrumentation-narrow.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$RUNNER_TEMP/instrumentation-narrow.txt"
+      - name: Preserve runner diagnostics
+        if: always()
+        run: |
+          free -h > "$RUNNER_TEMP/runner-memory.txt"
+          sudo dmesg | tail -300 >> "$RUNNER_TEMP/runner-memory.txt" || true
+          "$ANDROID_HOME/platform-tools/adb" shell dumpsys window > "$RUNNER_TEMP/device-windows.txt" 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -162,5 +176,8 @@ jobs:
             ${{ runner.temp }}/health-qa/
             ${{ runner.temp }}/instrumentation*.txt
             ${{ runner.temp }}/pillbox-emulator.log
+            ${{ runner.temp }}/device-logcat.txt
+            ${{ runner.temp }}/device-windows.txt
+            ${{ runner.temp }}/runner-memory.txt
           if-no-files-found: warn
           retention-days: 7

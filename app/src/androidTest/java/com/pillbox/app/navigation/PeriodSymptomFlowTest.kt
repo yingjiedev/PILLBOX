@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
@@ -127,7 +126,7 @@ class PeriodSymptomFlowTest {
             SymptomDay(LocalDate.parse("2026-12-07"), sleep = SleepLevel.NORMAL),
             periodStore.records.value.symptoms.single(),
         )
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("睡眠，已记为一般").performScrollTo().assertIsDisplayed()
         tap("记症状")
@@ -229,7 +228,7 @@ class PeriodSymptomFlowTest {
             compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
             compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("试试温暖热敷").assertDoesNotExist()
-            pressBack()
+            compose.pressSystemBack()
             compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
             assertEquals(before, periodStore.records.value)
             assertValue("情绪", "平稳")
@@ -257,7 +256,7 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         captureHealthScreenshot("pain-empty")
-        pressBack()
+        compose.pressSystemBack()
         tap("无痛经")
         compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
         compose.waitForIdle()
