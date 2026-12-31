@@ -299,8 +299,23 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("可以做什么").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("试试温暖热敷").performScrollTo()
         captureHealthScreenshot("h1-article")
+        compose.onNodeWithContentDescription("清醒舒适坐靠，包有毛巾的热水袋轻放在肚脐下方的小腹，不直接接触皮肤")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("图示：清醒时舒适坐靠", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("注意与适用限制").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("温暖即可，不用沸水", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h1-article-safety")
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("P01 ·", substring = true).performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h1-article-sources")
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("返回原页面").assertIsDisplayed()
+        compose.onNodeWithText("记下今天的感受").performScrollTo().performClick()
+        compose.onNodeWithText("快记示例（非本人记录）").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h1-record-example")
         compose.pressSystemBack()
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
@@ -321,6 +336,13 @@ class PeriodSymptomFlowTest {
             compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("了解预防性检查").assertDoesNotExist()
+        compose.onNodeWithText("回顾实际出血记录").performScrollTo().performClick()
+        compose.onNodeWithText("记录示例（虚构日期）").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("h1-bleed-example")
+        compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
         compose.pressSystemBack()
         assertEquals(before, periodStore.records.value)
     }

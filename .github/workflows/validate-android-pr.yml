@@ -154,7 +154,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/health-qa"
           adb="$ANDROID_HOME/platform-tools/adb"
-          for name in pain-a2 pain-empty pain-none synthetic-article h1-pain-overview h1-article h1-period-overview; do
+          for name in pain-a2 pain-empty pain-none synthetic-article h1-pain-overview h1-article h1-article-safety h1-article-sources h1-record-example h1-period-overview h1-bleed-example; do
             "$adb" exec-out run-as com.pillbox.app.debug cat "files/health-qa/$name.png" > "$RUNNER_TEMP/health-qa/$name.png"
             test -s "$RUNNER_TEMP/health-qa/$name.png"
           done

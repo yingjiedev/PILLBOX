@@ -2,7 +2,6 @@ package com.pillbox.core.healthui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -49,7 +47,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
@@ -181,9 +178,7 @@ fun HealthKnowledgeDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFFFFFAFD), Color(0xFFF7F0F9))),
-            ).safeDrawingPadding(),
+            Modifier.fillMaxSize().background(Color(0xFFFFFDFE)).safeDrawingPadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
@@ -196,7 +191,7 @@ fun HealthKnowledgeDialog(
                     if (keyboard.inputMode == InputMode.Keyboard) backFocus.requestFocus()
                 }
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRequester(backFocus)
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).focusRequester(backFocus)
                         .clickable(role = Role.Button) { back() },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -204,20 +199,20 @@ fun HealthKnowledgeDialog(
                     Text(if (atDetail) "返回健康知识" else "返回原页面", color = Rose,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
+                HorizontalDivider(color = Divider)
                 val detailScroll = key(selectedId) { rememberScrollState() }
                 Column(
                     Modifier.fillMaxWidth().weight(1f).verticalScroll(if (atDetail) detailScroll else topicScroll)
-                        .padding(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(top = 18.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        if (atDetail) "健康知识 · 日常照护" else "有时 · 健康知识",
-                        color = PillboxColor.Accent, style = MaterialTheme.typography.labelMedium,
-                    )
+                    if (selected != null) {
+                        Text(topic.title, color = Rose, style = MaterialTheme.typography.labelMedium)
+                    }
                     Text(
                         selected?.title ?: topic.title,
                         modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = PillboxColor.OnSurface,
                     )
@@ -230,7 +225,7 @@ fun HealthKnowledgeDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Outlined.WarningAmber, null, tint = Rose)
+                            Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFF89452F))
                             Text("先了解何时需要就医", Modifier.weight(1f), color = Rose,
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Rose)
@@ -238,19 +233,9 @@ fun HealthKnowledgeDialog(
                     }
                     when {
                         selected != null -> {
-                            if (selected.id == "PAIN_HELP") {
-                                KnowledgeSection(Icons.Outlined.WarningAmber, "及时寻求帮助", selected.actionText,
-                                    Color(0xFFF8E7DF), Color(0xFF9B5A49))
-                                ArticleArt(selected.id)
-                            } else {
-                                ArticleArt(selected.id)
-                                KnowledgeSection(Icons.Outlined.AutoStories, "可以做什么", selected.actionText)
-                            }
-                            KnowledgeSection(Icons.Outlined.WarningAmber, "注意与适用限制", selected.precautions,
-                                Color(0xFFF8E7DF), Color(0xFF9B5A49))
+                            ArticleBody(selected)
                         }
                         atDetail || snapshot.cards.isEmpty() -> {
-                            ArticleArt(null)
                             Column(
                                 Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -262,22 +247,22 @@ fun HealthKnowledgeDialog(
                                     style = MaterialTheme.typography.bodyMedium, color = Muted,
                                     textAlign = TextAlign.Center)
                             }
-                            HorizontalDivider(color = Divider)
                         }
                         else -> {
                             Text("健康知识", Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            snapshot.cards.filterNot { it.id == painHelp?.id }.forEach { card ->
-                                key(card.id) { TopicCard(card) { selectedId = card.id } }
+                            Column {
+                                snapshot.cards.filterNot { it.id == painHelp?.id }.forEach { card ->
+                                    key(card.id) { TopicCard(card) { selectedId = card.id } }
+                                }
                             }
                         }
                     }
-                    KnowledgeSection(
-                        Icons.Outlined.FavoriteBorder,
+                    ReadingSection(
                         if (atDetail) "何时寻求帮助" else "需要帮助时",
                         HealthEducationNotice.HELP,
-                        PillboxColor.TileLilac, Color(0xFF74588A),
                     )
+                    HorizontalDivider(color = Divider)
                     key(selected?.id) { EvidenceSection(selected, snapshot, catalog?.catalogVersion) }
                 }
             }
@@ -287,42 +272,95 @@ fun HealthKnowledgeDialog(
 
 @Composable
 private fun Notice(topic: HealthTopic) {
-    val shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp)
+    val shape = RoundedCornerShape(6.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(PillboxColor.AccentContainer)
-            // Left accent spans the entire panel even with larger text.
-            .drawBehind { drawRect(PillboxColor.JournalRose, size = Size(3.dp.toPx(), size.height)) }
-            .padding(start = 15.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF8F1F4))
+            .drawBehind { drawRect(Rose, size = Size(3.dp.toPx(), size.height)) }
+            .padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(HealthEducationNotice.TITLE, color = PillboxColor.OnAction,
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(HealthEducationNotice.TEXT, color = PillboxColor.OnAction,
-            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(HealthEducationNotice.TITLE, color = Rose,
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Text(HealthEducationNotice.TEXT, color = PillboxColor.OnSurface,
+            style = MaterialTheme.typography.bodySmall, lineHeight = 18.sp)
         if (topic == HealthTopic.MEDICATION) {
-            Text(HealthEducationNotice.MEDICATION, color = PillboxColor.OnAction,
+            Text(HealthEducationNotice.MEDICATION, color = Rose,
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun ArticleArt(cardId: String?) {
-    // Illustration is decorative and never a medical instruction. Future cards use neutral book art.
-    val warm = cardId == "PAIN_WARM"
-    Image(
-        painterResource(if (warm) R.drawable.health_warm else R.drawable.health_book), null,
-        modifier = Modifier.fillMaxWidth().aspectRatio(if (warm) 360f / 174f else 360f / 154f)
-            .clip(RoundedCornerShape(18.dp)),
-        contentScale = ContentScale.Fit,
+private fun ArticleBody(card: HealthCard) {
+    // A figure is paired with the exact reviewed text. Do not add health instructions for
+    // synthetic/alternate catalogs, expired cards or future unreviewed revisions.
+    val bundled = card == BundledHealthContent.catalog.cards.firstOrNull { it.id == card.id }
+    val warm = bundled && card.id == "PAIN_WARM"
+    if (warm) {
+        Text("热敷位置示意", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            color = PillboxColor.OnSurface)
+        Image(
+            painterResource(R.drawable.health_heat_position),
+            contentDescription = "清醒舒适坐靠，包有毛巾的热水袋轻放在肚脐下方的小腹，不直接接触皮肤",
+            modifier = Modifier.fillMaxWidth().aspectRatio(320f / 168f),
+            contentScale = ContentScale.Fit,
+        )
+        Text("图示：清醒时舒适坐靠；隔毛巾轻放在肚脐下方的小腹。姿势仅为示意，按个人舒适程度选择。",
+            style = MaterialTheme.typography.bodySmall, color = Muted, lineHeight = 19.sp)
+    }
+    ReadingSection(
+        if (card.id == "PAIN_HELP") "及时寻求帮助" else "可以做什么",
+        card.actionText,
     )
+    if (bundled) {
+        // Figures and worked examples answer a concrete reader question; do not use generic
+        // cover art on entries that do not need a physical instruction.
+        when (card.id) {
+            "PAIN_RECORD" -> ReadingExample(
+                "快记示例（非本人记录）",
+                listOf("痛经" to "轻度", "情绪" to "平稳", "精力" to "一般", "睡眠" to "未填写"),
+                "示例仅说明如何记录；未填写不代表没有症状。",
+            )
+            "BLEED_REVIEW" -> ReadingExample(
+                "记录示例（虚构日期）",
+                listOf("开始出血" to "12 月 1 日", "结束出血" to "12 月 5 日", "补充说明" to "可自行另记经量及不适"),
+                "这里只回顾已发生的记录，不预测下次日期或排卵。",
+            )
+            else -> Unit
+        }
+    }
+    HorizontalDivider(color = Divider)
+    ReadingSection("注意与适用限制", card.precautions, warning = true)
+    HorizontalDivider(color = Divider)
+}
+
+@Composable
+private fun ReadingExample(title: String, rows: List<Pair<String, String>>, caption: String) {
+    Column(
+        Modifier.fillMaxWidth().background(Color(0xFFF6F2F4), RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold, color = PillboxColor.OnSurface)
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label, Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text(value, Modifier.weight(1.4f), color = PillboxColor.OnSurface,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        HorizontalDivider(color = Divider)
+        Text(caption, color = Muted, style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp)
+    }
 }
 
 @Composable
 private fun PainHelpPanel(card: HealthCard, onOpen: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFF8E7DF)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFFF9EEE8)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,46 +382,48 @@ private fun PainHelpPanel(card: HealthCard, onOpen: () -> Unit) {
     }
 }
 
-@Composable
-private fun TopicCard(card: HealthCard, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
-            .background(Color(0xFFFFFAFD)).border(1.dp, Divider, shape)
-            .clickable(role = Role.Button, onClickLabel = "阅读全文", onClick = onOpen),
-    ) {
-        ArticleArt(card.id)
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("日常照护", color = PillboxColor.Accent, style = MaterialTheme.typography.labelMedium)
-            Text(card.title, color = PillboxColor.OnSurface,
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text("了解适用方式与注意事项", color = Muted, style = MaterialTheme.typography.bodyMedium)
-            Text("阅读全文 ›", color = Rose, style = MaterialTheme.typography.labelLarge)
-        }
-    }
+private fun HealthCard.summary(): String? = when (id) {
+    "PAIN_WARM" -> "热敷位置与防烫注意事项"
+    "PAIN_GENTLE_MOVE" -> "按自己的节奏活动，感到不适就停下"
+    "PAIN_RECORD" -> "记录实际感受，方便回顾与咨询"
+    "HABIT_ACTIVITY" -> "从容易坚持的日常活动开始"
+    "HABIT_SLEEP" -> "规律作息，留意睡眠质量"
+    "BLEED_REVIEW" -> "回顾实际日期和持续时间"
+    else -> null
 }
 
 @Composable
-private fun KnowledgeSection(
-    icon: ImageVector,
-    title: String,
-    text: String,
-    background: Color = PillboxColor.AccentContainer,
-    accent: Color = PillboxColor.Accent,
-) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(34.dp).background(background, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(22.dp), tint = accent)
+private fun TopicCard(card: HealthCard, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClickLabel = "阅读全文", onClick = onOpen)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(card.title, color = PillboxColor.OnSurface,
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            // Summaries are editorial index labels, not additional advice for an arbitrary catalog.
+            if (card == BundledHealthContent.catalog.cards.firstOrNull { it.id == card.id }) {
+                card.summary()?.let {
+                    Text(it, color = Muted, style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp)
+                }
+            }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, color = PillboxColor.OnSurface)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
-        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Muted)
     }
     HorizontalDivider(color = Divider)
+}
+
+@Composable
+private fun ReadingSection(title: String, text: String, warning: Boolean = false) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, color = if (warning) Color(0xFF89452F) else PillboxColor.OnSurface)
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp,
+            lineHeight = 24.sp, color = PillboxColor.OnSurface)
+    }
 }
 
 @Composable
