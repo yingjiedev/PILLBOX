@@ -94,6 +94,20 @@ class RoomFocusStore(
         pending.values.forEach { it.failed = false }
     }
 
+    override suspend fun reconcileSaves(sessionId: String?): Boolean {
+        fun Operation.Change.matches() = session != null && (sessionId == null || id == sessionId)
+
+        awaitPendingWrites()
+        submit {
+            if (barrier != null) return false
+            // 对外状态仅展示最早的失败，不能据此判断本次结算是否需要重试。
+            if (pending.values.none { it.matches() }) return true
+            pending.values.forEach { if (it.matches()) it.failed = false }
+        }
+        awaitPendingWrites()
+        return synchronized(lock) { barrier == null && pending.values.none { it.matches() } }
+    }
+
     private inline fun submit(update: () -> Unit) {
         val next = synchronized(lock) {
             update()

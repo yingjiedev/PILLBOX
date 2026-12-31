@@ -104,12 +104,7 @@ class RoomFocusStoreTest {
         val store = RoomFocusStore(db, scope)
         val clock = MutableClock(original.startedAt, ZoneOffset.UTC)
         val timer = FakeMonotonicTimer()
-        var posts = 0
-        val reminder = object : FocusReminder {
-            override fun replace(deadline: FocusDeadline?) = Unit
-            override fun post() { posts++ }
-            override fun clear() = Unit
-        }
+        val reminder = RecordingReminder()
         val service = FocusService(clock, store, timer, reminder)
         val started = (service.start(60) as WriteResult.Ok).value
         store.awaitPendingWrites()
@@ -124,7 +119,7 @@ class RoomFocusStoreTest {
         store.awaitPendingWrites()
         assertEquals(FocusStorageState.SAVE_FAILED, service.storageState.value)
         assertEquals(started, db.rows.single())
-        assertEquals(0, posts)
+        assertEquals(0, reminder.posts)
         val completed = service.sessionsOn(started.date).single()
         assertEquals(60, completed.activeSeconds)
         assertEquals(WriteResult.Ok(completed), service.finish(started.id))
@@ -136,13 +131,108 @@ class RoomFocusStoreTest {
         assertEquals(FocusStorageState.SAVED, service.storageState.value)
         assertEquals(completed, db.rows.single())
 
-        assertEquals(1, posts)
+        assertEquals(1, reminder.posts)
         val reopened = FocusService(clock, RoomFocusStore(db, scope), FakeMonotonicTimer(), reminder)
         reopened.awaitLoaded()
         reopened.reconcile(FocusDeadline(started.id, 60_000_000_000L))
-        assertEquals(1, posts)
+        assertEquals(1, reminder.posts)
         assertEquals(60, reopened.todaySummary().totalSeconds)
         assertEquals(1, reopened.todaySummary().sessionCount)
+    }
+
+    @Test
+    fun `新计时开始后补存旧结算不再通知也不撤销新闹钟`() = runBlocking {
+        val db = FakeFocusSessionStore()
+        val store = RoomFocusStore(db, scope)
+        val timer = FakeMonotonicTimer()
+        val reminder = RecordingReminder()
+        val service = FocusService(MutableClock(original.startedAt, ZoneOffset.UTC), store, timer, reminder)
+        service.start(30)
+        val first = requireNotNull(reminder.deadline)
+        timer.advanceSeconds(30)
+        db.failOnce = Failure.SAVE
+        service.flush()
+        assertEquals(FocusStorageState.SAVE_FAILED, service.storageState.value)
+
+        service.start(60)
+        val second = requireNotNull(reminder.deadline)
+        assertTrue(service.reconcile(first))
+        assertEquals(FocusStatus.COMPLETED, db.rows.single { it.id == first.sessionId }.status)
+        assertEquals(0, reminder.posts)
+        assertEquals(second, reminder.deadline)
+        assertEquals(second.sessionId, service.todaySummary().running?.id)
+
+        timer.advanceSeconds(60)
+        repeat(2) { assertTrue(service.reconcile(second)) }
+        assertEquals(1, reminder.posts)
+        assertEquals(90, service.todaySummary().totalSeconds)
+    }
+
+    @Test
+    fun `更早的删除失败不阻断到点保存重试且保留删除提示`() = runBlocking {
+        val db = FakeFocusSessionStore(listOf(original), failOnce = Failure.DELETE)
+        val store = RoomFocusStore(db, scope)
+        val timer = FakeMonotonicTimer()
+        val reminder = RecordingReminder()
+        val service = FocusService(MutableClock(original.startedAt, ZoneOffset.UTC), store, timer, reminder)
+        service.deleteSession(original.id)
+        service.start(60)
+        val deadline = requireNotNull(reminder.deadline)
+        timer.advanceSeconds(60)
+        db.failOnce = Failure.SAVE
+        service.flush()
+        assertEquals(FocusStorageState.DELETE_FAILED, service.storageState.value)
+        assertEquals(0, reminder.posts)
+
+        db.failOnce = Failure.SAVE
+        assertFalse(service.reconcile(deadline))
+        assertEquals(0, reminder.posts)
+        repeat(2) { assertTrue(service.reconcile(deadline)) }
+        assertEquals(1, reminder.posts)
+        assertEquals(FocusStatus.COMPLETED, db.rows.single { it.id == deadline.sessionId }.status)
+        assertEquals(FocusStorageState.DELETE_FAILED, service.storageState.value)
+        assertTrue(original in db.rows)
+
+        service.retryStorage()
+        store.awaitPendingWrites()
+        assertEquals(deadline.sessionId, db.rows.single().id)
+        assertEquals(FocusStorageState.SAVED, service.storageState.value)
+        assertEquals(1, reminder.posts)
+    }
+
+    @Test
+    fun `旧闹钟不会重试另一会话的结算而系统重排可以补存`() = runBlocking {
+        val db = FakeFocusSessionStore()
+        val store = RoomFocusStore(db, scope)
+        val timer = FakeMonotonicTimer()
+        val reminder = RecordingReminder()
+        val service = FocusService(MutableClock(original.startedAt, ZoneOffset.UTC), store, timer, reminder)
+        service.start(30)
+        val first = requireNotNull(reminder.deadline)
+        timer.advanceSeconds(30)
+        db.failOnce = Failure.SAVE
+        service.flush()
+        service.start(60)
+        val second = requireNotNull(reminder.deadline)
+        timer.advanceSeconds(60)
+        db.failOnce = Failure.SAVE
+        service.flush()
+
+        assertTrue(service.reconcile(first))
+        assertEquals(FocusStatus.RUNNING, db.rows.single { it.id == second.sessionId }.status)
+        assertEquals(FocusStorageState.SAVE_FAILED, service.storageState.value)
+        assertEquals(0, reminder.posts)
+        assertTrue(service.reconcile())
+        assertEquals(2, db.rows.count { it.status == FocusStatus.COMPLETED })
+        assertEquals(1, reminder.posts)
+    }
+
+    private class RecordingReminder : FocusReminder {
+        var deadline: FocusDeadline? = null
+        var posts = 0
+        override fun replace(deadline: FocusDeadline?) { this.deadline = deadline }
+        override fun post() { posts++ }
+        override fun clear() { deadline = null }
     }
 
     @Test

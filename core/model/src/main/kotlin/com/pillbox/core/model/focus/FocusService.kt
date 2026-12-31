@@ -48,7 +48,7 @@ class FocusService(
     /** 是否已从存储恢复过运行态。 */
     private var restored = false
 
-    /** 最近一次结算的会话标识；用于重复提交结束时返回同一段。 */
+    /** 用于结束重试和到点回调。新会话开始即失效，旧结算仍可落库。 */
     private var lastSettledId: String? = null
 
     private val sessions: List<FocusSession> get() = store.sessions.value
@@ -269,7 +269,9 @@ class FocusService(
             val epoch = generation
             store.saveCompletion(settled) {
                 synchronized(this) {
-                    if (!clearing && generation == epoch && sessions.any { it == settled }) {
+                    if (!clearing && generation == epoch && lastSettledId == settled.id &&
+                        sessions.any { it == settled }
+                    ) {
                         reminder.post()
                     }
                 }
@@ -444,12 +446,7 @@ class FocusService(
         store.awaitLoaded()
         if (!store.isLoaded) return false
         if (expected == null) refreshReminder() else receive(expected)
-        store.awaitPendingWrites()
-        if (storageState.value == FocusStorageState.SAVE_FAILED) {
-            store.retry()
-            store.awaitPendingWrites()
-        }
-        return storageState.value == FocusStorageState.SAVED
+        return store.reconcileSaves(expected?.sessionId)
     }
 
     private fun latestRunning() = sessions.filter { it.status == FocusStatus.RUNNING }

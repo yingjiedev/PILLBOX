@@ -56,6 +56,12 @@ interface FocusStore {
     suspend fun awaitPendingWrites() = Unit
 
     /**
+     * 等待保存及提交回调，失败时重试一次。闹钟只核对指定会话，系统重排传 null 核对全部保存。
+     * 返回值只表示相关保存已处理，删除和清除仍由用户显式重试。
+     */
+    suspend fun reconcileSaves(sessionId: String?): Boolean = storageState.value == FocusStorageState.SAVED
+
+    /**
      * 按 `id` 删除一条会话。
      *
      * 内存快照立即移除，落库在串行队列中执行。读取失败期间拒绝删除。
