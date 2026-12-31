@@ -20,13 +20,27 @@ concurrency:
 
 jobs:
   build:
-    name: Build, unit tests and lint
+    name: Build, unit tests and lint - ${{ matrix.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [candidate, baseline]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare exact main baseline (test driver only)
+        if: matrix.version == 'baseline'
+        run: |
+          set -euo pipefail
+          cp app/src/androidTest/java/com/pillbox/app/navigation/SystemBack.kt "$RUNNER_TEMP/SystemBack.kt"
+          git fetch --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.base.sha }}"
+          cp "$RUNNER_TEMP/SystemBack.kt" app/src/androidTest/java/com/pillbox/app/navigation/SystemBack.kt
+          sed -i '/import androidx.test.espresso.Espresso.pressBack/d;s/pressBack()/compose.pressSystemBack()/g' app/src/androidTest/java/com/pillbox/app/navigation/TodayFlowTest.kt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,10 +51,14 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
       - name: Compile and test
+        if: matrix.version == 'candidate'
         run: |
           bash gradlew --no-daemon :core:model:test testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Compile baseline APKs
+        if: matrix.version == 'baseline'
+        run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.version == 'candidate'
         with:
           name: android-build-reports
           path: |
@@ -50,7 +68,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: disposable-debug-test-apks
+          name: disposable-debug-test-apks-${{ matrix.version }}
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -67,21 +85,33 @@ jobs:
       matrix:
         include:
           - group: health
+            version: candidate
             expected: 6
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.HealthKnowledgeTest,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
           - group: period-medbox
+            version: candidate
             expected: 22
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest,com.pillbox.app.navigation.MedboxFlowTest
           - group: today
+            version: candidate
             expected: 29
             classes: com.pillbox.app.navigation.TodayFlowTest
           - group: focus
+            version: candidate
             expected: 8
+            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
+          - group: baseline-today
+            version: baseline
+            expected: 28
+            classes: com.pillbox.app.navigation.TodayFlowTest
+          - group: baseline-focus
+            version: baseline
+            expected: 7
             classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: disposable-debug-test-apks
+          name: disposable-debug-test-apks-${{ matrix.version }}
           path: ${{ runner.temp }}/pillbox-apks
       - name: Start disposable emulator
         run: |
@@ -90,11 +120,11 @@ jobs:
           avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           emulator="$ANDROID_HOME/emulator/emulator"
           adb="$ANDROID_HOME/platform-tools/adb"
-          "$sdkmanager" 'system-images;android-35;google_apis;x86_64'
+          "$sdkmanager" 'system-images;android-35;default;x86_64'
           export ANDROID_USER_HOME="$RUNNER_TEMP/pillbox-android"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$avdmanager" create avd --force --name pillbox-pr --path "$ANDROID_AVD_HOME/pillbox-pr.avd" --package 'system-images;android-35;google_apis;x86_64' --device pixel_5
+          echo no | "$avdmanager" create avd --force --name pillbox-pr --path "$ANDROID_AVD_HOME/pillbox-pr.avd" --package 'system-images;android-35;default;x86_64' --device pixel_5
           test -f "$ANDROID_AVD_HOME/pillbox-pr.ini"
           sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$ANDROID_AVD_HOME/pillbox-pr.avd/config.ini"
           printf 'hw.lcd.width=750\nhw.lcd.height=1634\nhw.lcd.density=320\n' >> "$ANDROID_AVD_HOME/pillbox-pr.avd/config.ini"
@@ -124,7 +154,7 @@ jobs:
           "$adb" install "$RUNNER_TEMP/pillbox-apks/androidTest/debug/app-debug-androidTest.apk"
           nohup "$adb" logcat -v threadtime > "$RUNNER_TEMP/device-logcat.txt" 2>&1 &
           free -h
-          sleep 5
+          sleep 15
       - name: Run instrumentation against compiled APKs
         env:
           TEST_CLASSES: ${{ matrix.classes }}
