@@ -50,7 +50,13 @@ class ReminderCoordinator(
     override fun requestPermission(callback: (PermissionState) -> Unit) =
         scheduler.requestPermission(callback)
 
-    override fun notificationChannelEnabled(): Boolean = scheduler.notificationChannelEnabled()
+    override fun notificationChannel(): ReminderChannel? = scheduler.notificationChannel()
+
+    @Synchronized
+    override fun sendTest(): Boolean {
+        if (clearing || !settings().enabled || permissionState() != PermissionState.GRANTED) return false
+        return notificationChannel() != null && scheduler.sendTest()
+    }
 
     override fun openNotificationChannelSettings() = scheduler.openNotificationChannelSettings()
 

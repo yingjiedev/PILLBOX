@@ -82,6 +82,8 @@ internal fun FocusSessionEntity.toDomain(): FocusSession = FocusSession(
     status = status,
     paused = paused,
     targetSeconds = targetSeconds,
+    bootCount = bootCount,
+    deadlineNanos = deadlineNanos,
 )
 
 internal fun FocusSession.toEntity(): FocusSessionEntity = FocusSessionEntity(
@@ -94,4 +96,6 @@ internal fun FocusSession.toEntity(): FocusSessionEntity = FocusSessionEntity(
     status = status,
     paused = paused,
     targetSeconds = targetSeconds,
+    bootCount = bootCount,
+    deadlineNanos = deadlineNanos,
 )

@@ -119,6 +119,7 @@ fun FocusScreen(
     onDeleteSession: (FocusSession) -> Unit,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
+    alertSettings: @Composable () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -139,7 +140,7 @@ fun FocusScreen(
                 .padding(vertical = if (compact) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FocusHeader(today, running == null, mode) { mode = it }
+            FocusHeader(today, running == null, mode, alertSettings) { mode = it }
 
             errorMessage?.let { message ->
                 Text(
@@ -195,13 +196,23 @@ fun FocusScreen(
 private val dayFormat = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
 
 @Composable
-private fun FocusHeader(today: LocalDate, idle: Boolean, mode: Int, onMode: (Int) -> Unit) {
+private fun FocusHeader(
+    today: LocalDate,
+    idle: Boolean,
+    mode: Int,
+    alertSettings: @Composable () -> Unit,
+    onMode: (Int) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val switchWidth = with(LocalDensity.current) { 14.sp.toDp() * 8 + 58.dp }
-        val stack = with(LocalDensity.current) { maxWidth < switchWidth + 14.sp.toDp() * 8 }
+        val stack = with(LocalDensity.current) {
+            val titleWidth = MaterialTheme.typography.headlineLarge.fontSize.toDp() * 2 + 48.dp
+            maxWidth < switchWidth + maxOf(titleWidth, 14.sp.toDp() * 8) + 4.dp
+        }
         Column {
             PillboxPageHeader(
                 title = "专注",
+                titleAction = alertSettings,
                 subtitle = if (stack && idle) null else today.format(dayFormat),
                 trailing = {
                     if (idle && !stack) ModeSwitch(mode, onMode, Modifier.widthIn(max = switchWidth))

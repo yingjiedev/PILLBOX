@@ -207,6 +207,31 @@ class ReminderCoordinatorTest {
         assertEquals(ReminderScheduleStatus.IDLE, coordinator.scheduleStatus.value)
     }
 
+    @Test
+    fun trialRequiresEnabledReminderAndNeverChangesPlanOrRecords() = runBlocking {
+        givenBoard()
+        assertTrue(!coordinator.sendTest())
+        givenReminderTime(LocalTime.of(21, 0))
+        coordinator.refresh()
+        val before = store.records.value
+        val plan = scheduler.lastPlan
+        assertTrue(coordinator.sendTest())
+        assertEquals(before, store.records.value)
+        assertEquals(plan, scheduler.lastPlan)
+        assertEquals(1, scheduler.scheduleCount)
+        scheduler.permission = PermissionState.DENIED
+        assertTrue(!coordinator.sendTest())
+        scheduler.permission = PermissionState.GRANTED
+        scheduler.channel = null
+        assertTrue(!coordinator.sendTest())
+        scheduler.channel = ReminderChannel(sound = false, vibration = false)
+        coordinator.whileClearingData { assertTrue(!coordinator.sendTest()) }
+        assertTrue(coordinator.sendTest())
+        coordinator.update(false, null)
+        assertTrue(!coordinator.sendTest())
+        assertEquals(2, scheduler.trials)
+    }
+
     private fun givenBoard() {
         service.createBoard(LocalDate.of(2026, 12, 7), 13).value()
     }
@@ -248,7 +273,15 @@ private class RecordingScheduler : ReminderScheduler {
         lastPlan = null
     }
 
-    override fun permissionState(): PermissionState = PermissionState.GRANTED
+    var permission = PermissionState.GRANTED
+    var channel: ReminderChannel? = ReminderChannel(sound = true, vibration = true)
+    var trials = 0
+    override fun permissionState() = permission
+    override fun notificationChannel() = channel
+    override fun sendTest(): Boolean {
+        trials++
+        return true
+    }
 
     override fun requestPermission(callback: (PermissionState) -> Unit) = callback(PermissionState.GRANTED)
 }

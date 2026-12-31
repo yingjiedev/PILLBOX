@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pillbox.app.FocusAlertSettings
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.data.store.RoomFocusStore
@@ -111,6 +113,45 @@ class FocusStorageFlowTest {
         show("本周累计 25 分钟 · 1 段")
         show("本次 25 分钟")
         show("开始专注")
+    }
+
+    @Test
+    fun alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont() {
+        val alerts = ApplicationProvider.getApplicationContext<PillboxApplication>().focusNotifications
+        val enabled = alerts.status.value.enabled
+        try {
+            alerts.setEnabled(true)
+            launch(narrow = true)
+            openFocus()
+            val bell = compose.onNodeWithContentDescription("结束提醒")
+            bell.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+            if (alerts.status.value.allowed) {
+                show("铃声与振动").assertHeightIsAtLeast(48.dp)
+                show("试发提醒").assertHeightIsAtLeast(48.dp).performClick()
+                compose.onNodeWithText("试发提醒").assertIsNotEnabled()
+                show("已试发，请查收")
+                assertEquals(null, focus.todaySummary().running)
+            } else {
+                show("开启通知").assertHeightIsAtLeast(48.dp)
+                absent("试发提醒")
+            }
+            show("倒计时结束提醒").assertHeightIsAtLeast(48.dp).performClick()
+            absent("试发提醒")
+            compose.onNodeWithText("完成").performClick()
+            bell.assert(hasStateDescription("已关闭"))
+
+            show("开始专注").performClick()
+            bell.assertIsDisplayed().performClick()
+            show("倒计时结束提醒").performClick()
+            compose.onNodeWithText("完成").performClick()
+            show("暂停").performClick()
+            bell.performScrollTo().assertIsDisplayed()
+            show("专注回顾")
+            show("继续").performClick()
+            assertEquals(RunningState.RUNNING, focus.todaySummary().running?.state)
+        } finally {
+            alerts.setEnabled(enabled)
+        }
     }
 
     @Test
@@ -498,7 +539,14 @@ class FocusStorageFlowTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides if (narrow) Density(density.density, 2f) else density) {
                 Box(if (narrow) Modifier.sizeIn(maxWidth = 320.dp, maxHeight = 693.dp) else Modifier) {
-                    PillboxTheme { PillboxApp(app.storage, pillbox, period, focus, clock) }
+                    PillboxTheme {
+                        PillboxApp(
+                            app.storage, pillbox, period, focus, clock,
+                            alertSettings = {
+                                FocusAlertSettings(app.focusNotifications, focus::refreshAlert, {}, {})
+                            },
+                        )
+                    }
                 }
             }
         }

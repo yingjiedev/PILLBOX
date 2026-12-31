@@ -1,8 +1,10 @@
 package com.pillbox.app.reminder
 
 import android.Manifest
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,6 +14,7 @@ import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.NotificationText
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.privacy.ReminderNotificationText
+import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.reminder.ReminderNotification
 import com.pillbox.core.model.reminder.ReminderPlan
 import java.time.Instant
@@ -89,6 +92,52 @@ class ReminderSchedulerTest {
         scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 8))))
 
         assertEquals(setOf(LocalDate.of(2027, 12, 8).toEpochDay()), state.scheduledDates())
+    }
+
+    @Test
+    fun trialIsPrivateAndDoesNotConsumeOrReplaceDailyReminder() {
+        val manager = NotificationManagerCompat.from(context)
+        fun posted() = manager.activeNotifications.filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
+        fun awaitCount(expected: Int) {
+            val deadline = SystemClock.elapsedRealtime() + 2_000
+            while (posted().size != expected && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(25)
+            assertEquals(expected, posted().size)
+        }
+        val date = LocalDate.of(2027, 12, 7)
+        val day = date.toEpochDay()
+        try {
+            scheduler.schedule(plan(listOf(date)))
+            if (scheduler.permissionState() != PermissionState.GRANTED || scheduler.notificationChannel() == null) {
+                assertTrue(!scheduler.sendTest())
+                awaitCount(0)
+                return
+            }
+            assertTrue(scheduler.sendTest())
+            awaitCount(1)
+            val trial = posted().single().notification
+            assertEquals(Notification.VISIBILITY_PRIVATE, trial.visibility)
+            assertEquals(10_000L, trial.timeoutAfter)
+            assertEquals("这是每日提醒的通知效果。", trial.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertNull(trial.contentIntent)
+            assertEquals(setOf(day), state.scheduledDates())
+            assertTrue(state.notifiedDates().isEmpty())
+
+            scheduler.postIfScheduled(date) {
+                ReminderNotifier.post(
+                    context, ReminderNotification(date, "brd_a"),
+                    NotificationText(ReminderNotificationText.GENERIC_TITLE, ReminderNotificationText.GENERIC_BODY),
+                    showDetails = false,
+                )
+            }
+            assertEquals(setOf(day), state.notifiedDates())
+            assertTrue(scheduler.sendTest())
+            awaitCount(2)
+            assertNotNull(posted().single { it.id == notificationId(date) }.notification.contentIntent)
+            assertEquals(setOf(day), state.notifiedDates())
+        } finally {
+            scheduler.cancelAll()
+            awaitCount(0)
+        }
     }
 
     @Test

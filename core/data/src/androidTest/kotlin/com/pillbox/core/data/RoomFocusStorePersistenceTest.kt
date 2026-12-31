@@ -59,6 +59,34 @@ class RoomFocusStorePersistenceTest {
     }
 
     @Test
+    fun deadlineSurvivesReopenButCannotCrossDeviceBoots() = runBlocking {
+        val clock = MutableClock(SampleData.at(2026, 12, 31, 23, 59), ZoneId.of("Asia/Shanghai"))
+        val timer = FakeMonotonicTimer()
+        val first = RoomFocusStore(RoomFocusSessionStore(db))
+        val focus = FocusService(clock, first, timer, bootCount = 8)
+        focus.awaitLoaded()
+        focus.start(60)
+        timer.advanceSeconds(10)
+        focus.flush()
+        first.awaitPendingWrites()
+
+        timer.advanceSeconds(20)
+        val next = reopen()
+        val restored = FocusService(clock, next, timer, bootCount = 8)
+        assertEquals(30, restored.todaySummary().running?.elapsedSeconds)
+        restored.flush()
+        next.awaitPendingWrites()
+
+        val reboot = reopen()
+        FocusService(clock, reboot, FakeMonotonicTimer(), bootCount = 9).awaitLoaded()
+        reboot.awaitPendingWrites()
+        val paused = reopen().sessions.value.single()
+        assertTrue(paused.paused)
+        assertEquals(30, paused.activeSeconds)
+        assertEquals(null, paused.deadlineNanos)
+    }
+
+    @Test
     fun restoredCountdownKeepsSavedProgressAndSettlesOnceAcrossNewYear() = runBlocking {
         val clock = MutableClock(SampleData.at(2026, 12, 31, 23, 59), ZoneId.of("Asia/Shanghai"))
         val firstTimer = FakeMonotonicTimer()

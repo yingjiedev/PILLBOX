@@ -45,6 +45,7 @@ import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.model.reminder.ReminderChannel
 import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
@@ -64,11 +65,11 @@ class ReminderRetryFlowTest {
     private val scheduler = FailingScheduler()
     private lateinit var inputMode: InputModeManager
 
-    private fun launchApp(withReminder: Boolean = true) {
+    private fun launchApp(withReminder: Boolean = true, withBoard: Boolean = true) {
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
         val pillbox = PillboxService(clock, store)
-        pillbox.createBoard(clock.today(), 13)
+        if (withBoard) pillbox.createBoard(clock.today(), 13)
         if (withReminder) pillbox.updateReminder(true, LocalTime.of(20, 45))
         val reminder = ReminderCoordinator(clock, scheduler, pillbox)
         reminder.refresh()
@@ -105,6 +106,39 @@ class ReminderRetryFlowTest {
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+
+    @Test
+    fun medboxTitleBellEditsSameReminderAndReturnsToBoard() {
+        scheduler.failing = false
+        launchApp()
+        openTab(PillboxTab.MEDBOX)
+        reminderIcon("提醒已开启，20:45").performClick()
+        compose.onNodeWithText("服药提醒").assertIsDisplayed()
+        compose.onNodeWithText("响铃和振动").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("每日提醒") and isToggleable()).performScrollTo().performClick()
+        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithContentDescription("服药日历").assertIsDisplayed()
+        reminderIcon("提醒已关闭，20:45").performClick()
+        compose.onNodeWithText("修改").performScrollTo().performClick()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("完成").performClick()
+        assertEquals(false, store.records.value.reminderSettings.enabled)
+        assertEquals(LocalTime.of(20, 45), store.records.value.reminderSettings.time)
+        compose.onNodeWithText("20:45 · 提醒已关闭").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun medboxTitleBellExplainsMissingBoardBeforeSetup() {
+        launchApp(withReminder = false, withBoard = false)
+        val before = store.records.value
+        openTab(PillboxTab.MEDBOX)
+        reminderIcon("请先建立药板").performClick()
+        compose.onNodeWithText("去建立药板").assertIsDisplayed().performClick()
+        compose.onNodeWithText("保存药板").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("完成").performClick()
+        assertEquals(before, store.records.value)
+    }
 
     @Test
     fun unsetReminderIconOpensSettingsWithoutEnablingOrCreatingAReminder() {
@@ -169,6 +203,7 @@ class ReminderRetryFlowTest {
 
     @Test
     fun firstEnableConfirmsBothTheTimeAndTheSwitch() {
+        scheduler.failing = false
         launchApp(withReminder = false)
         openTab(PillboxTab.MEDBOX)
         compose.onNode(hasText("每日提醒") and isToggleable()).performScrollTo().performClick()
@@ -184,6 +219,30 @@ class ReminderRetryFlowTest {
         val saved = store.records.value.reminderSettings
         assertEquals(true, saved.enabled)
         assertEquals(LocalTime.MIDNIGHT, saved.time)
+        compose.onNodeWithText("试发提醒").assertIsDisplayed()
+    }
+
+    @Test
+    fun trialAndChannelChangesLeaveTimeAndRecordsAlone() {
+        scheduler.failing = false
+        launchApp()
+        val initial = store.records.value
+        reminderIcon("提醒已开启，20:45").performClick()
+        compose.onNodeWithText("响铃和振动").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, scheduler.opened)
+        returnFromSettings { scheduler.channel = ReminderChannel(sound = false, vibration = true) }
+        compose.onNodeWithText("仅振动").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("试发提醒").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("试发提醒").assertIsNotEnabled()
+        compose.onNodeWithText("已试发，请查收").performScrollTo().assertIsDisplayed()
+        assertEquals(1, scheduler.tests)
+        assertEquals(initial, store.records.value)
+        returnFromSettings { scheduler.channel = ReminderChannel(sound = false, vibration = false) }
+        compose.onNodeWithText("静默通知").performScrollTo().assertIsDisplayed()
+        returnFromSettings { scheduler.channel = ReminderChannel(sound = true, vibration = false) }
+        compose.onNodeWithText("仅响铃").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("每日提醒") and isToggleable()).performScrollTo().performClick()
+        compose.onNodeWithText("试发提醒").assertDoesNotExist()
     }
 
     @Test
@@ -195,6 +254,7 @@ class ReminderRetryFlowTest {
         compose.onNodeWithText("通知未开启，查看设置").performClick()
         // 不手动滚动，验证从首页直达设置入口。
         compose.onNode(hasText("每日提醒") and isToggleable()).assertIsDisplayed()
+        compose.onNodeWithText("试发提醒").assertDoesNotExist()
         compose.onNodeWithText("去系统设置").performScrollTo().assertIsDisplayed()
         assertWarning("通知未开启，查看设置")
 
@@ -203,6 +263,7 @@ class ReminderRetryFlowTest {
             scheduler.channelEnabled = false
         }
         assertWarning("提醒渠道已关闭，查看设置")
+        compose.onNodeWithText("试发提醒").assertDoesNotExist()
         compose.onNodeWithText("打开每日提醒渠道设置").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
         assertWarning("提醒渠道已关闭，查看设置")
@@ -255,7 +316,16 @@ class ReminderRetryFlowTest {
 
         override fun cancelAll() = Unit
         override fun permissionState() = permission
-        override fun notificationChannelEnabled() = channelEnabled
+        var channel = ReminderChannel(sound = true, vibration = true)
+        var tests = 0
+        var opened = 0
+        override fun notificationChannel() = channel.takeIf { channelEnabled }
+        override fun openNotificationChannelSettings() { opened++ }
+        override fun sendTest(): Boolean {
+            tests++
+            return true
+        }
+
         override fun requestPermission(callback: (PermissionState) -> Unit) =
             callback(permission)
     }

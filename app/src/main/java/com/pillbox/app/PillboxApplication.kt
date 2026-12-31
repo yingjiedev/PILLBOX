@@ -1,7 +1,9 @@
 package com.pillbox.app
 
 import android.app.Application
+import android.provider.Settings
 import android.util.Log
+import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderRescheduleWorker
@@ -68,16 +70,30 @@ class PillboxApplication : Application() {
         PillboxStorage.create(
             context = this,
             reminderScheduler = reminderScheduler,
-            clearScope = { clear -> reminderCoordinator.whileClearingData(clear) },
+            clearScope = { clear ->
+                reminderCoordinator.whileClearingData {
+                    try {
+                        focusNotifications.setClearing(true)
+                        clear()
+                    } finally {
+                        focusNotifications.setClearing(false)
+                        focus.refreshAlert()
+                    }
+                }
+            },
         )
     }
 
+    val focusNotifications by lazy { FocusNotifications(this) }
+    internal val focusStore by lazy { RoomFocusStore(storage.focusSessions) }
 
     /** 专注计时与会话；运行态从本地快照恢复，计时用单调时钟推进。 */
     val focus: FocusService by lazy {
         FocusService(
             clock = medicationClock,
-            store = RoomFocusStore(storage.focusSessions),
+            store = focusStore,
+            bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 },
+            alerts = focusNotifications,
             // Android 的 elapsedRealtime 包含设备深度休眠时间。
             timer = object : MonotonicTimer {
                 override fun nowNanos(): Long = android.os.SystemClock.elapsedRealtimeNanos()

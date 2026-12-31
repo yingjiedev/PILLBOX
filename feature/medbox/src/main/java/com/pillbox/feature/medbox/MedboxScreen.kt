@@ -50,6 +50,9 @@ import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
+import com.pillbox.core.designsystem.component.ReminderActionButton
+import com.pillbox.core.designsystem.component.ReminderBell
+import com.pillbox.core.designsystem.component.ReminderSettingsSheet
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
 import com.pillbox.core.model.health.HealthTopic
@@ -87,6 +90,25 @@ fun MedboxScreen(
         mutableStateOf(requestedDate?.takeIf { view.hasRequestedDate }?.toString())
     }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
+    var showReminderSheet by rememberSaveable { mutableStateOf(false) }
+    val reminderBell: (@Composable () -> Unit)? = if (reminder == null) null else {
+        {
+            val time = view.reminderSettings.time?.format(clockFormat)
+            val active = board != null && view.reminderSettings.enabled && time != null
+            val warning = reminder.warning?.takeIf { active }
+            ReminderBell(
+                description = "设置服药提醒",
+                status = when {
+                    board == null -> "请先建立药板"
+                    time == null -> "未设置提醒"
+                    !active -> "提醒已关闭，$time"
+                    warning != null -> "提醒已开启，$time，$warning"
+                    else -> "提醒已开启，$time"
+                },
+                onClick = { showReminderSheet = true },
+            )
+        }
+    }
     var showGuidance by remember { mutableStateOf(false) }
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
     val calendarPanel = remember { BringIntoViewRequester() }
@@ -150,10 +172,11 @@ fun MedboxScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (board == null) {
-            PillboxPageHeader(title = "药盒", subtitle = "先建立药板，再逐日记录服药")
+            PillboxPageHeader(title = "药盒", subtitle = "先建立药板，再逐日记录服药", titleAction = reminderBell)
         } else {
             MedboxHeader(
                 today = today,
+                titleAction = reminderBell,
                 onCalendar = ::showCalendar,
                 onNext = if (view.canStartNextBoard) ({ showBoardEditor = true }) else null,
             )
@@ -281,13 +304,25 @@ fun MedboxScreen(
         )
 
         // 没有药板时提醒不会有任何排期，先让用户建立药板再设置提醒。
-        if (board != null) {
+        if (board != null && !showReminderSheet) {
             reminder?.let {
                 ReminderCard(
                     state = it,
                     settings = view.reminderSettings,
+                    revealSettings = { reminderPanel.bringIntoView() },
                     modifier = Modifier.bringIntoViewRequester(reminderPanel).focusRequester(reminderFocus),
                 )
+            }
+        }
+    }
+
+    if (showReminderSheet && reminder != null && !showBoardEditor) {
+        ReminderSettingsSheet(title = "服药提醒", onDismiss = { showReminderSheet = false }) {
+            if (board == null) {
+                Text("建立药板后，就能设置每日提醒。", color = PillboxColor.OnSurfaceVariant)
+                ReminderActionButton("去建立药板") { showBoardEditor = true }
+            } else {
+                ReminderFields(reminder, view.reminderSettings)
             }
         }
     }

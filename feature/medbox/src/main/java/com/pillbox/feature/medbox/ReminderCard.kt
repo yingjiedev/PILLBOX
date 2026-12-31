@@ -1,8 +1,5 @@
 package com.pillbox.feature.medbox
 
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,9 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -37,6 +34,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxSectionTitle
+import com.pillbox.core.designsystem.component.ReminderChannelControls
+import com.pillbox.core.designsystem.component.reminderChannelLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.reminder.PermissionState
@@ -54,8 +53,9 @@ class ReminderUiState internal constructor(
     internal val scheduleStatus by schedule
     internal var permission by mutableStateOf(control.permissionState())
         private set
-    internal var channelEnabled by mutableStateOf(control.notificationChannelEnabled())
+    internal var channel by mutableStateOf(control.notificationChannel())
         private set
+    internal val channelEnabled get() = channel != null
     internal var exactAllowed by mutableStateOf(control.exactAlarmAllowed())
         private set
 
@@ -79,7 +79,7 @@ class ReminderUiState internal constructor(
 
     internal fun readAvailability() {
         permission = control.permissionState()
-        channelEnabled = control.notificationChannelEnabled()
+        channel = control.notificationChannel()
         exactAllowed = control.exactAlarmAllowed()
     }
 }
@@ -114,16 +114,54 @@ private enum class ReminderEdit { TIME, ENABLE }
 internal fun ReminderCard(
     state: ReminderUiState,
     settings: ReminderSettings,
+    revealSettings: suspend () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    PillboxCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PillboxSectionTitle("服药提醒")
+            ReminderFields(state, settings, revealSettings)
+        }
+    }
+}
+
+@Composable
+internal fun ReminderFields(
+    state: ReminderUiState,
+    settings: ReminderSettings,
+    revealSettings: suspend () -> Unit = {},
+) {
     val control = state.control
     var message by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // 只在用户主动开启后定位，避免每次切到药盒页都滚到最下方。
+    var reveal by remember { mutableStateOf(false) }
+    LaunchedEffect(reveal, settings.enabled) {
+        if (reveal && settings.enabled) {
+            withFrameNanos { }
+            revealSettings()
+            reveal = false
+        }
+    }
 
     fun requestNotificationPermission() {
         control.requestPermission { result ->
             if (result == PermissionState.GRANTED) control.refresh()
             state.readAvailability()
+            reveal = true
+        }
+    }
+
+    fun afterSave(enabled: Boolean) {
+        message = null
+        state.readAvailability()
+        if (enabled && state.permission == PermissionState.NOT_REQUESTED) {
+            requestNotificationPermission()
+        } else {
+            reveal = enabled && !settings.enabled
         }
     }
 
@@ -138,11 +176,7 @@ internal fun ReminderCard(
                 val targetEnabled = mode == ReminderEdit.ENABLE || settings.enabled
                 val result = control.update(targetEnabled, time)
                 if (result is WriteResult.Ok) {
-                    message = null
-                    state.readAvailability()
-                    if (targetEnabled && state.permission == PermissionState.NOT_REQUESTED) {
-                        requestNotificationPermission()
-                    }
+                    afterSave(targetEnabled)
                 } else {
                     message = "提醒时间保存失败，请重试。"
                 }
@@ -150,166 +184,155 @@ internal fun ReminderCard(
         )
     }
 
-    PillboxCard(modifier = modifier) {
+    val enabled = settings.enabled
+    Row(
+        modifier = Modifier
+            .fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(
+                value = enabled,
+                role = Role.Switch,
+                onValueChange = { checked ->
+                    val result = control.update(checked, null)
+                    if (result is WriteResult.Ok) {
+                        afterSave(checked)
+                    } else if (result == WriteResult.Error(WriteResult.Reason.INVALID_REMINDER_TIME)) {
+                        editing = ReminderEdit.ENABLE
+                    } else {
+                        message = "提醒开关保存失败，请重试。"
+                    }
+                },
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            PillboxSectionTitle("服药提醒")
-            val enabled = settings.enabled
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = enabled,
-                        role = Role.Switch,
-                        onValueChange = { checked ->
-                            val result = control.update(checked, null)
-                            if (result is WriteResult.Ok) {
-                                message = null
-                                state.readAvailability()
-                                // 首次开启时申请通知权限，避免提醒排了却发不出来。
-                                if (checked && state.permission == PermissionState.NOT_REQUESTED) {
-                                    requestNotificationPermission()
-                                }
-                            } else if (result == WriteResult.Error(WriteResult.Reason.INVALID_REMINDER_TIME)) {
-                                editing = ReminderEdit.ENABLE
-                            } else {
-                                message = "提醒开关保存失败，请重试。"
-                            }
-                        },
-                    )
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "每日提醒",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = PillboxColor.OnSurface,
-                    )
-                    Text(
-                        text = when {
-                            enabled && state.warning != null -> "已保存提醒设置，请检查下方提示"
-                            enabled -> "已开启，点通知去打卡"
-                            settings.time != null -> "已关闭，保留上次设置的时间"
-                            else -> "开启时可选择提醒时间"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                }
-                Switch(checked = enabled, onCheckedChange = null)
-            }
+            Text(
+                text = "每日提醒",
+                style = MaterialTheme.typography.bodyLarge,
+                color = PillboxColor.OnSurface,
+            )
+            Text(
+                text = when {
+                    enabled && state.warning != null -> "已保存提醒设置，请检查下方提示"
+                    enabled -> "已开启，点通知去打卡"
+                    settings.time != null -> "已关闭，保留上次设置的时间"
+                    else -> "开启时可选择提醒时间"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+        }
+        Switch(checked = enabled, onCheckedChange = null)
+    }
 
-            HorizontalDivider(color = PillboxColor.Divider)
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClickLabel = "编辑提醒时间") { editing = ReminderEdit.TIME },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "提醒时间",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = PillboxColor.OnSurface,
-                    )
-                    Text(
-                        text = settings.time?.format(TIME_FORMAT) ?: "尚未设置",
-                        style = if (settings.time == null) MaterialTheme.typography.bodyMedium
-                        else MaterialTheme.typography.headlineMedium,
-                        color = if (settings.time == null) PillboxColor.OnSurfaceVariant else PillboxColor.Accent,
-                    )
-                }
-                Text(
-                    text = if (settings.time == null) "设置时间" else "修改",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = PillboxColor.Accent,
-                )
-            }
+    HorizontalDivider(color = PillboxColor.Divider)
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = "编辑提醒时间") { editing = ReminderEdit.TIME },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "提醒时间",
+                style = MaterialTheme.typography.bodyLarge,
+                color = PillboxColor.OnSurface,
+            )
+            Text(
+                text = settings.time?.format(TIME_FORMAT) ?: "尚未设置",
+                style = if (settings.time == null) MaterialTheme.typography.bodyMedium
+                else MaterialTheme.typography.headlineMedium,
+                color = if (settings.time == null) PillboxColor.OnSurfaceVariant else PillboxColor.Accent,
+            )
+        }
+        Text(
+            text = if (settings.time == null) "设置时间" else "修改",
+            style = MaterialTheme.typography.labelLarge,
+            color = PillboxColor.Accent,
+        )
+    }
 
-            if (state.scheduleStatus == ReminderScheduleStatus.FAILED) {
-                Text(
-                    text = "系统安排提醒未完成。",
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                TextButton(
-                    onClick = state::retry,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("重试提醒")
-                }
-            }
-
-            if (state.permission != PermissionState.GRANTED) {
-                Text(
-                    text = "应用通知未开启，服药提醒无法送达。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceVariant,
-                )
-                // 还没问过才弹系统对话框；已被拒绝或系统根本不支持运行时授权时，
-                // 只能由用户去系统设置打开。
-                if (state.permission == PermissionState.NOT_REQUESTED) {
-                    TextButton(onClick = { requestNotificationPermission() }) {
-                        Text("开启通知权限")
-                    }
-                } else {
-                    TextButton(onClick = { openNotificationSettings(context) }) {
-                        Text("去系统设置")
-                    }
-                }
-            } else if (!state.channelEnabled) {
-                Text(
-                    text = "系统已关闭「每日提醒」通知渠道，服药提醒无法送达。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceVariant,
-                )
-                TextButton(onClick = control::openNotificationChannelSettings) {
-                    Text("打开每日提醒渠道设置")
-                }
-            }
-
-            if (state.permission == PermissionState.GRANTED && state.channelEnabled &&
-                (!state.exactAllowed || state.scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED)
-            ) {
-                Text(
-                    text = "系统暂时无法安排精确提醒，实际送达时间可能延迟。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PillboxColor.OnSurfaceVariant,
-                )
-                TextButton(onClick = control::requestExactAlarmPermission) {
-                    Text("去系统设置允许精确提醒")
-                }
-            }
-
-            message?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+    if (state.scheduleStatus == ReminderScheduleStatus.FAILED) {
+        Text(
+            text = "系统安排提醒未完成。",
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        TextButton(
+            onClick = state::retry,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text("重试提醒")
         }
     }
-}
 
-/** 打开系统的应用通知设置页；部分 ROM 没有该页面时静默失败。 */
-private fun openNotificationSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (enabled && state.permission != PermissionState.GRANTED) {
+        Text(
+            text = "应用通知未开启，服药提醒无法送达。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = PillboxColor.OnSurfaceVariant,
+        )
+        // 还没问过才弹系统对话框；已被拒绝或系统根本不支持运行时授权时，
+        // 只能由用户去系统设置打开。
+        if (state.permission == PermissionState.NOT_REQUESTED) {
+            TextButton(onClick = { requestNotificationPermission() }) {
+                Text("开启通知权限")
+            }
+        } else {
+            TextButton(onClick = control::openNotificationChannelSettings) {
+                Text("去系统设置")
+            }
+        }
+    } else if (enabled && !state.channelEnabled) {
+        Text(
+            text = "系统已关闭「每日提醒」通知渠道，服药提醒无法送达。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = PillboxColor.OnSurfaceVariant,
+        )
+        TextButton(onClick = control::openNotificationChannelSettings) {
+            Text("打开每日提醒渠道设置")
+        }
     }
-    runCatching { context.startActivity(intent) }
+
+    if (enabled && state.permission == PermissionState.GRANTED && state.channelEnabled &&
+        (!state.exactAllowed || state.scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED)
+    ) {
+        Text(
+            text = "系统暂时无法安排精确提醒，实际送达时间可能延迟。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = PillboxColor.OnSurfaceVariant,
+        )
+        TextButton(onClick = control::requestExactAlarmPermission) {
+            Text("去系统设置允许精确提醒")
+        }
+    }
+
+    if (enabled && state.permission == PermissionState.GRANTED) {
+        state.channel?.let { channel ->
+            HorizontalDivider(color = PillboxColor.Divider)
+            ReminderChannelControls(
+                channelLabel = reminderChannelLabel(channel.sound, channel.vibration),
+                onOpenSound = control::openNotificationChannelSettings,
+                onTest = { control.sendTest().also { if (!it) state.readAvailability() } },
+            )
+        }
+    }
+
+    message?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
 private val DEFAULT_REMINDER_TIME: LocalTime = LocalTime.of(21, 0)
