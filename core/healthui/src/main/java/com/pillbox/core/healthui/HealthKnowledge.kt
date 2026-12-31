@@ -165,8 +165,10 @@ fun HealthKnowledgeDialog(
     // Do not save a card object; old titles, text and sources disappear if gate eligibility changes.
     val selected = snapshot.cards.firstOrNull { it.id == selectedId }
     // A gated P0 education card is visible first, not buried under decorative article cards.
-    // Its presence depends solely on the catalog, never on a recorded pain level or inferred risk.
-    val painHelp = snapshot.cards.firstOrNull { it.id == "PAIN_HELP" }
+    // Its presence depends solely on the catalog, never on recorded symptoms, board or inferred risk.
+    val priorityHelp = snapshot.cards.firstOrNull {
+        it.id == "PAIN_HELP" || it.id == "PILL_CONCERN"
+    }
     val topicScroll = rememberScrollState()
     val atDetail = selectedId != null
     fun back() {
@@ -216,11 +218,11 @@ fun HealthKnowledgeDialog(
                         color = PillboxColor.OnSurface,
                     )
                     Notice(topic)
-                    if (!atDetail && painHelp != null) {
-                        PainHelpPanel(painHelp) { selectedId = painHelp.id }
-                    } else if (selected != null && selected.id != painHelp?.id && painHelp != null) {
+                    if (!atDetail && priorityHelp != null) {
+                        PriorityHelpPanel(priorityHelp) { selectedId = priorityHelp.id }
+                    } else if (selected != null && selected.id != priorityHelp?.id && priorityHelp != null) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClickLabel = "阅读就医提示") { selectedId = painHelp.id },
+                            .clickable(role = Role.Button, onClickLabel = "阅读就医提示") { selectedId = priorityHelp.id },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -251,7 +253,7 @@ fun HealthKnowledgeDialog(
                             Text("健康知识", Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Column {
-                                snapshot.cards.filterNot { it.id == painHelp?.id }.forEach { card ->
+                                snapshot.cards.filterNot { it.id == priorityHelp?.id }.forEach { card ->
                                     key(card.id) { TopicCard(card) { selectedId = card.id } }
                                 }
                             }
@@ -315,13 +317,18 @@ private fun ArticleBody(card: HealthCard) {
             style = MaterialTheme.typography.bodySmall, color = Muted, lineHeight = 19.sp)
     }
     ReadingSection(
-        if (card.id == "PAIN_HELP") "及时寻求帮助" else "可以做什么",
+        if (card.id == "PAIN_HELP" || card.id == "PILL_CONCERN") "及时寻求帮助" else "可以做什么",
         card.actionText,
     )
     if (bundled) {
         // Figures and worked examples answer a concrete reader question; do not use generic
         // cover art on entries that do not need a physical instruction.
         when (card.id) {
+            "PILL_VERIFY" -> ReadingExample(
+                "核实前准备（示例）",
+                listOf("药品名称" to "核对随药包装", "实际服用时间" to "确认后再记录", "不确定的情况" to "如实告诉医生或药师"),
+                "这不是补服步骤或处方；不确定时及时咨询。",
+            )
             "PAIN_RECORD" -> ReadingExample(
                 "快记示例（非本人记录）",
                 listOf("痛经" to "轻度", "情绪" to "平稳", "精力" to "一般", "睡眠" to "未填写"),
@@ -362,7 +369,7 @@ private fun ReadingExample(title: String, rows: List<Pair<String, String>>, capt
 }
 
 @Composable
-private fun PainHelpPanel(card: HealthCard, onOpen: () -> Unit) {
+private fun PriorityHelpPanel(card: HealthCard, onOpen: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
             .background(Color(0xFFF9EEE8)).padding(12.dp),
@@ -388,6 +395,7 @@ private fun PainHelpPanel(card: HealthCard, onOpen: () -> Unit) {
 }
 
 private fun HealthCard.summary(): String? = when (id) {
+    "PILL_VERIFY" -> "区分未记录与未服用，了解如何核实"
     "PAIN_WARM" -> "热敷位置与防烫注意事项"
     "PAIN_GENTLE_MOVE" -> "按自己的节奏活动，感到不适就停下"
     "PAIN_RECORD" -> "记录实际感受，方便回顾与咨询"

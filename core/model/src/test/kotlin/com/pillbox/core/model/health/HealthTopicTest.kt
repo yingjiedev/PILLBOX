@@ -30,10 +30,13 @@ class HealthTopicTest {
             HealthTopic.PAIN.browse(bundled, now).cards.map { it.id })
         assertEquals(setOf("BLEED_REVIEW", "HABIT_ACTIVITY", "HABIT_SLEEP"),
             HealthTopic.PERIOD.browse(bundled, now).cards.map { it.id }.toSet())
-        for (topic in listOf(HealthTopic.MEDICATION, HealthTopic.RELAX)) {
-            assertTrue(topic.browse(bundled, now).cards.isEmpty())
-            assertTrue(topic.browse(bundled, now).sources.isEmpty())
-        }
+        val medication = HealthTopic.MEDICATION.browse(bundled, now)
+        assertEquals(setOf("PILL_VERIFY", "PILL_CONCERN"), medication.cards.map { it.id }.toSet())
+        assertEquals(medication.cards.flatMap { it.sourceIds }.toSet(), medication.sources.map { it.id }.toSet())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now).cards.isEmpty())
+        assertTrue(HealthTopic.RELAX.browse(bundled, now).sources.isEmpty())
+        assertTrue(HealthTopic.MEDICATION.browse(bundled, now.plusYears(1)).cards.isEmpty())
+        assertTrue(HealthTopic.MEDICATION.browse(bundled, now.minusDays(1)).cards.isEmpty())
     }
 
     @Test fun reviewedCardAndEvidenceDisappearFromTopicOnExpiryOrWithdrawal() {

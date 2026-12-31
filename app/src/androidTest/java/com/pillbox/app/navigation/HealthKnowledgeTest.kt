@@ -64,7 +64,7 @@ class HealthKnowledgeTest {
     @Test fun medicationEmptyStateHasFixedWarningAndNoDrugAdvice() {
         compose.setContent {
             PillboxTheme {
-                HealthKnowledgeDialog(HealthTopic.MEDICATION, LocalDate.parse("2026-12-31"), onDismiss = {})
+                HealthKnowledgeDialog(HealthTopic.MEDICATION, LocalDate.parse("2026-12-30"), onDismiss = {})
             }
         }
         compose.onNodeWithText("用药请遵医嘱及随药说明书，不要依据本应用自行调整药量。")
