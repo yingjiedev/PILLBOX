@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -127,6 +129,9 @@ class PeriodSymptomFlowTest {
             periodStore.records.value.symptoms.single(),
         )
         compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("关闭状态快记")).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("睡眠，已记为一般").performScrollTo().assertIsDisplayed()
         tap("记症状")
@@ -229,6 +234,10 @@ class PeriodSymptomFlowTest {
             compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("试试温暖热敷").assertDoesNotExist()
             compose.pressSystemBack()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("健康建议，仅供参考")).fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithText("健康建议，仅供参考").assertDoesNotExist()
             compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
             assertEquals(before, periodStore.records.value)
             assertValue("情绪", "平稳")
@@ -283,6 +292,9 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
         compose.onNodeWithText("P09 ·", substring = true).performScrollTo().assertIsDisplayed()
         compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("试试温暖热敷")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("试试温暖热敷").performScrollTo().performClick()
         compose.onNodeWithText("可以做什么").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("试试温暖热敷").performScrollTo()
@@ -290,7 +302,15 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("注意与适用限制").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("温暖即可，不用沸水", substring = true).performScrollTo().assertIsDisplayed()
         compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("返回健康知识")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("返回原页面").assertIsDisplayed()
         compose.pressSystemBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("健康建议，仅供参考")).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("健康建议，仅供参考").assertDoesNotExist()
         compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
         assertEquals(before, periodStore.records.value)
         closeSheet()

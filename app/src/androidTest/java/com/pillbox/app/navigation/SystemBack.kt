@@ -1,24 +1,38 @@
 package com.pillbox.app.navigation
 
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 
 /**
- * Deliver a real system Back to the focused window, including a Compose Dialog or bottom sheet.
+ * Deliver one real system Back to the focused Android window, including a Dialog or sheet.
  * Espresso.pressBack targets the activity root on some emulator configurations, which may not
- * have window focus while an overlay is open. Do not bypass the app's Back handler.
+ * have window focus while an overlay is open. Compose's virtual test clock alone also cannot
+ * settle the window manager's asynchronous focus transfer.
  */
 internal fun ComposeTestRule.pressSystemBack() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val automation = instrumentation.uiAutomation
     waitForIdle()
-    // The focused Android window can follow semantics/layout by a compositor frame.
+    instrumentation.waitForIdleSync()
+    automation.waitForIdle(350, 5_000)
     SystemClock.sleep(300)
-    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    ParcelFileDescriptor.AutoCloseInputStream(
-        automation.executeShellCommand("input keyevent KEYCODE_BACK"),
-    ).use { it.readBytes() }
-    // Back is dispatched through the system window manager, not the Compose test clock.
+
+    val down = SystemClock.uptimeMillis()
+    val flags = KeyEvent.FLAG_FROM_SYSTEM or KeyEvent.FLAG_VIRTUAL_HARD_KEY
+    fun event(action: Int) = KeyEvent(
+        down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_BACK, 0, 0,
+        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_KEYBOARD,
+    )
+    check(automation.injectInputEvent(event(KeyEvent.ACTION_DOWN), true)) { "System Back down was not dispatched" }
+    check(automation.injectInputEvent(event(KeyEvent.ACTION_UP), true)) { "System Back up was not dispatched" }
+
+    // Do not retry the key: one system Back must achieve the originally asserted navigation.
+    automation.waitForIdle(350, 5_000)
+    instrumentation.waitForIdleSync()
     SystemClock.sleep(500)
     waitForIdle()
 }
