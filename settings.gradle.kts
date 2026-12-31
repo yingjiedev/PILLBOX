@@ -28,6 +28,7 @@ include(":app")
 include(":core:model")
 include(":core:data")
 include(":core:designsystem")
+include(":core:healthui")
 include(":core:testing")
 
 // 业务模块：每个模块拥有自己的可变状态与写操作

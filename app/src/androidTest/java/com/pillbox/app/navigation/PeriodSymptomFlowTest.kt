@@ -210,6 +210,37 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithText("11 月 30 日 · 当前").assertIsSelected()
     }
 
+    @Test
+    fun contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords() {
+        val date = LocalDate.parse("2026-12-07")
+        periodStore.save(PeriodRecords(symptoms = listOf(SymptomDay(date, mood = MoodLevel.CALM))))
+        launchAt("2026-12-07T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        val entry = compose.onNodeWithText("痛经舒缓知识")
+        entry.assertDoesNotExist()
+        tap("无痛经")
+        entry.assertDoesNotExist()
+        for (level in listOf("轻度", "中度", "重度")) {
+            tap(level)
+            entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            val before = periodStore.records.value
+            entry.performClick()
+            compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+            compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("试试温暖热敷").assertDoesNotExist()
+            pressBack()
+            compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+            assertEquals(before, periodStore.records.value)
+            assertValue("情绪", "平稳")
+        }
+        tap("重度")
+        entry.assertDoesNotExist()
+        assertEquals(SymptomDay(date, mood = MoodLevel.CALM), periodStore.records.value.symptoms.single())
+        closeSheet()
+        compose.onNodeWithText("经期健康").performScrollTo().assertIsDisplayed()
+    }
+
     private fun closeSheet() {
         compose.onNodeWithContentDescription("关闭状态快记")
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()

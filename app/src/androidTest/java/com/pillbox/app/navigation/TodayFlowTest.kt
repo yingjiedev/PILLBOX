@@ -584,6 +584,21 @@ class TodayFlowTest {
     }
 
     @Test
+    fun quickSymptomEducationReturnsThroughOriginalPanelToToday() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("记录症状")
+        compose.onNodeWithText("轻度").performScrollTo().performClick()
+        compose.onNodeWithText("痛经舒缓知识").performScrollTo().performClick()
+        compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithContentDescription("快速记录").assertIsDisplayed()
+        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
+    }
+
+    @Test
     fun staleHomeCannotMarkYesterdayAfterMidnight() {
         val clock = MutableClock(Instant.parse("2026-12-07T15:59:00Z"), ZoneId.of("Asia/Shanghai"))
         launch(clock, startingIndex = 13, setup = {})

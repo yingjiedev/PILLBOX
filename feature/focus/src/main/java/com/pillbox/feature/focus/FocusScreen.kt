@@ -79,6 +79,8 @@ import com.pillbox.core.designsystem.R as DesignR
 import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.healthui.HealthKnowledgeEntry
+import com.pillbox.core.model.health.HealthTopic
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -158,6 +160,7 @@ fun FocusScreen(
                         if (onStart(seconds)) scope.launch { scrollState.scrollTo(0) }
                     },
                 )
+                HealthKnowledgeEntry(HealthTopic.RELAX, today, modifier = inset)
             } else {
                 RunningTimer(
                     diameter = diameter,

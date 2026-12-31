@@ -312,6 +312,20 @@ class MedboxFlowTest {
         assertEquals(1, store.records.value.logs.size)
     }
 
+    @Test
+    fun medicationEducationDoesNotChangePillBoardOrRecords() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        openTab(PillboxTab.MEDBOX)
+        val before = store.records.value
+        compose.onNodeWithText("用药知识").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("用药请遵医嘱及随药说明书，不要依据本应用自行调整药量。")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("返回原页面").performClick()
+        compose.onNodeWithText("用药知识").performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+    }
+
     private fun launchAt(
         instant: String,
         startingIndex: Int? = null,

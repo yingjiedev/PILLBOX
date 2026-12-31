@@ -57,6 +57,8 @@ import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.healthui.HealthKnowledgeEntry
+import com.pillbox.core.model.health.HealthTopic
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.period.BleedingPeriod
@@ -185,6 +187,7 @@ fun PeriodScreen(
                 onSymptoms = { openSymptom(selected) },
                 modifier = Modifier.focusRequester(bleedingFocus).bringIntoViewRequester(bleedingRequester),
             )
+            HealthKnowledgeEntry(HealthTopic.PERIOD, today)
         }
 
         PeriodMonthReviewCard(
