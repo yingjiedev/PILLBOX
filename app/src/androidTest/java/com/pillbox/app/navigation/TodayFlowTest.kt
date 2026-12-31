@@ -102,6 +102,7 @@ class TodayFlowTest {
 
     private lateinit var inputMode: InputModeManager
     private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
+    private val pendingFocus = mutableStateOf(false)
     private val pendingDate = mutableStateOf<LocalDate?>(null)
 
     @Test
@@ -660,6 +661,20 @@ class TodayFlowTest {
     }
 
     @Test
+    fun focusNotificationRoutesOnceOnColdAndWarmNavigation() {
+        pendingFocus.value = true
+        launchAt("2026-12-07T02:00:00Z")
+        fun tab(tab: PillboxTab) = compose.onNodeWithContentDescription("${tab.title}，${tab.description}")
+        tab(PillboxTab.FOCUS).assertIsSelected()
+        compose.runOnIdle { assertTrue(!pendingFocus.value) }
+        tab(PillboxTab.TODAY).performClick()
+        tab(PillboxTab.TODAY).assertIsSelected()
+        compose.runOnIdle { pendingFocus.value = true }
+        tab(PillboxTab.FOCUS).assertIsSelected()
+        compose.runOnIdle { assertTrue(!pendingFocus.value) }
+    }
+
+    @Test
     fun startsAFocusSessionFromTheTodayPage() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
 
@@ -706,6 +721,8 @@ class TodayFlowTest {
                         wrap {
                             PillboxApp(
                                 app.storage, pillbox, period, focus, clock,
+                                pendingFocus = pendingFocus.value,
+                                onFocusHandled = { pendingFocus.value = false },
                                 pendingDate = pendingDate.value,
                                 onDateHandled = { pendingDate.value = null },
                             )

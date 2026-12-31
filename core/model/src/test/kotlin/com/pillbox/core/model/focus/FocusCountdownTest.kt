@@ -96,17 +96,17 @@ class FocusCountdownTest {
     }
 
     @Test
-    fun `重开后迟到的结束只扣本次运行超时部分`() {
+    fun `同次开机重开时已到点则按原截止时间结算`() {
         val started = (focus.start(60) as WriteResult.Ok).value
         advanceClocks(20)
         focus.flush()
         advanceClocks(3_600)
 
         val reopened = FocusService(clock, FakeFocusStore(store.sessions.value), timer)
-        assertEquals(20, reopened.todaySummary().running?.elapsedSeconds)
+        assertNull(reopened.todaySummary().running)
         advanceClocks(90)
         val completed = (reopened.finish(started.id) as WriteResult.Ok).value
-        assertEquals(started.startedAt.plusSeconds(3_660), completed.endedAt)
+        assertEquals(started.startedAt.plusSeconds(60), completed.endedAt)
         assertEquals(60, completed.activeSeconds)
     }
 
@@ -133,18 +133,21 @@ class FocusCountdownTest {
     }
 
     @Test
-    fun `进程重开只接续已落盘进度`() = runTest {
+    fun `设备重启保留进度并暂停直到用户继续`() = runTest {
         focus.start(60)
         advanceClocks(20)
         focus.flush()
         advanceClocks(3_600)
 
-        val reopenedTimer = FakeMonotonicTimer()
+        val reopenedTimer = FakeMonotonicTimer(boot = 2)
         val reopened = FocusService(clock, FakeFocusStore(store.sessions.value), reopenedTimer)
         backgroundScope.launch { reopened.runForegroundTimer() }
         runCurrent()
         assertEquals(20, reopened.todaySummary().running?.elapsedSeconds)
 
+        assertEquals(RunningState.PAUSED, reopened.todaySummary().running?.state)
+        reopened.resume()
+        runCurrent()
         reopenedTimer.advanceSeconds(39)
         advanceTimeBy(1_000)
         runCurrent()

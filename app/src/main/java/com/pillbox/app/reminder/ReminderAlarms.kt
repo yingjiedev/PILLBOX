@@ -12,16 +12,19 @@ internal interface ReminderAlarms {
     fun cancel(intent: PendingIntent)
 }
 
-internal class SystemReminderAlarms(private val manager: AlarmManager) : ReminderAlarms {
+internal class SystemReminderAlarms(
+    private val manager: AlarmManager,
+    private val type: Int = AlarmManager.RTC_WAKEUP,
+) : ReminderAlarms {
     override fun canScheduleExact(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
 
     @SuppressLint("ScheduleExactAlarm") // 调度器先检查授权，并处理排期时的权限撤销。
     override fun setExact(triggerAt: Long, intent: PendingIntent) =
-        manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, intent)
+        manager.setExactAndAllowWhileIdle(type, triggerAt, intent)
 
     override fun setInexact(triggerAt: Long, intent: PendingIntent) =
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, intent)
+        manager.setAndAllowWhileIdle(type, triggerAt, intent)
 
     override fun cancel(intent: PendingIntent) = manager.cancel(intent)
 }

@@ -57,6 +57,9 @@ data class FocusSession(
     val status: FocusStatus = FocusStatus.RUNNING,
     val paused: Boolean = false,
     val targetSeconds: Int? = null,
+    /** 已累计 activeSeconds 对应的单调时钟读数，与开机编号一起落库。 */
+    val runningSinceNanos: Long? = null,
+    val bootCount: Int? = null,
 ) {
     /**
      * 展示用的结束点。

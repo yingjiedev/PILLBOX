@@ -94,6 +94,56 @@ class PillboxSchemaTest {
         v2.close()
     }
 
+    @Test
+    fun upgradeFromBothVersionsKeepsHistoryAndOnlyPausesUnfinishedRows() {
+        for (version in 1..2) {
+            val old = helper.createDatabase(TEST_DB, version)
+            old.execSQL(
+                """
+                INSERT INTO focus_sessions
+                    (id, date, started_at, offset_minutes, ended_at, active_seconds, status, paused)
+                VALUES
+                    ('a','2026-12-31',1,480,NULL,23,'RUNNING',0),
+                    ('b','2026-12-30',2,480,NULL,11,'RUNNING',1),
+                    ('c','2026-12-29',3,480,10003,10,'COMPLETED',0),
+                    ('d','2026-12-28',4,480,5004,5,'CANCELLED',0)
+                """.trimIndent(),
+            )
+            if (version == 2) old.execSQL("UPDATE focus_sessions SET target_seconds = 60 WHERE id = 'a'")
+            old.close()
+            val current = helper.runMigrationsAndValidate(TEST_DB, 3, true, *PillboxMigrations.ALL)
+            current.query(
+                "SELECT status, paused, active_seconds, target_seconds, running_since_nanos, boot_count, " +
+                    "ended_at FROM focus_sessions ORDER BY id",
+            ).use { rows ->
+                assertEquals(4, rows.count)
+                listOf("RUNNING", "RUNNING", "COMPLETED", "CANCELLED").forEachIndexed { i, status ->
+                    assertTrue(rows.moveToNext())
+                    assertEquals(status, rows.getString(0))
+                    assertEquals(if (i < 2) 1 else 0, rows.getInt(1))
+                    assertEquals(listOf(23, 11, 10, 5)[i], rows.getInt(2))
+                    if (i == 0 && version == 2) assertEquals(60, rows.getInt(3)) else assertTrue(rows.isNull(3))
+                    assertTrue(rows.isNull(4) && rows.isNull(5))
+                    if (i < 2) assertTrue(rows.isNull(6)) else assertEquals(if (i == 2) 10003 else 5004, rows.getInt(6))
+                }
+            }
+            current.close()
+        }
+    }
+
+    @Test
+    fun interruptedAnchorMigrationRollsBackAndRetries() {
+        helper.createDatabase(TEST_DB, 2).close()
+        val broken = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE focus_sessions ADD COLUMN running_since_nanos INTEGER")
+                error("synthetic interruption")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 3, true, broken) }.isFailure)
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, *PillboxMigrations.ALL).close()
+    }
+
     private companion object {
         const val TEST_DB = "pillbox-schema-test.db"
     }

@@ -35,6 +35,9 @@ class SystemClock : Clock {
  * 避免用户改时间造成负值或跳变。
  */
 interface MonotonicTimer {
+    /** 同次开机稳定的编号。无法确认时不跨进程推算经过时长。 */
+    fun bootCount(): Int? = null
+
     /** 当前单调读数。 */
     fun nowNanos(): Long
 
@@ -90,7 +93,9 @@ class MutableClock(
  */
 class FakeMonotonicTimer(
     private var nanos: Long = 0L,
+    private val boot: Int? = 1,
 ) : MonotonicTimer {
+    override fun bootCount(): Int? = boot
     override fun nowNanos(): Long = nanos
 
     /** 推进指定毫秒。 */

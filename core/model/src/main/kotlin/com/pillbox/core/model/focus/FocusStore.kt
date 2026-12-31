@@ -47,6 +47,14 @@ interface FocusStore {
     /** 按 `id` upsert，先更新内存再串行落库。读取失败后需先 [retry] 恢复历史。 */
     fun save(session: FocusSession)
 
+    /** 同步存储立即确认，异步存储须等对应变更成功且未被替换时确认一次。 */
+    fun saveCompletion(session: FocusSession, onCommitted: () -> Unit) {
+        save(session)
+        onCommitted()
+    }
+
+    suspend fun awaitPendingWrites() = Unit
+
     /**
      * 按 `id` 删除一条会话。
      *

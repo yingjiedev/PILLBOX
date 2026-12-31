@@ -39,7 +39,11 @@ class RoomFocusStore(
 
         class Load : Operation(FocusStorageState.LOAD_FAILED)
         class Clear : Operation(FocusStorageState.CLEAR_FAILED)
-        class Change(val id: String, val session: FocusSession?) : Operation(
+        class Change(
+            val id: String,
+            val session: FocusSession?,
+            val onCommitted: (() -> Unit)?,
+        ) : Operation(
             if (session == null) FocusStorageState.DELETE_FAILED else FocusStorageState.SAVE_FAILED,
         )
     }
@@ -59,18 +63,21 @@ class RoomFocusStore(
     }
 
     /** 等待当前队列处理完毕。失败的操作保留到显式重试或被新操作替换。 */
-    suspend fun awaitPendingWrites() {
+    override suspend fun awaitPendingWrites() {
         synchronized(lock) { job }?.join()
     }
 
     override fun save(session: FocusSession) = change(session.id, session)
 
+    override fun saveCompletion(session: FocusSession, onCommitted: () -> Unit) =
+        change(session.id, session, onCommitted)
+
     override fun delete(id: String) = change(id, null)
 
-    private fun change(id: String, session: FocusSession?) = submit {
+    private fun change(id: String, session: FocusSession?, onCommitted: (() -> Unit)? = null) = submit {
         if (progress.value == FocusStorageState.LOAD_FAILED) return
         pending.remove(id)
-        pending[id] = Operation.Change(id, session)
+        pending[id] = Operation.Change(id, session, onCommitted)
         val others = state.value.filterNot { it.id == id }
         state.value = if (session == null) others else (others + session).sortedBy { it.startedAt }
     }
@@ -119,7 +126,7 @@ class RoomFocusStore(
                 }
                 continue
             }
-            synchronized(lock) {
+            val callback = synchronized(lock) {
                 if (operation === barrier) {
                     barrier = null
                     if (history != null) {
@@ -128,10 +135,19 @@ class RoomFocusStore(
                             .sortedBy { it.startedAt }
                     }
                 }
-                if (operation is Operation.Change && pending[operation.id] === operation) {
-                    pending.remove(operation.id)
-                }
+                val committed = if (operation is Operation.Change && pending[operation.id] === operation) {
+                    pending.remove(operation.id)?.onCommitted
+                } else null
                 publishProgress()
+                committed
+            }
+            // 不能持队列锁回调业务层。通知失败也不能重放已提交的结算。
+            try {
+                callback?.invoke()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 不记录用户数据或平台异常详情。
             }
         }
     }

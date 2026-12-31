@@ -3,6 +3,8 @@ package com.pillbox.core.data.store
 import com.pillbox.core.model.clock.FakeMonotonicTimer
 import com.pillbox.core.model.clock.MutableClock
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.focus.FocusDeadline
+import com.pillbox.core.model.focus.FocusReminder
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusSessionEdit
@@ -102,7 +104,13 @@ class RoomFocusStoreTest {
         val store = RoomFocusStore(db, scope)
         val clock = MutableClock(original.startedAt, ZoneOffset.UTC)
         val timer = FakeMonotonicTimer()
-        val service = FocusService(clock, store, timer)
+        var posts = 0
+        val reminder = object : FocusReminder {
+            override fun replace(deadline: FocusDeadline?) = Unit
+            override fun post() { posts++ }
+            override fun clear() = Unit
+        }
+        val service = FocusService(clock, store, timer, reminder)
         val started = (service.start(60) as WriteResult.Ok).value
         store.awaitPendingWrites()
         backgroundScope.launch { service.runForegroundTimer() }
@@ -116,6 +124,7 @@ class RoomFocusStoreTest {
         store.awaitPendingWrites()
         assertEquals(FocusStorageState.SAVE_FAILED, service.storageState.value)
         assertEquals(started, db.rows.single())
+        assertEquals(0, posts)
         val completed = service.sessionsOn(started.date).single()
         assertEquals(60, completed.activeSeconds)
         assertEquals(WriteResult.Ok(completed), service.finish(started.id))
@@ -127,10 +136,27 @@ class RoomFocusStoreTest {
         assertEquals(FocusStorageState.SAVED, service.storageState.value)
         assertEquals(completed, db.rows.single())
 
-        val reopened = FocusService(clock, RoomFocusStore(db, scope), FakeMonotonicTimer())
+        assertEquals(1, posts)
+        val reopened = FocusService(clock, RoomFocusStore(db, scope), FakeMonotonicTimer(), reminder)
         reopened.awaitLoaded()
+        reopened.reconcile(FocusDeadline(started.id, 60_000_000_000L))
+        assertEquals(1, posts)
         assertEquals(60, reopened.todaySummary().totalSeconds)
         assertEquals(1, reopened.todaySummary().sessionCount)
+    }
+
+    @Test
+    fun `清除使在途结算回调失效`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val db = FakeFocusSessionStore().apply { saveGate = gate }
+        val store = RoomFocusStore(db, scope)
+        var posts = 0
+        store.saveCompletion(original) { posts++ }
+        store.clear()
+        gate.complete(Unit)
+        store.awaitPendingWrites()
+        assertEquals(0, posts)
+        assertTrue(db.rows.isEmpty())
     }
 
     @Test

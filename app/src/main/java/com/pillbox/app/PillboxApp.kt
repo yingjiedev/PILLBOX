@@ -52,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
+import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.designsystem.component.PillboxFloatingBar
@@ -106,6 +107,9 @@ fun PillboxApp(
     medicationClock: Clock,
     reminder: ReminderControl? = null,
     pendingDate: LocalDate? = null,
+    focusNotifications: FocusNotifications? = null,
+    pendingFocus: Boolean = false,
+    onFocusHandled: () -> Unit = {},
     onDateHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
@@ -141,6 +145,13 @@ fun PillboxApp(
         )
         targets.forEach(storage.dataOwner::register)
         onDispose { targets.forEach(storage.dataOwner::unregister) }
+    }
+
+    LaunchedEffect(pendingFocus) {
+        if (!pendingFocus) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        navController.navigate(PillboxRoute.FOCUS) { launchSingleTop = true }
+        onFocusHandled()
     }
 
     // 通知点击：打开对应日期的服药页面。
@@ -232,6 +243,13 @@ fun PillboxApp(
                     }
                     if (home || route == PillboxRoute.FOCUS || storageState == FocusStorageState.CLEAR_FAILED) {
                         FocusStorageNotice(storageState, focus::retryStorage)
+                    }
+                    if (home && focusReady && focusNotifications != null) {
+                        val summary by remember(focus, today) { focus.observeTodaySummary(today) }
+                            .collectAsState(initial = focus.todaySummary())
+                        if (summary.running?.targetSeconds != null && summary.running?.state == RunningState.RUNNING) {
+                            FocusReminderSettings(focusNotifications, focus, warningOnly = true)
+                        }
                     }
                 }
                 NavHost(
@@ -351,7 +369,7 @@ fun PillboxApp(
                     }
                     tabPage(PillboxRoute.FOCUS) {
                         key(dataGeneration.intValue) {
-                            if (focusReady) FocusDestination(focus, today)
+                            if (focusReady) FocusDestination(focus, today, focusNotifications)
                         }
                     }
                     composable(PillboxRoute.SETTINGS) {
@@ -377,7 +395,7 @@ private fun isTabSwitch(from: String?, to: String?): Boolean {
 }
 
 @Composable
-private fun FocusDestination(focus: FocusService, today: LocalDate) {
+private fun FocusDestination(focus: FocusService, today: LocalDate, notifications: FocusNotifications?) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -425,6 +443,9 @@ private fun FocusDestination(focus: FocusService, today: LocalDate) {
             val result = if (seconds == null) focus.startFree() else focus.start(seconds)
             handle(result)
             result is WriteResult.Ok
+        },
+        reminderSettings = {
+            if (notifications != null) FocusReminderSettings(notifications, focus, warningOnly = false)
         },
         onPause = { handle(focus.pause(it)) },
         onResume = { handle(focus.resume(it)) },

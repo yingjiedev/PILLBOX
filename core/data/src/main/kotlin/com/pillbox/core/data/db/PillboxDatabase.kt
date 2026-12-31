@@ -46,7 +46,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 2
+        const val VERSION: Int = 3
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -72,6 +72,15 @@ object PillboxMigrations {
         }
     }
 
+    /** 旧运行段无法证明属于本次开机。保留秒数和目标，等用户继续。 */
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE focus_sessions ADD COLUMN running_since_nanos INTEGER")
+            db.execSQL("ALTER TABLE focus_sessions ADD COLUMN boot_count INTEGER")
+            db.execSQL("UPDATE focus_sessions SET paused = 1 WHERE status = 'RUNNING' AND paused = 0")
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

@@ -72,18 +72,19 @@ class RoomFocusStorePersistenceTest {
         initial.awaitPendingWrites()
         assertEquals(FocusStorageState.SAVED, initial.storageState.value)
 
-        // 进程退出后跨年。只恢复已保存的 20 秒，重开时另起单调时钟。
-        clock.advanceSeconds(3_600)
-        val nextTimer = FakeMonotonicTimer()
+        // 同次开机，进程退出期间的 25 秒仍算入活跃时长。
+        clock.advanceSeconds(25)
+        val nextTimer = FakeMonotonicTimer(45_000_000_000L)
         val disk = reopen()
         val restored = FocusService(clock, disk, nextTimer)
         restored.awaitLoaded()
-        assertEquals(20, restored.todaySummary().running?.elapsedSeconds)
+        assertEquals(45, restored.todaySummary().running?.elapsedSeconds)
         clock.advanceSeconds(55)
         nextTimer.advanceSeconds(55)
         restored.flush()
         restored.flush()
         val finished = (restored.finish(session.id) as WriteResult.Ok).value
+        assertEquals(session.startedAt.plusSeconds(60), finished.endedAt)
         assertEquals(60, finished.activeSeconds)
         assertEquals(FocusStatus.COMPLETED, finished.status)
         disk.awaitPendingWrites()

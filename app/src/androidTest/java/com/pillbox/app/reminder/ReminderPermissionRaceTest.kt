@@ -4,6 +4,10 @@ import android.app.PendingIntent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.core.model.clock.Clock
+import com.pillbox.core.model.clock.FakeMonotonicTimer
+import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.reminder.PermissionState
+import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
@@ -34,6 +38,46 @@ class ReminderPermissionRaceTest {
     @After
     fun cancelTestAlarms() {
         scheduler.cancelAll()
+    }
+
+    @Test
+    fun focusPermissionRecoveryAndExactRevocationKeepOneOriginalDeadline() {
+        var permission = PermissionState.DENIED
+        val focusAlarms = RecordingAlarms()
+        val notifications = FocusNotifications(context, scheduler, focusAlarms) { permission }
+        val timer = FakeMonotonicTimer(1_000_000_001L)
+        val focus = FocusService(clock, InMemoryFocusStore(), timer, notifications)
+        val enabled = notifications.status.value.enabled
+        try {
+            notifications.setEnabled(true)
+            focus.start(30)
+            assertTrue(focusAlarms.pending.isEmpty())
+            assertTrue(notifications.status.value.warning != null)
+            timer.advanceSeconds(5)
+            assertEquals(5, focus.todaySummary().running?.elapsedSeconds)
+            permission = PermissionState.GRANTED
+            focusAlarms.successfulExactCallsBeforeRejection = 0
+            focus.refreshReminder()
+            assertFalse(notifications.status.value.exact)
+            assertEquals(RecordingAlarms.Alarm(31_001L, false), focusAlarms.pending.values.single())
+            focusAlarms.successfulExactCallsBeforeRejection = null
+            repeat(2) { focus.refreshReminder() }
+            scheduler.cancelAll()
+            assertEquals(RecordingAlarms.Alarm(31_001L, true), focusAlarms.pending.values.single())
+            notifications.setEnabled(false)
+            assertTrue(focusAlarms.pending.isEmpty())
+            notifications.setEnabled(true)
+            focus.refreshReminder()
+            assertEquals(1, focusAlarms.pending.size)
+            focus.pause()
+            assertTrue(focusAlarms.pending.isEmpty())
+            focus.resume()
+            focus.onDataCleared()
+            assertTrue(focusAlarms.pending.isEmpty())
+        } finally {
+            notifications.replace(null)
+            notifications.setEnabled(enabled)
+        }
     }
 
     @Test

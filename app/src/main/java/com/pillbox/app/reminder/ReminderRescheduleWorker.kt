@@ -26,9 +26,12 @@ class ReminderRescheduleWorker(
         val app = applicationContext as? PillboxApplication ?: return Result.success()
         if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
-        if (!app.pillbox.storageState.value.isLoaded) return Result.retry()
-        app.reminderCoordinator.refresh()
-        return if (app.reminderCoordinator.scheduleStatus.value == ReminderScheduleStatus.FAILED) {
+        val pillReady = app.pillbox.storageState.value.isLoaded
+        if (pillReady) app.reminderCoordinator.refresh()
+        val focusReady = app.focus.reconcile()
+        return if (!focusReady || !pillReady ||
+            app.reminderCoordinator.scheduleStatus.value == ReminderScheduleStatus.FAILED
+        ) {
             Result.retry()
         } else {
             Result.success()

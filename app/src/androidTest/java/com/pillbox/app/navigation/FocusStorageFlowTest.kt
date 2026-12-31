@@ -42,6 +42,8 @@ import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FakeMonotonicTimer
 import com.pillbox.core.model.clock.MutableClock
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.focus.FocusDeadline
+import com.pillbox.core.model.focus.FocusReminder
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -73,6 +75,13 @@ class FocusStorageFlowTest {
     private val clock = MutableClock(SampleData.at(2026, 12, 7, 12, 0), ZoneId.of("Asia/Shanghai"))
     private val timer = FakeMonotonicTimer()
     private val disk = FaultDisk()
+    private val reminders = object : FocusReminder {
+        @Volatile var pending: FocusDeadline? = null
+        @Volatile var posts = 0
+        override fun replace(deadline: FocusDeadline?) { pending = deadline }
+        override fun post() { posts++ }
+        override fun clear() { pending = null }
+    }
     private lateinit var store: RoomFocusStore
     private lateinit var focus: FocusService
     private lateinit var inputMode: InputModeManager
@@ -166,6 +175,7 @@ class FocusStorageFlowTest {
         show("开始专注").performClick()
         awaitWrites()
         notice(SAVE_ERROR)
+        assertEquals(1_500_000_000_000L, reminders.pending?.elapsedNanos)
         openFocus()
         notice(SAVE_ERROR)
         timer.advanceSeconds(300)
@@ -177,6 +187,8 @@ class FocusStorageFlowTest {
         retry()
         show("本周累计 5 分钟 · 1 段")
         assertEquals(300, disk.rows.single().activeSeconds)
+        assertNull(reminders.pending)
+        assertEquals(0, reminders.posts)
         val id = disk.rows.single().id
 
         openFocus()
@@ -224,6 +236,7 @@ class FocusStorageFlowTest {
         awaitWrites()
         val started = disk.rows.single()
         assertEquals(60, started.targetSeconds)
+        assertEquals(FocusDeadline(started.id, 60_000_000_000L), reminders.pending)
         assertEquals(FocusStatus.RUNNING, started.status)
 
         compose.runOnIdle {
@@ -247,8 +260,11 @@ class FocusStorageFlowTest {
         show("本周累计 1 分钟 · 1 段")
         notice(SAVE_ERROR)
         assertEquals(started, disk.rows.single())
+        assertEquals(0, reminders.posts)
 
         retry()
+        assertEquals(1, reminders.posts)
+        assertNull(reminders.pending)
         val completed = disk.rows.single()
         assertEquals(started.id, completed.id)
         assertEquals(FocusStatus.COMPLETED, completed.status)
@@ -326,6 +342,7 @@ class FocusStorageFlowTest {
         awaitWrites()
         show("结束并计入")
         assertNull(disk.rows.single().targetSeconds)
+        assertNull(reminders.pending)
     }
 
     @Test
@@ -488,7 +505,7 @@ class FocusStorageFlowTest {
 
     private fun launch(narrow: Boolean = false) {
         store = RoomFocusStore(disk)
-        focus = FocusService(clock, store, timer)
+        focus = FocusService(clock, store, timer, reminders)
         awaitWrites()
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val pillbox = PillboxService(clock, InMemoryPillboxStore())

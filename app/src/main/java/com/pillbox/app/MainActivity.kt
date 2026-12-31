@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.reminder.ReminderIntents
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import java.time.LocalDate
@@ -28,7 +29,8 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
 
-    /** 通知带过来的服药日期；消费后置空，避免重复跳转。 */
+    /** 两种通知路由互斥，消费后复位，避免重复跳转。 */
+    private val openFocus = mutableStateOf(false)
     private val openDate = mutableStateOf<LocalDate?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
             pillboxApplication.reminderScheduler.onPermissionResult(granted)
+            pillboxApplication.focus.refreshReminder()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pillboxApplication.reminderScheduler.attachPermissionRequester {
@@ -47,7 +50,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        openDate.value = ReminderIntents.extractOpenDate(intent)
+        openFocus.value = intent.action == FocusNotifications.OPEN
+        openDate.value = if (openFocus.value) null else ReminderIntents.extractOpenDate(intent)
 
         // 应用固定使用浅色背景，系统深色模式下也要保证状态栏图标可读。
         val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
@@ -65,6 +69,12 @@ class MainActivity : ComponentActivity() {
                         focus = pillboxApplication.focus,
                         medicationClock = pillboxApplication.medicationClock,
                         reminder = pillboxApplication.reminderCoordinator,
+                        focusNotifications = pillboxApplication.focusNotifications,
+                        pendingFocus = openFocus.value,
+                        onFocusHandled = {
+                            intent.action = null
+                            openFocus.value = false
+                        },
                         pendingDate = openDate.value,
                         onDateHandled = {
                             intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
@@ -82,6 +92,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val focus = (application as PillboxApplication).focus
+        lifecycleScope.launch {
+            focus.awaitLoaded()
+            focus.refreshReminder()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         // 退到后台时核对到点，未到点时保存当前进度。
@@ -91,6 +110,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openDate.value = ReminderIntents.extractOpenDate(intent)
+        openFocus.value = intent.action == FocusNotifications.OPEN
+        openDate.value = if (openFocus.value) null else ReminderIntents.extractOpenDate(intent)
     }
 }

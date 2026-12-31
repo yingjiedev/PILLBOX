@@ -119,6 +119,7 @@ fun FocusScreen(
     onDeleteSession: (FocusSession) -> Unit,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
+    reminderSettings: @Composable () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -173,6 +174,8 @@ fun FocusScreen(
                     onCancel = onCancel,
                 )
             }
+
+            reminderSettings()
 
             FocusReview(
                 state = review,

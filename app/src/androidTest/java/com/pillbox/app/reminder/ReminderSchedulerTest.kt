@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,39 @@ class ReminderSchedulerTest {
     fun setUp() {
         scheduler = PlatformReminderScheduler(context, clock, state)
         scheduler.cancelAll()
+    }
+
+    @Test
+    fun medicationCleanupKeepsAnAlreadyPostedFocusNotification() {
+        val focus = FocusNotifications(context, scheduler)
+        val enabled = focus.status.value.enabled
+        assumeTrue(focus.status.value.channel)
+        assumeTrue(focus.status.value.permission == com.pillbox.core.model.reminder.PermissionState.GRANTED)
+        val manager = NotificationManagerCompat.from(context)
+        fun visible() = manager.activeNotifications.any {
+            it.tag == FocusNotifications.CHANNEL && it.id == FocusNotifications.ID &&
+                it.notification.channelId == FocusNotifications.CHANNEL
+        }
+        fun waitFor(expected: Boolean) {
+            val until = android.os.SystemClock.elapsedRealtime() + 2_000
+            while (visible() != expected && android.os.SystemClock.elapsedRealtime() < until) {
+                android.os.SystemClock.sleep(25)
+            }
+            assertEquals(expected, visible())
+        }
+        try {
+            focus.setEnabled(true)
+            focus.post()
+            waitFor(true)
+            scheduler.cancelAll()
+            android.os.SystemClock.sleep(250)
+            waitFor(true)
+            focus.clear()
+            waitFor(false)
+        } finally {
+            manager.cancel(FocusNotifications.CHANNEL, FocusNotifications.ID)
+            focus.setEnabled(enabled)
+        }
     }
 
     @Test

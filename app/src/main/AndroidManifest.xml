@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
-      服药提醒需要通知权限（Android 13 起需运行时申请）与开机广播权限，
+      服药与专注提醒需要通知权限（Android 13 起需运行时申请）与开机广播权限，
       用于设备重启后重新排期。
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -50,6 +50,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".reminder.FocusAlarmReceiver" android:exported="false" />
 
         <!-- 闹钟到点：投递当天的服药提醒通知。 -->
         <receiver

@@ -104,7 +104,10 @@ class PlatformReminderScheduler internal constructor(
         state.trackCleanup(known)
         state.setScheduledDates(emptySet())
         (known + sweep).distinct().forEach { cancelAlarm(it) }
-        notifications.cancelAll()
+        // 包括升级前以无 tag 的日期 ID 发出的通知。不能按 ID 扫掉其他渠道。
+        notifications.activeNotifications
+            .filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
+            .forEach { notifications.cancel(it.tag, it.id) }
         state.clearScheduling()
         lastScheduleUsedFallback = false
     }

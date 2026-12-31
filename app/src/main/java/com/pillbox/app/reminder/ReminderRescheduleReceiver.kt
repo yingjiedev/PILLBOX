@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -29,10 +30,13 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
                 // 开机后首次打开数据库可能要几秒，超时就让下一次重排补上，不要拖住广播。
                 withTimeoutOrNull(RESCHEDULE_TIMEOUT_MS) {
                     val app = context.applicationContext as? PillboxApplication ?: return@withTimeoutOrNull
+                    // 两个模块独立读盘。设备重启由持久化开机编号判断，迟到的开机广播不暂停新会话。
+                    val focus = async { app.focus.reconcile() }
                     // 真实存储异步读盘，先等首屏快照就绪再重排，避免把空快照当成「没有药板」。
                     if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
                     app.pillbox.awaitLoaded()
                     app.reminderCoordinator.refresh()
+                    focus.await()
                 }
             } finally {
                 pendingResult.finish()

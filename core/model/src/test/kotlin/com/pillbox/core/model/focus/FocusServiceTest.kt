@@ -197,7 +197,7 @@ class FocusServiceTest {
         timer.advanceSeconds(300)
         first.pause()
 
-        // 新实例等价于进程重开：单调计时归零，只能依赖落盘状态。
+        // 暂停的记录不需要单调起点，重开后保持暂停。
         val second = FocusService(clock, store, FakeMonotonicTimer())
         second.awaitLoaded()
 
