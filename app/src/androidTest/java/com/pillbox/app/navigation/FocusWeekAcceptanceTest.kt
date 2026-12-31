@@ -217,6 +217,24 @@ class FocusWeekAcceptanceTest {
         assertToday("50 分钟", 1, "本周累计 50 分钟 · 1 段")
     }
 
+    @Test
+    fun relaxationEducationIsIdleOnlyAndDoesNotStartOrChangeTimer() {
+        launch()
+        openFocus()
+        show("放松与冥想").performClick()
+        show("暂无可展示的建议")
+        compose.onNodeWithText("返回原页面").performClick()
+        show("放松与冥想")
+        show("开始专注").performClick()
+        compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("暂停").performClick()
+        compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("继续").performClick()
+        compose.onNodeWithText("放松与冥想").assertDoesNotExist()
+        show("结束并计入").performClick()
+        show("放松与冥想")
+    }
+
     private fun recordMonday() {
         complete(25) // F-1
         advanceTo(7, 14, 0)

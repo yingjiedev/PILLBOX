@@ -65,6 +65,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:data"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:healthui"))
     implementation(project(":feature:today"))
     implementation(project(":feature:medbox"))
     implementation(project(":feature:period"))

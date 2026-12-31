@@ -1,0 +1,64 @@
+package com.pillbox.core.model.health
+
+import com.pillbox.core.model.period.PainLevel
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HealthTopicTest {
+    private val now = LocalDate.of(2026, 12, 31)
+    private val bundled = BundledHealthContent.catalog
+
+    @Test fun painVisibilityUsesRecordedValueAndSelectedDateOnly() {
+        val yesterday = now.minusDays(1)
+        assertFalse(showPainEducation(null, now, now))
+        assertFalse(showPainEducation(PainLevel.NONE, now, now))
+        for (pain in listOf(PainLevel.MILD, PainLevel.MODERATE, PainLevel.SEVERE)) {
+            assertTrue(showPainEducation(pain, now, now))
+            assertTrue(showPainEducation(pain, yesterday, now))
+            assertFalse(showPainEducation(pain, now.plusDays(1), now))
+        }
+    }
+
+    @Test fun topicsAreExplicitCompleteAndDisjointForBundledCatalog() {
+        val ids = HealthTopic.entries.flatMap { it.cardIds }
+        assertEquals(ids.size, ids.distinct().size)
+        assertEquals(bundled.cards.map { it.id }.toSet(), ids.toSet())
+        HealthTopic.entries.forEach { topic ->
+            assertTrue(topic.browse(bundled, now).cards.isEmpty())
+            assertTrue(topic.browse(bundled, now).sources.isEmpty())
+        }
+    }
+
+    @Test fun reviewedCardAndEvidenceDisappearFromTopicOnExpiryOrWithdrawal() {
+        val synthetic = bundled.cards.first { it.id == "PAIN_WARM" }.copy(
+            title = "合成测试标题",
+            actionText = "合成测试正文",
+            precautions = "合成测试限制",
+            status = HealthCardStatus.READY_GENERAL,
+            review = HealthContentReview(now, now, now.plusDays(1)),
+        )
+        val candidate = bundled.copy(cards = listOf(synthetic))
+        val read = HealthTopic.PAIN.browse(candidate, now)
+        assertEquals(listOf(synthetic.id), read.cards.map { it.id })
+        assertEquals(synthetic.sourceIds.toSet(), read.sources.map { it.id }.toSet())
+        assertTrue(HealthTopic.PERIOD.browse(candidate, now).cards.isEmpty())
+        assertTrue(HealthTopic.PAIN.browse(candidate, now.plusDays(1)).cards.isEmpty())
+        assertTrue(HealthTopic.PAIN.browse(candidate, now.plusDays(1)).sources.isEmpty())
+        assertTrue(HealthTopic.PAIN.browse(candidate.copy(cards = listOf(
+            synthetic.copy(status = HealthCardStatus.WITHDRAWN))), now).cards.isEmpty())
+    }
+
+    @Test fun topicNeverTreatsLocaleOrExistingMedicationBoardAsConfirmation() {
+        val synthetic = bundled.cards.first { it.id == "PILL_PLAN" }.copy(
+            status = HealthCardStatus.READY_GENERAL,
+            review = HealthContentReview(now, now, now.plusDays(1)),
+        )
+        val result = HealthTopic.MEDICATION.browse(bundled.copy(cards = listOf(synthetic)), now)
+        assertTrue(result.cards.isEmpty())
+        assertTrue(result.sources.isEmpty())
+        assertTrue(result.medicationNotice.contains("遵医嘱"))
+    }
+}

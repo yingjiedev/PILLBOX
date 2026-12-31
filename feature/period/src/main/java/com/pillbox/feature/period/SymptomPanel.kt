@@ -33,6 +33,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.YearMonthPickerDialog
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.healthui.HealthKnowledgeEntry
+import com.pillbox.core.model.health.HealthTopic
+import com.pillbox.core.model.health.showPainEducation
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.label
@@ -136,6 +140,10 @@ internal fun SymptomPanel(
                     SymptomField.entries.forEachIndexed { index, field ->
                         if (index > 0) HorizontalDivider(color = Color(0xFFE2D7DF))
                         SymptomFieldRow(field, symptom?.levelOf(field)) { onSelect(field, it) }
+                        if (field == SymptomField.PAIN && showPainEducation(symptom?.pain, date, today)) {
+                            // Same group as the pain options; the next existing divider is already inset.
+                            key(date) { HealthKnowledgeEntry(HealthTopic.PAIN, today) }
+                        }
                     }
                 }
                 Text(

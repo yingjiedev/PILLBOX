@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
@@ -348,7 +347,7 @@ class TodayFlowTest {
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         backfill.performScrollTo().assertIsDisplayed()
 
         // 模拟前台收到通知点击，与 MainActivity 一样解析日期并交给导航层。
@@ -366,7 +365,7 @@ class TodayFlowTest {
         compose.onNodeWithText("实际服用 2026-12-07 21:00:00").performScrollTo().assertIsDisplayed()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithText("已服用").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("21:00").performScrollTo().assertIsDisplayed()
         backfill.performScrollTo().assertIsDisplayed()
@@ -406,8 +405,13 @@ class TodayFlowTest {
         assertEquals(initialLogs.toSet() + saved, store.records.value.logs.toSet())
 
         tap("关闭")
+        // AlertDialog is hosted in a separate Android window; window detachment may follow
+        // Compose's frame-idle signal. Still require the dialog to disappear within a bounded time.
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("优思悦 · 第 13 粒")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -433,7 +437,7 @@ class TodayFlowTest {
         compose.onNodeWithText("未记录").assertIsDisplayed()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithText("今日").performScrollTo().assertIsDisplayed()
         assertEquals(initialLogs, store.records.value.logs)
     }
@@ -456,7 +460,7 @@ class TodayFlowTest {
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithText("优思悦 · 第 28 粒").assertIsDisplayed()
         compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
         assertTrue(store.records.value.logs.isEmpty())
@@ -512,7 +516,7 @@ class TodayFlowTest {
         compose.onNodeWithText("计划日期 2026-12-31").assertIsDisplayed()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithText("优思悦 · 第 13 粒").performScrollTo().assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
     }
@@ -573,14 +577,29 @@ class TodayFlowTest {
         compose.onNodeWithText("记录症状").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithContentDescription("选择快记年月，2026 年 12 月").assertIsDisplayed().assertIsFocused()
         compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录经期")
         compose.onNodeWithText("记录结束日").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("编辑出血记录").assertIsDisplayed()
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun quickSymptomEducationReturnsThroughOriginalPanelToToday() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("记录症状")
+        compose.onNodeWithText("轻度").performScrollTo().performClick()
+        compose.onNodeWithText("痛经舒缓知识").performScrollTo().performClick()
+        compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.onNodeWithContentDescription("快速记录").assertIsDisplayed()
+        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
     }
 
     @Test
@@ -635,7 +654,7 @@ class TodayFlowTest {
         assertTrue(calendar.getUnclippedBoundsInRoot().bottom < period.getUnclippedBoundsInRoot().top)
         calendar.performTouchInput { click() }
         compose.onNodeWithContentDescription("切换至月历").assertExists()
-        pressBack()
+        compose.pressSystemBack()
         tab(PillboxTab.TODAY).assertIsSelected()
         compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
     }

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
@@ -127,7 +126,7 @@ class PeriodSymptomFlowTest {
             SymptomDay(LocalDate.parse("2026-12-07"), sleep = SleepLevel.NORMAL),
             periodStore.records.value.symptoms.single(),
         )
-        pressBack()
+        compose.pressSystemBack()
         compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("睡眠，已记为一般").performScrollTo().assertIsDisplayed()
         tap("记症状")
@@ -208,6 +207,61 @@ class PeriodSymptomFlowTest {
         assertValue("痛经", "中度痛经")
         closeSheet()
         compose.onNodeWithText("11 月 30 日 · 当前").assertIsSelected()
+    }
+
+    @Test
+    fun contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords() {
+        val date = LocalDate.parse("2026-12-07")
+        periodStore.save(PeriodRecords(symptoms = listOf(SymptomDay(date, mood = MoodLevel.CALM))))
+        launchAt("2026-12-07T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        val entry = compose.onNodeWithText("痛经舒缓知识")
+        entry.assertDoesNotExist()
+        tap("无痛经")
+        entry.assertDoesNotExist()
+        for (level in listOf("轻度", "中度", "重度")) {
+            tap(level)
+            entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            val before = periodStore.records.value
+            entry.performClick()
+            compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+            compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("试试温暖热敷").assertDoesNotExist()
+            compose.pressSystemBack()
+            compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+            assertEquals(before, periodStore.records.value)
+            assertValue("情绪", "平稳")
+        }
+        tap("重度")
+        entry.assertDoesNotExist()
+        assertEquals(SymptomDay(date, mood = MoodLevel.CALM), periodStore.records.value.symptoms.single())
+        closeSheet()
+        compose.onNodeWithText("经期健康").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun referencePainPanelAndEmptyStateUseSameSyntheticDate() {
+        val date = LocalDate.parse("2026-12-30")
+        periodStore.save(PeriodRecords(symptoms = listOf(
+            SymptomDay(date, pain = PainLevel.MILD, mood = MoodLevel.CALM, energy = EnergyLevel.MEDIUM),
+        )))
+        launchAt("2026-12-30T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        compose.onNodeWithText("痛经舒缓知识").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-a2")
+        compose.onNodeWithText("痛经舒缓知识").performClick()
+        compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-empty")
+        compose.pressSystemBack()
+        tap("无痛经")
+        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
+        compose.waitForIdle()
+        captureHealthScreenshot("pain-none")
+        assertEquals(PainLevel.NONE, periodStore.records.value.symptoms.single().pain)
     }
 
     private fun closeSheet() {

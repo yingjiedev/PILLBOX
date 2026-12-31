@@ -51,6 +51,8 @@ import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.healthui.HealthKnowledgeEntry
+import com.pillbox.core.model.health.HealthTopic
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillKind
@@ -187,6 +189,7 @@ fun MedboxScreen(
                     )
                 }
             }
+            HealthKnowledgeEntry(HealthTopic.MEDICATION, today)
         } else {
             if (!view.isCurrent) {
                 TextButton(onClick = onOpenCurrentBoard, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -213,6 +216,8 @@ fun MedboxScreen(
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
+
+            HealthKnowledgeEntry(HealthTopic.MEDICATION, today)
 
             BoardStatsCard(
                 slots = view.slots,
