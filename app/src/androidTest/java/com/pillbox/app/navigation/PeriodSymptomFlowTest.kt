@@ -264,6 +264,47 @@ class PeriodSymptomFlowTest {
         assertEquals(PainLevel.NONE, periodStore.records.value.symptoms.single().pain)
     }
 
+    @Test
+    fun h1ReviewedPainAndPeriodKnowledgePreserveRecords() {
+        val date = LocalDate.parse("2026-12-31")
+        periodStore.save(PeriodRecords(symptoms = listOf(SymptomDay(date, pain = PainLevel.MILD))))
+        launchAt("2026-12-31T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        val before = periodStore.records.value
+        compose.onNodeWithText("痛经舒缓知识").performScrollTo().performClick()
+        compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+        compose.onNodeWithText("何时需要就医").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("如果盆腔或腹部突然剧痛", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("何时需要就医").performScrollTo()
+        captureHealthScreenshot("h1-pain-overview")
+        compose.onNodeWithText("查看注意事项与来源").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("及时寻求帮助").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("证据来源与审校").performScrollTo().performClick()
+        compose.onNodeWithText("P09 ·", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.onNodeWithText("试试温暖热敷").performScrollTo().performClick()
+        compose.onNodeWithText("可以做什么").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("试试温暖热敷").performScrollTo()
+        captureHealthScreenshot("h1-article")
+        compose.onNodeWithText("注意与适用限制").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("温暖即可，不用沸水", substring = true).performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.pressSystemBack()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+        assertEquals(before, periodStore.records.value)
+        closeSheet()
+        compose.onNodeWithText("经期健康").performScrollTo().performClick()
+        compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
+        captureHealthScreenshot("h1-period-overview")
+        for (title in listOf("给活动安排一个小目标", "照顾自己的作息", "回顾实际出血记录")) {
+            compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("了解预防性检查").assertDoesNotExist()
+        compose.pressSystemBack()
+        assertEquals(before, periodStore.records.value)
+    }
+
     private fun closeSheet() {
         compose.onNodeWithContentDescription("关闭状态快记")
             .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()

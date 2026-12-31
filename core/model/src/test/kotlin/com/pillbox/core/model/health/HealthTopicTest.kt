@@ -26,7 +26,11 @@ class HealthTopicTest {
         val ids = HealthTopic.entries.flatMap { it.cardIds }
         assertEquals(ids.size, ids.distinct().size)
         assertEquals(bundled.cards.map { it.id }.toSet(), ids.toSet())
-        HealthTopic.entries.forEach { topic ->
+        assertEquals(listOf("PAIN_HELP", "PAIN_WARM", "PAIN_GENTLE_MOVE", "PAIN_RECORD"),
+            HealthTopic.PAIN.browse(bundled, now).cards.map { it.id })
+        assertEquals(setOf("BLEED_REVIEW", "HABIT_ACTIVITY", "HABIT_SLEEP"),
+            HealthTopic.PERIOD.browse(bundled, now).cards.map { it.id }.toSet())
+        for (topic in listOf(HealthTopic.MEDICATION, HealthTopic.RELAX)) {
             assertTrue(topic.browse(bundled, now).cards.isEmpty())
             assertTrue(topic.browse(bundled, now).sources.isEmpty())
         }

@@ -168,6 +168,9 @@ fun HealthKnowledgeDialog(
     val snapshot = remember(topic, today, catalog) { topic.browse(catalog, today) }
     // Do not save a card object; old titles, text and sources disappear if gate eligibility changes.
     val selected = snapshot.cards.firstOrNull { it.id == selectedId }
+    // A gated P0 education card is visible first, not buried under decorative article cards.
+    // Its presence depends solely on the catalog, never on a recorded pain level or inferred risk.
+    val painHelp = snapshot.cards.firstOrNull { it.id == "PAIN_HELP" }
     val topicScroll = rememberScrollState()
     val atDetail = selectedId != null
     fun back() {
@@ -219,10 +222,30 @@ fun HealthKnowledgeDialog(
                         color = PillboxColor.OnSurface,
                     )
                     Notice(topic)
+                    if (!atDetail && painHelp != null) {
+                        PainHelpPanel(painHelp) { selectedId = painHelp.id }
+                    } else if (selected != null && selected.id != painHelp?.id && painHelp != null) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClickLabel = "阅读就医提示") { selectedId = painHelp.id },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.WarningAmber, null, tint = Rose)
+                            Text("先了解何时需要就医", Modifier.weight(1f), color = Rose,
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Rose)
+                        }
+                    }
                     when {
                         selected != null -> {
-                            ArticleArt(selected.id)
-                            KnowledgeSection(Icons.Outlined.AutoStories, "可以做什么", selected.actionText)
+                            if (selected.id == "PAIN_HELP") {
+                                KnowledgeSection(Icons.Outlined.WarningAmber, "及时寻求帮助", selected.actionText,
+                                    Color(0xFFF8E7DF), Color(0xFF9B5A49))
+                                ArticleArt(selected.id)
+                            } else {
+                                ArticleArt(selected.id)
+                                KnowledgeSection(Icons.Outlined.AutoStories, "可以做什么", selected.actionText)
+                            }
                             KnowledgeSection(Icons.Outlined.WarningAmber, "注意与适用限制", selected.precautions,
                                 Color(0xFFF8E7DF), Color(0xFF9B5A49))
                         }
@@ -244,7 +267,7 @@ fun HealthKnowledgeDialog(
                         else -> {
                             Text("健康知识", Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            snapshot.cards.forEach { card ->
+                            snapshot.cards.filterNot { it.id == painHelp?.id }.forEach { card ->
                                 key(card.id) { TopicCard(card) { selectedId = card.id } }
                             }
                         }
@@ -293,6 +316,32 @@ private fun ArticleArt(cardId: String?) {
             .clip(RoundedCornerShape(18.dp)),
         contentScale = ContentScale.Fit,
     )
+}
+
+@Composable
+private fun PainHelpPanel(card: HealthCard, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFF8E7DF)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFF89452F))
+            Text(card.title, Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = Color(0xFF683521))
+        }
+        Text(card.actionText, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurface)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "打开就医提示及来源", onClick = onOpen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("查看注意事项与来源", Modifier.weight(1f), color = Rose,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Rose)
+        }
+    }
 }
 
 @Composable
@@ -359,7 +408,7 @@ private fun EvidenceSection(card: HealthCard?, snapshot: HealthCatalogResult, ve
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "目录版本：${version.orEmpty()}\n来源核对：${card.review.sourceCheckedAt}\n" +
-                            "编辑审校：${card.review.editorApprovedAt}\n下次复核：${card.review.reviewDue}",
+                            "编辑审校：${card.review.editorApprovedAt}\n下次复核：${card.review.reviewDue}\n通用科普编辑核查，非独立临床审校。",
                         style = MaterialTheme.typography.bodySmall, color = Muted,
                     )
                     snapshot.sources.filter { it.id in card.sourceIds }.forEach { source ->
