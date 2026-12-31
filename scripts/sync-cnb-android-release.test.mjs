@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,13 +15,15 @@ const manifest = Buffer.from(JSON.stringify(fields));
 const checksums = Buffer.from(releaseChecksums(fields, manifest));
 const packageName = 'PILLBOX-0.3.0.apk';
 const tag = 'v0.3.0';
+const notes = '更新说明';
+const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const stable = {
-  tag_name: tag, draft: false, prerelease: false,
+  tag_name: tag, draft: false, prerelease: false, body: notes,
   assets: [{ name: packageName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
 };
 const json = (body, status = 200) => Response.json(body, { status });
 
-function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
+function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites = false, ignorePromotion = false } = {}) {
   const calls = [];
   const files = new Map();
   const pending = new Map();
@@ -63,14 +65,15 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
     if (method === 'POST' && pathname === releasePath) {
       assert.deepEqual(JSON.parse(options.body), {
         tag_name: tag, target_commitish: 'commit', name: tag,
-        body: `\n\n[对应版本的源代码](https://github.com/${repo}/releases/tag/${tag})`,
+        body: notes,
         prerelease: true, make_latest: 'false',
       });
-      staged = { id: 'stage', tag_name: tag, prerelease: true, is_latest: false, assets: [] };
-      return json(staged, 201);
+      staged = { id: 'stage', tag_name: tag, body: notes, prerelease: true, is_latest: false, assets: [] };
+      return emptyWrites ? new Response(null, { status: 201 }) : json(staged, 201);
     }
     if (method === 'POST' && name === 'asset-upload-url') {
-      const { asset_name } = JSON.parse(options.body);
+      const { asset_name, overwrite } = JSON.parse(options.body);
+      assert.equal(overwrite, files.has(asset_name));
       return json({
         upload_url: `https://storage.example/${asset_name}`,
         verify_url: encodeURIComponent(`https://api.cnb.cool${releasePath}/stage/asset-upload-confirmation/token/${asset_name}`),
@@ -78,7 +81,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
     }
     if (method === 'POST' && pathname.includes('/asset-upload-confirmation/')) {
       files.set(name, pending.get(name));
-      staged.assets.push({ name });
+      if (!staged.assets.some(asset => asset.name === name)) staged.assets.push({ name });
       return new Response(null, { status: 204 });
     }
     if (method === 'PATCH' && name === 'old') {
@@ -87,19 +90,25 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false } = {}) {
       return new Response(null, { status: 204 });
     }
     if (method === 'PATCH' && name === 'stage') {
+      const change = JSON.parse(options.body);
+      if ('body' in change) {
+        assert.deepEqual(Object.keys(change), ['body']);
+        staged.body = change.body;
+        return new Response(null, { status: 200 });
+      }
       assert.deepEqual(JSON.parse(options.body), { prerelease: false, make_latest: 'true' });
       assert.deepEqual(files.get(packageName), apk);
       assert.deepEqual(files.get('SHA256SUMS.txt'), checksums);
       assert.deepEqual(files.get('latest.json'), manifest);
       staged = { ...staged, prerelease: false, is_latest: true };
-      latestId = 'stage';
-      return new Response(null, { status: 204 });
+      if (!ignorePromotion) latestId = 'stage';
+      return new Response(null, { status: emptyWrites ? 200 : 204 });
     }
     assert.fail(`${method} ${address}`);
   }
 
   return {
-    calls,
+    calls, files, get release() { return staged; },
     run: () => syncRelease({
       githubRepo: repo, cnbRepo: repo, githubToken: 'github-test', cnbToken: 'cnb-test', fetcher,
       pushTag: (ref) => { calls.push(`push ${ref}`); return 'commit'; },
@@ -118,6 +127,58 @@ test('mirrors byte-identical assets before promoting, then verifies on retry', a
   mirror.calls.length = 0;
   await mirror.run();
   assert.ok(!mirror.calls.some(call => /^(PUT|PATCH|push)/.test(call)));
+});
+
+test('empty CNB create and update responses are verified by reading back the release', async () => {
+  const mirror = fixture({ emptyWrites: true });
+  assert.equal(await mirror.run(), 'CNB Latest verified at v0.3.0');
+  assert.equal(mirror.calls.at(-1), `GET api.cnb.cool${releasePath}/latest`);
+});
+
+test('removes the generated footer and adds the plain license without overwriting notes or packages', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  assert.equal(mirror.release.body, notes);
+  const custom = 'CNB 发布说明';
+  mirror.release.body = `${custom}\n\n[对应版本的源代码](https://github.com/${repo}/releases/tag/${tag})`;
+  mirror.files.delete('LICENSE.txt');
+  mirror.release.assets = mirror.release.assets.filter(asset => asset.name !== 'LICENSE.txt');
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.equal(mirror.release.body, custom);
+  assert.deepEqual(mirror.calls.filter(call => call.startsWith('PUT ')), ['PUT storage.example/LICENSE.txt']);
+  assert.equal(mirror.files.get('LICENSE.txt').toString(), license);
+});
+
+test('replaces only the published legacy license and skips it on retry', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  assert.equal(mirror.files.get('LICENSE.txt').toString(), license);
+  const header = `PILLBOX ${tag} · 源码下载\nhttps://github.com/${repo}/archive/refs/tags/${tag}.zip\n\n`;
+  mirror.files.set('LICENSE.txt', Buffer.from(header + license));
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.equal(mirror.files.get('LICENSE.txt').toString(), license);
+  assert.deepEqual(mirror.calls.filter(call => /^(PUT|PATCH|push)/.test(call)), ['PUT storage.example/LICENSE.txt']);
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.ok(!mirror.calls.some(call => /^(PUT|PATCH|push)/.test(call)));
+});
+
+test('preserves unexpected published licenses and other attachments', async () => {
+  for (const name of ['LICENSE.txt', packageName, 'SHA256SUMS.txt', 'latest.json']) {
+    const mirror = fixture();
+    await mirror.run();
+    mirror.files.set(name, Buffer.from('custom content'));
+    mirror.calls.length = 0;
+    await assert.rejects(mirror.run(), /Published CNB attachment/);
+    assert.ok(!mirror.calls.some(call => /^(PUT|PATCH|push)/.test(call)));
+  }
+});
+
+test('a successful update response alone cannot confirm CNB Latest', async () => {
+  const mirror = fixture({ emptyWrites: true, ignorePromotion: true });
+  await assert.rejects(mirror.run(), /CNB Latest is not yet/);
 });
 
 test('an upstream APK mismatch never creates a mirror', async () => {

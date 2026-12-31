@@ -44,7 +44,11 @@ jobs:
           node-version: '24'
       - name: Build unsigned APK
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$tools/zipalign" || ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
           bash gradlew --no-daemon :app:assembleRelease :app:lintRelease
       - name: Sign APK and generate update assets
         env:
