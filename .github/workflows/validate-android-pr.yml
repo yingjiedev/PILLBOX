@@ -20,27 +20,13 @@ concurrency:
 
 jobs:
   build:
-    name: Build, unit tests and lint - ${{ matrix.version }}
+    name: Build, unit tests and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [candidate, baseline]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare exact main baseline (test driver only)
-        if: matrix.version == 'baseline'
-        run: |
-          set -euo pipefail
-          cp app/src/androidTest/java/com/pillbox/app/navigation/SystemBack.kt "$RUNNER_TEMP/SystemBack.kt"
-          git fetch --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.base.sha }}"
-          cp "$RUNNER_TEMP/SystemBack.kt" app/src/androidTest/java/com/pillbox/app/navigation/SystemBack.kt
-          sed -i '/import androidx.test.espresso.Espresso.pressBack/d;s/pressBack()/compose.pressSystemBack()/g' app/src/androidTest/java/com/pillbox/app/navigation/TodayFlowTest.kt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,14 +37,10 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
       - name: Compile and test
-        if: matrix.version == 'candidate'
         run: |
           bash gradlew --no-daemon :core:model:test testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
-      - name: Compile baseline APKs
-        if: matrix.version == 'baseline'
-        run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.version == 'candidate'
+        if: always()
         with:
           name: android-build-reports
           path: |
@@ -68,7 +50,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: disposable-debug-test-apks-${{ matrix.version }}
+          name: disposable-debug-test-apks
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -85,37 +67,21 @@ jobs:
       matrix:
         include:
           - group: health
-            version: candidate
             expected: 6
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.HealthKnowledgeTest,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
           - group: period-medbox
-            version: candidate
             expected: 22
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest,com.pillbox.app.navigation.MedboxFlowTest
           - group: today
-            version: candidate
             expected: 29
             classes: com.pillbox.app.navigation.TodayFlowTest
           - group: focus
-            version: candidate
             expected: 8
-            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
-          - group: focus-h0
-            version: candidate
-            expected: 1
-            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest#relaxationEducationIsIdleOnlyAndDoesNotStartOrChangeTimer
-          - group: baseline-today
-            version: baseline
-            expected: 28
-            classes: com.pillbox.app.navigation.TodayFlowTest
-          - group: baseline-focus
-            version: baseline
-            expected: 7
             classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: disposable-debug-test-apks-${{ matrix.version }}
+          name: disposable-debug-test-apks
           path: ${{ runner.temp }}/pillbox-apks
       - name: Start disposable emulator
         env:
@@ -139,8 +105,9 @@ jobs:
           "$emulator" -accel-check
           "$adb" start-server
           gpu=swiftshader_indirect
-          # The previous exact main/candidate comparison lost the VM when rendering the
-          # Focus screen under the deprecated indirect backend. Use ANGLE for both.
+          # Focus uses an offscreen compositing layer whose rendering repeatedly
+          # lost the VM under the indirect backend on both main and the PR.
+          # ANGLE completed the same full suite on both revisions.
           if [[ "$GROUP" == *focus* ]]; then gpu=swangle; fi
           nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu "$gpu" -feature -Vulkan -memory 3072 -cores 2 -show-kernel > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
           emulator_pid=$!
