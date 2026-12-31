@@ -52,7 +52,7 @@ git push origin refs/tags/v0.3.0
 ## CNB 镜像配置与重试
 
 1. 在 GitHub Actions 创建 `cnb-mirror` 环境，允许默认分支 `main` 和 `v*` 标签。在环境下添加 `CNB_TOKEN`，将 CNB 令牌的使用范围限于 `InterludeLab/Interlude`，授予 `repo-code:rw` 和 `repo-release:rw`。令牌仅供同步使用，APK 只包含镜像地址。
-2. 标签发版完成后会直接调用 `Mirror Android release to CNB`。GitHub 上手动发布或撤回时也会运行此工作流。CNB 标签统一指向其独立 `release-assets` 分支的空根提交，GitHub 源码、源码分支和提交历史留在 GitHub。镜像依次确认 APK、校验和及清单可公开下载，然后设置 CNB Latest。Release 说明附 GitHub 对应版本的源码入口。凭据未配置时，工作流会显示提示并跳过镜像。
+2. 标签发版完成后会直接调用 `Mirror Android release to CNB`。GitHub 上手动发布或撤回时也会运行此工作流。CNB 标签统一指向其独立 `release-assets` 分支的空根提交，GitHub 源码、源码分支和提交历史留在 GitHub。镜像依次确认 APK、校验和、许可证和清单可公开下载，然后设置 CNB Latest。CNB 发布正文不追加外部链接。附件 `LICENSE.txt` 提供对应标签的源码下载地址和许可证全文。再次同步时仅移除旧脚本生成的正文尾部链接，保留其他编辑。凭据未配置时，工作流会显示提示并跳过镜像。
 3. GitHub Latest 变化时可在默认分支手动重跑，已验证的同名附件会复用。最新镜像被上游撤回时，工作流将其从 CNB Latest 移除，再同步当前正式版。
 4. 首次启用后，从国内网络匿名验证清单和 APK，再在支持双源的正式 APK 中选择 CNB 验证检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
 
@@ -62,6 +62,6 @@ git push origin refs/tags/v0.3.0
 
 - Android 15（API 35）模拟器验证了正式构建的设置入口、飞行模式下的重试和返回今日页。使用合成发布清单复验了 320 dp 窄屏、2.0 字号、来源选中状态和主要操作的 48 dp 触控区域。
 - 使用同一测试证书签名的 0.2.0 与 0.3.0 调试构建，验证了系统安装授权和覆盖安装。升级后读回药板、服药、出血、症状、专注和提醒设置，系统闹钟重新按合成计划排期。
-- 用公开发布的 v0.2.0 APK 验证了清单生成器和正式证书。CNB 附件上传顺序、摘要验证、重试和撤回使用模拟 API 验证。正式版公网下载、CNB 实仓同步和厂商真机安装待发版验收。
+- 用 v0.2.0 和 v0.3.0 正式 APK 验证同证书覆盖安装。GitHub 和 CNB 的公开附件及 Latest 清单已比对，详见[发布记录](release-record.md)。CNB 撤回流程使用模拟 API 验证，厂商真机安装仍待验证。
 
 参考 [GitHub Release 下载链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)、[CNB OpenAPI](https://api.cnb.cool/swagger.json)、[CNB Release 文档](https://docs.cnb.cool/zh/build/internal-steps/git/release.html)、[Android 版本规则](https://developer.android.com/studio/publish/versioning)、[Android 应用签名](https://developer.android.com/studio/publish/app-signing)与 [FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)。
