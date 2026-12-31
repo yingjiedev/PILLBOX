@@ -8,11 +8,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -153,7 +154,7 @@ class YearMonthNavigationTest {
     }
 
     @Test
-    fun selectingFocusMonthPreservesPausedTimerWeekAndHistoryUntilActiveDayTap() {
+    fun selectingFocusMonthPreservesPausedTimerAndIndependentWeekSelection() {
         val leapDay = LocalDate.of(2024, 2, 29)
         val first = SampleData.baseFocusSession()
         val short = listOf(9, 13).map { hour ->
@@ -167,26 +168,27 @@ class YearMonthNavigationTest {
         val paused = focus.todaySummary().running
         assertNotNull(paused)
         launch(PillboxTab.FOCUS, focus = focus)
-        show("月累计 25 分钟")
-        show("上一周").performClick()
-        show("11 月 30 日 至 12 月 6 日")
+        compose.reviewControl("2026年12月7日").assertIsSelected()
+        compose.reviewControl("上一周").performClick()
+        show("11月30日 – 12月6日")
+        compose.selectReviewTab("月")
+        compose.assertMonthTotal("25 分钟", 1, 1)
         jump("选择专注统计年月，2026 年 12 月", 2024, 2)
-        show("月累计 1 分钟")
-        show("完成 2 段 · 活跃 1 天")
-        show("11 月 30 日 至 12 月 6 日")
-        compose.onNodeWithContentDescription("2026年12月7日").assertIsSelected()
-        compose.onNodeWithContentDescription("查看2024年2月29日的会话，已完成 2 段")
-            .performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithContentDescription("2024年2月29日").assertIsSelected().assertIsDisplayed()
-        compose.onNodeWithText("09:00 – 09:00").assertIsDisplayed()
+        compose.assertMonthTotal("1 分钟", 2, 1)
+        compose.reviewControl("2024年2月29日").assertHeightIsAtLeast(48.dp).performClick().assertIsSelected()
+        compose.assertReviewSession("09:00 – 09:00", "35 秒")
+        compose.selectReviewTab("周")
+        show("11月30日 – 12月6日")
+        compose.selectReviewTab("月")
+        compose.reviewControl("2024年2月29日").assertIsSelected()
         show("回到本月").performClick()
-        show("下个月").assertIsNotEnabled()
-        show("2026 年 12 月").performClick()
+        compose.reviewControl("下个月").assertIsNotEnabled()
+        compose.reviewControl("选择专注统计年月，2026 年 12 月").performClick()
         compose.onNodeWithContentDescription("下一年").assertIsNotEnabled()
         year("2027")
         compose.onNodeWithText("确定").assertIsNotEnabled()
         compose.onNodeWithText("取消").performClick()
-        compose.onNodeWithContentDescription("2024年2月29日").assertIsSelected()
+        compose.reviewControl("2026年12月7日").assertIsSelected()
         assertEquals(paused, focus.todaySummary().running)
     }
 
@@ -197,6 +199,7 @@ class YearMonthNavigationTest {
         val focus = FocusService(clock, store, timer)
         focus.start(60)
         launch(PillboxTab.FOCUS, focus = focus)
+        compose.selectReviewTab("月")
         jump("选择专注统计年月，2026 年 12 月", 2024, 2)
         show("这个月还没有完成的专注记录。")
         compose.runOnIdle {
@@ -204,17 +207,17 @@ class YearMonthNavigationTest {
             timer.advanceSeconds(65)
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("1 段已完成")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasContentDescription("已完成 1 段，共 1 分钟")).fetchSemanticsNodes().isNotEmpty()
         }
         show("2024 年 2 月")
         show("这个月还没有完成的专注记录。")
         show("回到本月").performClick()
-        show("月累计 1 分钟")
+        compose.assertMonthTotal("1 分钟", 1, 1)
         assertEquals(60, store.sessions.value.single().activeSeconds)
         compose.runOnIdle { focus.onDataCleared() }
         show("这个月还没有完成的专注记录。")
-        compose.onNodeWithText("月累计 1 分钟").assertDoesNotExist()
-        compose.onNodeWithContentDescription("2026年12月7日").assertDoesNotExist()
+        compose.onNodeWithContentDescription("月累计", substring = true).assertDoesNotExist()
+        compose.reviewControl("2026年12月7日").assertIsNotSelected()
     }
 
     private fun launch(

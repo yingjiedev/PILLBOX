@@ -39,17 +39,19 @@ internal fun PeriodMonthReviewCard(
     selected: LocalDate,
     onViewBleeding: (LocalDate) -> Unit,
     onViewSymptom: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    headingModifier: Modifier = Modifier,
 ) {
     val latestBleedingDate = review.bleedingByDate.keys.maxOrNull()
     val latestSymptomDate = review.symptomDays.lastOrNull()?.date
 
-    PillboxCard {
+    PillboxCard(modifier = modifier) {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(
-                modifier = Modifier.semantics(mergeDescendants = true) {
+                modifier = headingModifier.semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
                 },
                 verticalArrangement = Arrangement.spacedBy(6.dp),

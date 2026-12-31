@@ -124,7 +124,7 @@ class PillboxBottomBarTest {
         fun indicatorBounds(): IntRange {
             val pixels = composeRule.onNodeWithTag("bar").captureToImage().toPixelMap()
             val filled = (0 until pixels.width).filter {
-                pixels[it, pixels.height / 2].toArgb() == PillboxColor.AccentContainer.toArgb()
+                pixels[it, pixels.height / 2].toArgb() == PillboxColor.JournalSelection.toArgb()
             }
             return filled.first()..filled.last()
         }

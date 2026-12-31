@@ -13,10 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.ReviewMonthNavigation
 import com.pillbox.core.designsystem.component.SevenColumnGrid
+import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillMonthReview
 import java.time.LocalDate
@@ -39,10 +36,12 @@ internal fun PillMonthCard(
     review: PillMonthReview,
     onMonth: (YearMonth?) -> Unit,
     onSelect: (LocalDate) -> Unit,
+    expanded: Boolean,
+    onExpand: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val currentMonth = YearMonth.from(review.today)
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    PillboxCard {
+    PillboxCard(modifier = modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("药盒月度回顾", style = MaterialTheme.typography.titleMedium)
             ReviewMonthNavigation(
@@ -62,18 +61,19 @@ internal fun PillMonthCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = PillboxColor.OnSurfaceVariant,
                 )
-                TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { onExpand(!expanded) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (expanded) "收起计划日历" else "查看计划日历")
                 }
-                if (expanded) {
-                    PillCalendar(review, onSelect)
-                    Text(
-                        "点有计划的日期查看药片详情。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceVariant,
-                    )
-                }
             }
+        }
+        if (expanded && review.slots.isNotEmpty()) {
+            PillCalendar(review, onSelect)
+            Text(
+                "点有计划的日期查看药片详情。",
+                modifier = Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = PillboxColor.OnSurfaceVariant,
+            )
         }
     }
 }
@@ -85,8 +85,11 @@ private fun PillCalendar(review: PillMonthReview, onSelect: (LocalDate) -> Unit)
     val byDay = review.slots.associateBy { it.date.dayOfMonth }
     val style = MaterialTheme.typography.labelSmall
     val cellWidth = with(LocalDensity.current) { style.fontSize.toDp() * 3.6f }
-    SevenColumnGrid(minCellWidth = cellWidth,
-        selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null) {
+    SevenColumnGrid(
+        minCellWidth = cellWidth,
+        selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null,
+        columnRangeLabel = ::weekdayRangeLabel,
+    ) {
         Row(Modifier.fillMaxWidth()) {
             "一二三四五六日".forEach {
                 Text(it.toString(), Modifier.weight(1f), textAlign = TextAlign.Center, style = style)

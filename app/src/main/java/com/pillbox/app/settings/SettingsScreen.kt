@@ -270,16 +270,21 @@ private fun PrivacyCard(
             contentScale = ContentScale.Crop,
         )
         Column(
-            Modifier.fillMaxWidth().padding(20.dp, 30.dp),
+            Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Lock, null, Modifier.size(32.dp), tint = PillboxColor.Accent)
-            Text("锁屏预览", style = MaterialTheme.typography.titleMedium)
             Row(
-                Modifier.padding(vertical = 14.dp).fillMaxWidth()
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.Lock, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
+                Text("锁屏预览（示例）", style = MaterialTheme.typography.titleMedium)
+            }
+            Row(
+                Modifier.fillMaxWidth()
                     .background(Color.White.copy(alpha = .75f), MaterialTheme.shapes.large)
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -321,8 +326,11 @@ private fun PrivacyCard(
                     choice(true, Modifier.weight(1f))
                 }
             }
-            Text(if (busy) "正在保存…" else "立即生效", Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceMuted)
+            Text(
+                if (busy) "正在保存…" else "选中后立即生效。详细提醒会在锁屏显示服药日期和药片信息。",
+                Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant,
+            )
         }
     }
 }

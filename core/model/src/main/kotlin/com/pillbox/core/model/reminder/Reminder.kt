@@ -3,6 +3,7 @@ package com.pillbox.core.model.reminder
 import com.pillbox.core.model.contract.WriteResult
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -14,6 +15,15 @@ data class ReminderSettings(
     val enabled: Boolean,
     val time: LocalTime?,
 )
+
+private val reminderClock = DateTimeFormatter.ofPattern("HH:mm")
+
+/** 今日和药盒共用的设置摘要。通知权限或排期异常由界面另行提示。 */
+fun dailyReminderLabel(savedTime: LocalTime?, enabled: Boolean): String {
+    if (savedTime == null) return "设置每日提醒"
+    val status = if (enabled) "已开启" else "已关闭"
+    return "${savedTime.format(reminderClock)} · $status"
+}
 
 /**
  * 提醒计划，由药盒计算后交给平台层调度。
