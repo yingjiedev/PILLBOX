@@ -35,6 +35,12 @@ jobs:
             exit 1
           fi
           git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+          # checkout 可能用触发提交填充本地标签，单独取回原始标签对象以保留附注。
+          git fetch --no-tags origin "refs/tags/$TAG:refs/pillbox/release-tag"
+          if [[ $(git rev-parse 'refs/pillbox/release-tag^{commit}') != $(git rev-parse HEAD) ]]; then
+            echo '::error::Release tag no longer points at the checked-out commit.'
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -75,8 +81,8 @@ jobs:
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out "$apk" "$RUNNER_TEMP/pillbox-aligned.apk"
           notes="$RUNNER_TEMP/pillbox-notes.txt"
-          if [[ $(git for-each-ref --format='%(objecttype)' "refs/tags/$TAG") == tag ]]; then
-            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > "$notes"
+          if [[ $(git for-each-ref --format='%(objecttype)' refs/pillbox/release-tag) == tag ]]; then
+            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' refs/pillbox/release-tag > "$notes"
           else
             printf 'PILLBOX %s\n' "$TAG" > "$notes"
           fi
