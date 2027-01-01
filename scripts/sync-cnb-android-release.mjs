@@ -67,7 +67,7 @@ async function readAsset(fetcher, address, allowedHosts, limit) {
 function cnRepositoryPath(repo) {
   if (!/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_.-]+)+$/.test(repo ?? '') || repo.trim() !== repo ||
       repo.split('/').some(part => part === '.' || part === '..')) {
-    throw new Error('CNB_REPOSITORY must be a CNB repository path, for example group/PILLBOX');
+    throw new Error('CNB_REPOSITORY must be a CNB repository path, for example InterludeLab/Interlude');
   }
   return repo;
 }
@@ -147,11 +147,12 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   }
 
   const cnbTag = `/tags/${tag}`;
+  const cnbName = `Interlude ${tag}`;
   let mirror = await cnbGet(cnbTag);
   if (!mirror) {
     const commit = await pushTag(tag);
     mirror = await api(fetcher, cnb, cnbToken, 'POST', {
-      tag_name: tag, target_commitish: commit, name: latest.name || tag,
+      tag_name: tag, target_commitish: commit, name: cnbName,
       body: latest.body || '',
       prerelease: true, make_latest: 'false',
     }) ?? await cnbGet(cnbTag);
@@ -187,12 +188,19 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   if ((await github('/latest'))?.tag_name !== tag) {
     throw new Error('GitHub Latest changed while mirroring; run the mirror again');
   }
-  // Remove only the footer appended by older mirror jobs, preserving CNB edits.
+  // Update only the old generated title and footer, preserving manual CNB edits.
+  const changes = {};
+  if (mirror.name === `PILLBOX ${tag}`) changes.name = cnbName;
   const footer = `\n\n[对应版本的源代码](https://github.com/${githubRepo}/releases/tag/${tag})`;
   if (mirror.body?.endsWith(footer)) {
-    const body = mirror.body.slice(0, -footer.length).trimEnd();
-    await patch(mirror.id, { body });
-    if ((await cnbGet(cnbTag))?.body !== body) throw new Error(`CNB release notes did not update for ${tag}`);
+    changes.body = mirror.body.slice(0, -footer.length).trimEnd();
+  }
+  if (Object.keys(changes).length) {
+    await patch(mirror.id, changes);
+    const updated = await cnbGet(cnbTag);
+    for (const [field, value] of Object.entries(changes)) {
+      if (updated?.[field] !== value) throw new Error(`CNB release ${field} did not update for ${tag}`);
+    }
   }
   if (!mirror.is_latest || mirror.prerelease) {
     await patch(mirror.id, { prerelease: false, make_latest: 'true' });

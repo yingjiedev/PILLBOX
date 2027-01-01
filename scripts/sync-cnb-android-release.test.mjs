@@ -8,7 +8,8 @@ import { releaseChecksums, sha256, validateManifest } from './android-update-man
 import { pushDownloadTag, syncRelease } from './sync-cnb-android-release.mjs';
 
 const repo = 'example/PILLBOX';
-const releasePath = `/${repo}/-/releases`;
+const cnbRepo = 'example/Interlude';
+const releasePath = `/${cnbRepo}/-/releases`;
 const apk = Buffer.from('synthetic signed APK');
 const fields = { schema: 1, versionName: '0.4.0', versionCode: 4, minSdk: 26, size: apk.length, sha256: sha256(apk), notes: '' };
 const manifest = Buffer.from(JSON.stringify(fields));
@@ -19,12 +20,12 @@ const tag = 'v0.4.0';
 const notes = '更新说明';
 const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const stable = {
-  tag_name: tag, draft: false, prerelease: false, body: notes,
+  tag_name: tag, name: 'PILLBOX v0.4.0', draft: false, prerelease: false, body: notes,
   assets: [{ name: packageName, size: apk.length }, { name: legacyName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
 };
 const json = (body, status = 200) => Response.json(body, { status });
 
-function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites = false, ignorePromotion = false } = {}) {
+function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites = false, ignorePromotion = false, ignoreRename = false } = {}) {
   const calls = [];
   const files = new Map();
   const pending = new Map();
@@ -65,12 +66,13 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     }
     if (method === 'GET' && name === tag) return staged ? json(staged) : json({}, 404);
     if (method === 'POST' && pathname === releasePath) {
-      assert.deepEqual(JSON.parse(options.body), {
-        tag_name: tag, target_commitish: 'commit', name: tag,
+      const release = JSON.parse(options.body);
+      assert.deepEqual(release, {
+        tag_name: tag, target_commitish: 'commit', name: 'Interlude v0.4.0',
         body: notes,
         prerelease: true, make_latest: 'false',
       });
-      staged = { id: 'stage', tag_name: tag, body: notes, prerelease: true, is_latest: false, assets: [] };
+      staged = { ...release, id: 'stage', is_latest: false, assets: [] };
       return emptyWrites ? new Response(null, { status: 201 }) : json(staged, 201);
     }
     if (method === 'POST' && name === 'asset-upload-url') {
@@ -93,9 +95,10 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     }
     if (method === 'PATCH' && name === 'stage') {
       const change = JSON.parse(options.body);
-      if ('body' in change) {
-        assert.deepEqual(Object.keys(change), ['body']);
-        staged.body = change.body;
+      if ('name' in change || 'body' in change) {
+        assert.ok(Object.keys(change).every(key => key === 'name' || key === 'body'));
+        if ('name' in change && !ignoreRename) staged.name = change.name;
+        if ('body' in change) staged.body = change.body;
         return new Response(null, { status: 200 });
       }
       assert.deepEqual(JSON.parse(options.body), { prerelease: false, make_latest: 'true' });
@@ -113,7 +116,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
   return {
     calls, files, get release() { return staged; },
     run: () => syncRelease({
-      githubRepo: repo, cnbRepo: repo, githubToken: 'github-test', cnbToken: 'cnb-test', fetcher,
+      githubRepo: repo, cnbRepo, githubToken: 'github-test', cnbToken: 'cnb-test', fetcher,
       pushTag: (ref) => { calls.push(`push ${ref}`); return 'commit'; },
     }),
   };
@@ -139,17 +142,41 @@ test('empty CNB create and update responses are verified by reading back the rel
   assert.equal(mirror.calls.at(-1), `GET api.cnb.cool${releasePath}/latest`);
 });
 
+test('renames an existing PILLBOX release once without changing notes or uploading assets', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  mirror.release.name = stable.name;
+  mirror.release.body = 'CNB 专属说明';
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.equal(mirror.release.name, 'Interlude v0.4.0');
+  assert.equal(mirror.release.body, 'CNB 专属说明');
+  assert.deepEqual(mirror.calls.filter(call => !call.startsWith('GET ')), [`PATCH api.cnb.cool${releasePath}/stage`]);
+  mirror.calls.length = 0;
+  await mirror.run();
+  assert.ok(mirror.calls.every(call => call.startsWith('GET ')));
+});
+
+test('reports a title update that CNB acknowledged but did not save', async () => {
+  const mirror = fixture({ ignoreRename: true });
+  await mirror.run();
+  mirror.release.name = stable.name;
+  await assert.rejects(mirror.run(), /CNB release name did not update/);
+});
+
 test('removes the generated footer and adds the plain license without overwriting notes or packages', async () => {
   const mirror = fixture();
   await mirror.run();
   assert.equal(mirror.release.body, notes);
   const custom = 'CNB 发布说明';
+  mirror.release.name = 'Interlude · 自定义标题';
   mirror.release.body = `${custom}\n\n[对应版本的源代码](https://github.com/${repo}/releases/tag/${tag})`;
   mirror.files.delete('LICENSE.txt');
   mirror.release.assets = mirror.release.assets.filter(asset => asset.name !== 'LICENSE.txt');
   mirror.calls.length = 0;
   await mirror.run();
   assert.equal(mirror.release.body, custom);
+  assert.equal(mirror.release.name, 'Interlude · 自定义标题');
   assert.deepEqual(mirror.calls.filter(call => call.startsWith('PUT ')), ['PUT storage.example/LICENSE.txt']);
   assert.equal(mirror.files.get('LICENSE.txt').toString(), license);
 });
