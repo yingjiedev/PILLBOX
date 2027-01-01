@@ -112,3 +112,5 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/mirror-cnb-release.yml
+    secrets:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}

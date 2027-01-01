@@ -40,6 +40,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     const name = pathname.split('/').at(-1);
     calls.push(`${method} ${hostname}${pathname}`);
     if (hostname === 'api.github.com') {
+      if (!legacy && pathname.endsWith(`/tags/${tag}`)) return json(stable);
       return pathname.endsWith('/latest') ? json(githubLatest) : json({}, 404);
     }
     if (hostname === 'github.com') {
@@ -61,6 +62,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     assert.equal(hostname, 'api.cnb.cool');
     assert.equal(options.headers.Authorization, 'Bearer cnb-test');
     if (method === 'GET' && name === 'latest') {
+      if (latestId === 'newer') return json({ id: latestId, tag_name: 'v0.4.3', is_latest: true });
       if (latestId === 'old') return json(old);
       return latestId ? json(staged) : json({}, 404);
     }
@@ -115,7 +117,9 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
 
   return {
     calls, files, get release() { return staged; },
-    run: () => syncRelease({
+    makeHistorical() { staged.is_latest = false; latestId = 'newer'; },
+    run: (repairTag) => syncRelease({
+      repairTag,
       githubRepo: repo, cnbRepo, githubToken: 'github-test', cnbToken: 'cnb-test', fetcher,
       pushTag: (ref) => { calls.push(`push ${ref}`); return 'commit'; },
     }),
@@ -249,4 +253,50 @@ test('CNB tags share a single empty root commit without copying source or histor
   } finally {
     rmSync(bare, { recursive: true, force: true });
   }
+});
+
+test('repairs only the missing historical compatibility APK and verifies retries without writing', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  mirror.makeHistorical();
+  mirror.files.delete(legacyName);
+  mirror.release.assets = mirror.release.assets.filter(asset => asset.name !== legacyName);
+  mirror.calls.length = 0;
+  assert.equal(await mirror.run(tag), `CNB ${legacyName} verified; Latest remains v0.4.3`);
+  assert.deepEqual(mirror.files.get(legacyName), apk);
+  assert.deepEqual(mirror.calls.filter(call => !call.startsWith('GET ')), [
+    `POST api.cnb.cool${releasePath}/stage/asset-upload-url`,
+    `PUT storage.example/${legacyName}`,
+    `POST api.cnb.cool${releasePath}/stage/asset-upload-confirmation/token/${legacyName}`,
+  ]);
+  mirror.calls.length = 0;
+  await mirror.run(tag);
+  assert.ok(mirror.calls.every(call => call.startsWith('GET ')));
+});
+
+test('historical repair rejects invalid, missing, current or withdrawn releases before writing', async () => {
+  const mirror = fixture();
+  await assert.rejects(mirror.run('../v0.4.0'), /Expected a release tag/);
+  await assert.rejects(mirror.run(tag), /matching published/);
+  await mirror.run();
+  mirror.calls.length = 0;
+  await assert.rejects(mirror.run(tag), /normal sync/);
+  mirror.makeHistorical();
+  mirror.release.prerelease = true;
+  await assert.rejects(mirror.run(tag), /matching published/);
+  assert.ok(mirror.calls.every(call => call.startsWith('GET ')));
+});
+
+test('historical repair refuses mismatched files without overwriting any published asset', async () => {
+  const mirror = fixture();
+  await mirror.run();
+  mirror.makeHistorical();
+  mirror.calls.length = 0;
+  for (const name of ['latest.json', 'SHA256SUMS.txt', packageName, legacyName]) {
+    const original = mirror.files.get(name);
+    mirror.files.set(name, Buffer.from('bad'));
+    await assert.rejects(mirror.run(tag), /CNB attachment mismatch/);
+    mirror.files.set(name, original);
+  }
+  assert.ok(mirror.calls.every(call => call.startsWith('GET ')));
 });

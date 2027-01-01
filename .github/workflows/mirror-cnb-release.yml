@@ -4,7 +4,15 @@ on:
   release:
     types: [published, released, edited, unpublished, deleted]
   workflow_dispatch:
+    inputs:
+      repair_tag:
+        description: '只补齐历史版本的兼容 APK（如 v0.4.1），留空同步最新版'
+        type: string
+        required: false
   workflow_call:
+    secrets:
+      CNB_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -29,12 +37,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify and mirror GitHub Latest
+      - name: Verify and mirror Android release
         env:
+          REPAIR_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.repair_tag || '' }}
           CNB_REPOSITORY: ${{ vars.CNB_REPOSITORY || 'InterludeLab/Interlude' }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -n "$REPAIR_TAG" ] && [ -z "$CNB_TOKEN" ]; then
+            echo '::error::Repair requires the CNB mirror credential.'
+            exit 1
+          fi
           if [ -z "$CNB_TOKEN" ]; then
             echo '::warning::Set the CNB_TOKEN secret in the cnb-mirror environment to enable release mirroring.'
             exit 0

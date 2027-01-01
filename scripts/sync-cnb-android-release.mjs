@@ -102,11 +102,73 @@ async function upload(fetcher, apiBase, token, id, asset, overwrite) {
   if (!confirmation.ok) throw new Error(`CNB upload confirmation returned HTTP ${confirmation.status}`);
 }
 
-export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, pushTag, fetcher = fetch }) {
+async function githubAssets(fetcher, githubRepo, source) {
+  const tag = source.tag_name;
+  const githubDownload = `https://github.com/${githubRepo}/releases/download/${encodeURIComponent(tag)}`;
+  const manifest = await readAsset(fetcher, `${githubDownload}/${manifestName}`, githubHosts, manifestLimit);
+  const release = validateManifest(JSON.parse(manifest.toString('utf8')));
+  if (tag !== `v${release.versionName}`) throw new Error('GitHub tag and APK version do not match');
+  const packages = [];
+  for (const name of apkNames(release.versionName)) {
+    if (!source.assets.some(asset => asset.name === name && asset.size === release.size)) {
+      throw new Error(`GitHub release is missing ${name} described by its manifest`);
+    }
+    const bytes = await readAsset(fetcher, `${githubDownload}/${name}`, githubHosts, release.size);
+    if (bytes.length !== release.size || sha256(bytes) !== release.sha256) throw new Error('GitHub APK digest mismatch');
+    packages.push({ name, bytes });
+  }
+  const checksums = await readAsset(fetcher, `${githubDownload}/${checksumsName}`, githubHosts, 1024);
+  if (checksums.toString('utf8') !== releaseChecksums(release, manifest)) {
+    throw new Error('GitHub checksums do not match the APK and manifest');
+  }
+  return { packages, manifest, checksums };
+}
+
+// Historical repair may only fill the missing compatibility APK. Never create,
+// rename, withdraw or promote a release, even when the two Latest tags differ.
+async function repairCompatibilityApk({ tag, github, githubRepo, cnbGet, cnb, cnbRepo, cnbToken, fetcher }) {
+  if (tag.trim() !== tag || !tag.startsWith('v') || !versionPattern.test(tag.slice(1))) {
+    throw new Error('Expected a release tag in the form vX.Y.Z');
+  }
+  const path = `/tags/${tag}`;
+  const source = await github(path);
+  const mirror = await cnbGet(path);
+  if (!stable(source) || source.tag_name !== tag || !stable(mirror) || mirror.tag_name !== tag || !mirror.id) {
+    throw new Error('Repair requires matching published releases on GitHub and CNB');
+  }
+  const current = await cnbGet('/latest');
+  if (!stable(current) || !current.tag_name || current.tag_name === tag || mirror.is_latest) {
+    throw new Error('Use normal sync for Latest; repair is for historical releases only');
+  }
+  const { packages, manifest, checksums } = await githubAssets(fetcher, githubRepo, source);
+  const [primary, compatibility] = packages;
+  if (!compatibility) throw new Error('This version has no separate compatibility APK');
+  const base = `https://cnb.cool/${cnbRepo}/-/releases/download/${tag}`;
+  const verify = async ({ name, bytes }) => {
+    const remote = await readAsset(fetcher, `${base}/${name}`, cnbHosts, bytes.length);
+    if (!remote.equals(bytes)) throw new Error(`CNB attachment mismatch: ${name}`);
+  };
+  await verify({ name: manifestName, bytes: manifest });
+  await verify({ name: checksumsName, bytes: checksums });
+  await verify(primary);
+  if (!mirror.assets.some(asset => asset.name === compatibility.name)) {
+    await upload(fetcher, cnb, cnbToken, mirror.id, compatibility, false);
+  }
+  await verify(compatibility);
+  if ((await cnbGet('/latest'))?.tag_name !== current.tag_name) {
+    throw new Error('CNB Latest changed during verification');
+  }
+  return `CNB ${compatibility.name} verified; Latest remains ${current.tag_name}`;
+}
+
+export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, pushTag, repairTag, fetcher = fetch }) {
   const git = `${githubApi}/repos/${githubRepo}/releases`;
   const cnb = `${cnbApi}/${cnRepositoryPath(cnbRepo)}/-/releases`;
   const github = (path) => api(fetcher, `${git}${path}`, githubToken, 'GET', undefined, true);
   const cnbGet = (path) => api(fetcher, `${cnb}${path}`, cnbToken, 'GET', undefined, true);
+  if (repairTag) {
+    return repairCompatibilityApk({ tag: repairTag, github, githubRepo, cnbGet, cnb, cnbRepo, cnbToken, fetcher });
+  }
   const patch = (id, data) => api(fetcher, `${cnb}/${encodeURIComponent(id)}`, cnbToken, 'PATCH', data);
   const latest = await github('/latest');
 
@@ -128,23 +190,7 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
     if (tag === 'v0.2.0') return 'The legacy v0.2.0 release has no update manifest';
     throw new Error(`GitHub Latest ${tag} is missing ${manifestName}`);
   }
-  const githubDownload = `https://github.com/${githubRepo}/releases/download/${encodeURIComponent(tag)}`;
-  const manifest = await readAsset(fetcher, `${githubDownload}/${manifestName}`, githubHosts, manifestLimit);
-  const release = validateManifest(JSON.parse(manifest.toString('utf8')));
-  if (tag !== `v${release.versionName}`) throw new Error('GitHub tag and APK version do not match');
-  const packages = [];
-  for (const name of apkNames(release.versionName)) {
-    if (!latest.assets.some(asset => asset.name === name && asset.size === release.size)) {
-      throw new Error(`GitHub release is missing ${name} described by its manifest`);
-    }
-    const bytes = await readAsset(fetcher, `${githubDownload}/${name}`, githubHosts, release.size);
-    if (bytes.length !== release.size || sha256(bytes) !== release.sha256) throw new Error('GitHub APK digest mismatch');
-    packages.push({ name, bytes });
-  }
-  const checksums = await readAsset(fetcher, `${githubDownload}/${checksumsName}`, githubHosts, 1024);
-  if (checksums.toString('utf8') !== releaseChecksums(release, manifest)) {
-    throw new Error('GitHub checksums do not match the APK and manifest');
-  }
+  const { packages, manifest, checksums } = await githubAssets(fetcher, githubRepo, latest);
 
   const cnbTag = `/tags/${tag}`;
   const cnbName = `Interlude ${tag}`;
@@ -251,6 +297,7 @@ async function main() {
     GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false',
   });
   console.log(await syncRelease({
+    repairTag: process.env.REPAIR_TAG,
     githubRepo: GITHUB_REPOSITORY, cnbRepo: CNB_REPOSITORY, githubToken: GH_TOKEN, cnbToken: CNB_TOKEN, pushTag,
   }));
 }

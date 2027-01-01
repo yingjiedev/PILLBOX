@@ -70,6 +70,8 @@ CNB 新建发布时使用 `Interlude vX.Y.Z` 作为标题。重新同步当前�
 3. GitHub Latest 变化时可在默认分支手动重跑，已验证的同名附件会复用。最新镜像被上游撤回时，工作流将其从 CNB Latest 移除，再同步当前正式版。
 4. 首次启用后，从国内网络匿名验证清单和 APK，再在正式 APK 中验证默认检查、下载和系统安装。若 CNB 拉取真实附件或同步失败，在 Actions 中查看失败步骤并重跑。
 
+旧版的 `PILLBOX-X.Y.Z.apk` 缺失时，可在默认分支手动运行 `Mirror Android release to CNB`，将 `repair_tag` 填为对应标签（例如 `v0.4.1`）。脚本会确认 GitHub 和 CNB 已发布同一版本，并核对清单、校验文件和主安装包。它只补传缺少的兼容 APK，保留现有附件和 Latest。文件内容不一致时会停止。留空仍按常规同步最新版。
+
 迁移镜像仓库时，GitHub Actions 仓库变量 `CNB_REPOSITORY` 与构建参数 `-PpillboxCnbRepository=<公开 CNB 仓库路径>` 使用同一新路径。
 
 ## 下载与保存复验
