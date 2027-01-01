@@ -70,7 +70,9 @@ jobs:
       - name: Run remaining JVM tests and compile full-regression APKs
         if: steps.matrix.outputs.full == 'true'
         run: |
-          bash gradlew --no-daemon :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
+          # R8 和 Lint 并发时可能耗尽默认 2 GiB 堆。只调整 CI 的 Release 构建。
+          bash gradlew --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" \
+            :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
       - name: Verify unsigned release APK metadata (no signing or publishing)
         if: steps.matrix.outputs.full == 'true'
         run: |

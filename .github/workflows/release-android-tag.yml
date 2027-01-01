@@ -55,7 +55,9 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$tools/zipalign" || ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           fi
-          bash gradlew --no-daemon :app:assembleRelease :app:lintRelease
+          # R8 和 Lint 并发时可能耗尽默认 2 GiB 堆。只调整 CI 的 Release 构建。
+          bash gradlew --no-daemon --no-parallel --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" \
+            :app:assembleRelease :app:lintRelease
       - name: Sign APK and generate update assets
         env:
           TAG: ${{ github.ref_name }}
