@@ -1,7 +1,10 @@
 name: Validate Android PR
 
 on:
+  # Manual runs and PRs labeled 质量 exercise the complete suite.
+  workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - 'app/**'
       - 'core/**'
@@ -10,23 +13,31 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/validate-android-pr.yml'
+      - '.github/scripts/android-test-matrix.*'
 
 permissions:
   contents: read
 
 concurrency:
-  group: pillbox-pr-${{ github.event.pull_request.number }}
+  group: pillbox-pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build, unit tests and lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select regression matrix
+        id: matrix
+        env:
+          FULL_REGRESSION: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, '质量') }}
+        run: python3 .github/scripts/android-test-matrix.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,6 +50,10 @@ jobs:
       - name: Compile and test
         run: |
           bash gradlew --no-daemon :core:model:test testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Run remaining JVM tests and compile full-regression APKs
+        if: steps.matrix.outputs.full == 'true'
+        run: |
+          bash gradlew --no-daemon :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,6 +61,8 @@ jobs:
           path: |
             app/build/reports/
             core/model/build/reports/
+            core/data/build/reports/
+            core/testing/build/reports/
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -57,6 +74,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - uses: actions/upload-artifact@v4
+        if: steps.matrix.outputs.full == 'true'
+        with:
+          name: disposable-data-test-apk
+          path: core/data/build/outputs/apk/androidTest/debug/data-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+
   ui:
     name: Android UI - ${{ matrix.group }}
     needs: build
@@ -64,31 +89,18 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - group: health
-            expected: 9
-            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.HealthKnowledgeTest#selectedCardIsRevalidatedOnDateChangeAndSavedStateRestore,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible,com.pillbox.app.navigation.MedboxFlowTest#h2GeneralMedicationEducationIsAvailableWithoutABoard,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
-          # The focus screen uses offscreen compositing. Keep the H3 screenshots
-          # on the same SWANGLE backend as the full focus regression and isolate
-          # them from the legacy health suite; indirect rendering twice lost ADB.
-          - group: health-focus
-            expected: 2
-            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp
-          - group: period-medbox
-            expected: 25
-            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest,com.pillbox.app.navigation.MedboxFlowTest
-          - group: today
-            expected: 29
-            classes: com.pillbox.app.navigation.TodayFlowTest
-          - group: focus
-            expected: 9
-            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/download-artifact@v4
+        if: matrix.group != 'data'
         with:
           name: disposable-debug-test-apks
           path: ${{ runner.temp }}/pillbox-apks
+      - uses: actions/download-artifact@v4
+        if: matrix.group == 'data'
+        with:
+          name: disposable-data-test-apk
+          path: ${{ runner.temp }}/pillbox-data-test
       - name: Start disposable emulator
         env:
           GROUP: ${{ matrix.group }}
@@ -134,8 +146,13 @@ jobs:
           "$adb" shell settings put global window_animation_scale 0
           "$adb" shell settings put global transition_animation_scale 0
           "$adb" shell settings put global animator_duration_scale 0
-          "$adb" install "$RUNNER_TEMP/pillbox-apks/debug/app-debug.apk"
-          "$adb" install "$RUNNER_TEMP/pillbox-apks/androidTest/debug/app-debug-androidTest.apk"
+          if [[ "$GROUP" == data ]]; then
+            "$adb" install "$RUNNER_TEMP/pillbox-data-test/data-debug-androidTest.apk"
+            "$adb" shell pm list instrumentation | grep -F 'com.pillbox.core.data.test/androidx.test.runner.AndroidJUnitRunner'
+          else
+            "$adb" install "$RUNNER_TEMP/pillbox-apks/debug/app-debug.apk"
+            "$adb" install "$RUNNER_TEMP/pillbox-apks/androidTest/debug/app-debug-androidTest.apk"
+          fi
           nohup "$adb" logcat -v threadtime > "$RUNNER_TEMP/device-logcat.txt" 2>&1 &
           free -h
           # Boot completion is not launcher readiness. Let the launcher draw and
@@ -167,12 +184,26 @@ jobs:
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           capture=false
+          runner=com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner
           if [[ "$GROUP" == health* ]]; then capture=true; fi
+          if [[ "$GROUP" == data ]]; then runner=com.pillbox.core.data.test/androidx.test.runner.AndroidJUnitRunner; fi
+          # Real notification branches must not silently take the permission-denied path.
+          # These changes only affect the disposable debug package, never a user device.
+          permission_args=()
+          if [[ "$GROUP" == focus-notifications-granted ]]; then
+            permission_args=(-e expectedNotificationPermission granted)
+            "$adb" shell pm grant com.pillbox.app.debug android.permission.POST_NOTIFICATIONS
+            "$adb" shell dumpsys package com.pillbox.app.debug | grep -E 'android.permission.POST_NOTIFICATIONS: granted=true'
+          elif [[ "$GROUP" == focus-notifications-denied ]]; then
+            permission_args=(-e expectedNotificationPermission denied)
+            "$adb" shell pm revoke com.pillbox.app.debug android.permission.POST_NOTIFICATIONS
+            "$adb" shell dumpsys package com.pillbox.app.debug | grep -E 'android.permission.POST_NOTIFICATIONS: granted=false'
+          fi
           # Direct instrumentation retains the synthetic screenshots; Gradle's installer removes test APK/data.
-          "$adb" shell am instrument -w -r -e class "$TEST_CLASSES" -e captureH0 "$capture" com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation.txt"
+          "$adb" shell am instrument -w -r -e class "$TEST_CLASSES" -e captureH0 "$capture" "${permission_args[@]}" "$runner" | tee "$RUNNER_TEMP/instrumentation.txt"
           passed=$(sed -nE 's/^OK \(([0-9]+) tests?\).*/\1/p' "$RUNNER_TEMP/instrumentation.txt" | tail -1)
           announced=$(sed -nE 's/^INSTRUMENTATION_STATUS: numtests=([0-9]+).*/\1/p' "$RUNNER_TEMP/instrumentation.txt" | sort -nu | tail -1)
-          [[ "$passed" =~ ^[0-9]+$ && "$passed" == "$announced" && "$passed" -ge "$EXPECTED" ]]
+          [[ "$passed" =~ ^[0-9]+$ && "$passed" == "$announced" && "$passed" == "$EXPECTED" ]]
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$RUNNER_TEMP/instrumentation.txt"
       - name: Collect synthetic screenshots
         if: always() && startsWith(matrix.group, 'health')
@@ -194,7 +225,7 @@ jobs:
             python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n", sys.argv[1]' "$RUNNER_TEMP/health-qa/$name.png"
           done
       - name: Narrow viewport and enlarged text
-        if: startsWith(matrix.group, 'health')
+        if: startsWith(matrix.group, 'health') || matrix.group == 'settings-update' || matrix.group == 'reminder-flow' || matrix.group == 'focus-storage'
         env:
           GROUP: ${{ matrix.group }}
         run: |
@@ -205,6 +236,15 @@ jobs:
           "$adb" shell am force-stop com.pillbox.app.debug
           if [[ "$GROUP" == health-focus ]]; then
             narrow_classes='com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp'
+            narrow_expected=2
+          elif [[ "$GROUP" == settings-update ]]; then
+            narrow_classes='com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest'
+            narrow_expected=17
+          elif [[ "$GROUP" == reminder-flow ]]; then
+            narrow_classes='com.pillbox.app.reminder.ReminderRetryFlowTest'
+            narrow_expected=9
+          elif [[ "$GROUP" == focus-storage ]]; then
+            narrow_classes='com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens'
             narrow_expected=2
           else
             narrow_classes='com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible'

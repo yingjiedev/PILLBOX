@@ -1,9 +1,11 @@
 package com.pillbox.app.reminder
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.core.model.clock.SystemClock as AppClock
@@ -12,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -21,20 +24,55 @@ class FocusNotificationsTest {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val alerts = FocusNotifications(context)
 
+    @Before
+    fun awaitInitialReconciliation() {
+        awaitPlatformReminderTestStartup(context)
+        alerts.refreshStatus()
+        assertExpectedNotificationPermission(alerts.status.value.allowed)
+    }
+
     private fun operation() = PendingIntent.getBroadcast(
         context, 0, Intent(context, FocusAlarmReceiver::class.java),
         PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun posted() = manager.activeNotifications.filter { it.notification.channelId == FocusNotifications.CHANNEL }
+    private fun channelNotifications() =
+        manager.activeNotifications.filter { it.notification.channelId == FocusNotifications.CHANNEL }
 
-    private fun awaitPosted(expected: Int, timeout: Long? = null) {
-        fun ready() = posted().let {
-            it.size == expected && (timeout == null || it.single().notification.timeoutAfter == timeout)
+    // Android can post a synthetic group summary on behalf of the app. It is
+    // not another trial or completion notification. Count actual children and
+    // verify their exact IDs and timeouts, without ignoring duplicates.
+    private fun posted() = channelNotifications().filterNot {
+        it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+    }
+
+    private fun awaitPosted(expected: Map<Int, Long>) {
+        fun ready(): Boolean {
+            val children = posted()
+            return children.size == expected.size &&
+                children.associate { it.id to it.notification.timeoutAfter } == expected &&
+                (expected.isNotEmpty() || channelNotifications().isEmpty())
         }
         val deadline = SystemClock.elapsedRealtime() + 2_000
         while (!ready() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(25)
-        assertEquals(expected, posted().size)
+        if (expected.size == 2 && ready()) {
+            // Allow the system's asynchronous grouping to settle and ensure both
+            // child notifications survive; the summary itself is device-dependent.
+            val settleDeadline = SystemClock.elapsedRealtime() + 750
+            while (SystemClock.elapsedRealtime() < settleDeadline) {
+                assertTrue("Both app notifications remain present during system grouping", ready())
+                SystemClock.sleep(25)
+            }
+        }
+        val raw = channelNotifications()
+        Log.i("FocusNotificationsTest", "expected=$expected actual=" + raw.joinToString {
+            "id=${it.id},tag=${it.tag},flags=${it.notification.flags},timeout=${it.notification.timeoutAfter}," +
+                "summary=${it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0}"
+        })
+        val children = posted()
+        assertEquals(expected.size, children.size)
+        assertEquals(expected, children.associate { it.id to it.notification.timeoutAfter })
+        if (expected.isEmpty()) assertTrue("No orphan group summaries", channelNotifications().isEmpty())
     }
 
     @Test
@@ -52,24 +90,24 @@ class FocusNotificationsTest {
             val alarm = operation()
             assertNotNull(alarm)
             assertTrue(alerts.sendTest())
-            awaitPosted(1)
+            awaitPosted(mapOf(1 to 10_000L))
             assertEquals(10_000L, posted().single().notification.timeoutAfter)
             assertEquals(alarm, operation())
 
             alerts.notifyCompletion("active")
-            awaitPosted(1, timeout = 0L)
+            awaitPosted(mapOf(0 to 0L))
             val completion = posted().single()
             assertEquals(0L, completion.notification.timeoutAfter)
             assertTrue(alerts.sendTest())
-            awaitPosted(2)
+            awaitPosted(mapOf(0 to 0L, 1 to 10_000L))
             assertTrue(posted().any { it.key == completion.key })
             alerts.setClearing(true)
-            awaitPosted(0)
+            awaitPosted(emptyMap())
             assertFalse(alerts.sendTest())
             alerts.setClearing(false)
             alerts.notifyCompletion("active")
             SystemClock.sleep(200)
-            assertTrue(posted().isEmpty())
+            assertTrue(channelNotifications().isEmpty())
         } finally {
             alerts.setClearing(false)
             alerts.reset()
@@ -89,7 +127,7 @@ class FocusNotificationsTest {
             if (!alerts.status.value.allowed) {
                 assertNull(operation())
                 alerts.notifyCompletion("test")
-                assertTrue(posted().isEmpty())
+                assertTrue(channelNotifications().isEmpty())
                 return
             }
             assertNotNull(operation())
@@ -97,21 +135,21 @@ class FocusNotificationsTest {
             assertNull(operation())
             alerts.setEnabled(true)
             alerts.notifyCompletion("test")
-            awaitPosted(1)
+            awaitPosted(mapOf(0 to 0L))
             PlatformReminderScheduler(context, AppClock()).cancelAll()
             SystemClock.sleep(200)
             assertNotNull(posted().single().notification.contentIntent)
             alerts.setEnabled(false)
-            awaitPosted(0)
+            awaitPosted(emptyMap())
             alerts.setEnabled(true)
             alerts.notifyCompletion("test")
             SystemClock.sleep(200)
-            assertTrue(posted().isEmpty())
+            assertTrue(channelNotifications().isEmpty())
             alerts.schedule("next", deadline)
             alerts.setClearing(true)
             assertNull(operation())
             alerts.notifyCompletion("next")
-            assertTrue(posted().isEmpty())
+            assertTrue(channelNotifications().isEmpty())
         } finally {
             alerts.setClearing(false)
             alerts.reset()
