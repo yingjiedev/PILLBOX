@@ -9,8 +9,10 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal sealed interface UpdateUiState {
     data object Idle : UpdateUiState
@@ -18,11 +20,18 @@ internal sealed interface UpdateUiState {
     data class CheckFailed(val message: String) : UpdateUiState
     data class Checked(val update: CheckedUpdate, val message: String? = null) : UpdateUiState
     data object Downloading : UpdateUiState
-    data class Ready(val update: CheckedUpdate, val apk: File, val message: String? = null) : UpdateUiState
+    data class Ready(val update: CheckedUpdate, val apk: File, val message: String? = null) : UpdateUiState {
+        val name get() = "Interlude-${(update.status as UpdateStatus.Available).release.tag}.apk"
+    }
+    data object Saving : UpdateUiState
+    data class Saved(val name: String, val inDownloads: Boolean, val message: String? = null) : UpdateUiState
 }
 
 /** Activity 范围共用一次启动检查。手动检查可接管进行中的请求。 */
-internal class UpdateViewModel(private val client: UpdateClient) : ViewModel() {
+internal class UpdateViewModel(
+    private val client: UpdateClient,
+    private val saveToDownloads: ((File, String) -> String)? = null,
+) : ViewModel() {
     var state by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
         private set
     var progress by mutableIntStateOf(0)
@@ -39,7 +48,9 @@ internal class UpdateViewModel(private val client: UpdateClient) : ViewModel() {
     fun checkManually() {
         val pendingPrompt = automatic && state is UpdateUiState.Checked
         automatic = false
-        if (!pendingPrompt && state != UpdateUiState.Checking && state != UpdateUiState.Downloading) check()
+        if (!pendingPrompt && state != UpdateUiState.Checking && state != UpdateUiState.Downloading &&
+            state != UpdateUiState.Saving
+        ) check()
     }
 
     private fun check() {
@@ -63,10 +74,12 @@ internal class UpdateViewModel(private val client: UpdateClient) : ViewModel() {
     }
 
     fun dismiss() {
+        if (state == UpdateUiState.Saving) return
         if (state == UpdateUiState.Downloading) {
             downloadJob?.cancel()
         } else {
             checkJob?.cancel()
+            (state as? UpdateUiState.Ready)?.apk?.delete()
             state = UpdateUiState.Idle
         }
     }
@@ -91,16 +104,43 @@ internal class UpdateViewModel(private val client: UpdateClient) : ViewModel() {
             } catch (_: IOException) {
                 UpdateUiState.Checked(update, "下载失败，请检查网络后重试。")
             }
+            if (saveToDownloads != null && state is UpdateUiState.Ready) {
+                save(inDownloads = true, write = saveToDownloads)
+            }
         }
     }
 
-    fun install(onInstall: (File) -> InstallHandoff) {
+    fun saveDocument(write: (File) -> String) {
+        save(inDownloads = false) { apk, _ -> write(apk) }
+    }
+
+    private fun save(inDownloads: Boolean, write: (File, String) -> String) {
         val current = state as? UpdateUiState.Ready ?: return
-        state = when (onInstall(current.apk)) {
-            InstallHandoff.Opened -> current.copy(message = "请在系统安装界面确认更新。")
-            InstallHandoff.PermissionRequired -> current.copy(message = "在系统设置中授权后，返回此页继续安装。")
-            InstallHandoff.FileMissing -> UpdateUiState.Checked(current.update, "安装包已被清理，请重新下载。")
-            InstallHandoff.Unavailable -> current.copy(message = "无法打开系统安装器，请重试。")
+        state = UpdateUiState.Saving
+        viewModelScope.launch {
+            state = withContext(Dispatchers.IO) {
+                try {
+                    val name = write(current.apk, current.name)
+                    current.apk.delete()
+                    UpdateUiState.Saved(name, inDownloads)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (!current.apk.isFile) {
+                        UpdateUiState.Checked(current.update, "安装包已被清理，请重新下载。")
+                    } else {
+                        current.copy(message = "保存失败，请检查存储空间或另选位置。")
+                    }
+                }
+            }
+        }
+    }
+
+    fun fileManagerUnavailable() {
+        state = when (val current = state) {
+            is UpdateUiState.Ready -> current.copy(message = "无法打开保存窗口，请检查系统文件管理器后重试。")
+            is UpdateUiState.Saved -> current.copy(message = "无法打开下载列表，请手动打开文件管理器。")
+            else -> current
         }
     }
 }

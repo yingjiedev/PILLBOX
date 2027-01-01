@@ -2,11 +2,17 @@
 
 正式版每次新建主界面会话时异步检查一次。仅有兼容的新版本时在「今日」弹窗，离线、清单异常、系统不兼容或已是最新版时静默。点「稍后再说」或返回可关闭本次提示，旋转屏幕、切换页面和从后台恢复不会重复检查。下次重新启动可再次提示。
 
-「今日 → 设置 → 关于有时 → 应用更新」显示当前版本，点整行可直接检查。若启动检查仍在进行，手动检查沿用这次请求并显示进度和结果。阅读说明后，点「下载更新」才会下载 APK，校验通过后点「安装更新」启动 Android 安装器。若系统要求授权，在系统设置中允许此应用安装更新，返回后重新点「安装更新」。调试版通过开发工具更新。已安装 v0.2.0 的用户需从发布页下载首个带更新入口的正式 APK，直接覆盖安装即可保留本机记录。
+「今日 → 设置 → 关于有时 → 应用更新」显示当前版本，点整行可直接检查。若启动检查仍在进行，手动检查沿用这次请求并显示进度和结果。阅读说明后，点「下载更新」才会下载 APK。调试版通过开发工具更新。
+
+1. Android 10 及以上会将校验通过的安装包保存到「下载」。点「打开下载列表」，找到弹窗显示的文件名。若列表打不开，可手动进入文件管理器的「下载」目录。
+2. Android 8、9 或自动保存失败时，点「保存安装包」选择本机目录，再从文件管理器进入所选位置。取消选择后可重新选择，无需再次下载。
+3. 点开本次保存的 APK，确认系统显示更新「有时」后再继续。若显示安装其他应用或签名不匹配，请取消，保留原应用和数据。更新后可删除下载的 APK。
+
+Android 8 起[按来源管理安装授权](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls())。有时不再请求「安装未知来源的应用」，也不直接启动安装器。文件管理器打开 APK 时仍须遵守设备的安全检查。旧版若跳到「有时」的安装授权页，可以取消，待新版发布后从[正式发布页](https://github.com/yingjiedev/PILLBOX/releases/latest)下载同签名的新版本覆盖安装，无需卸载。
 
 ## 两条发布渠道
 
-MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，通过 `scripts/updater-manifest.mjs` 生成清单，再用 `scripts/sync-cnb-release.mjs` 同步 CNB 附件。PILLBOX 沿用发布顺序和故障切换方式。Android 比较 `versionCode`，在交给系统安装前核对 APK 及当前安装证书。
+MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，通过 `scripts/updater-manifest.mjs` 生成清单，再用 `scripts/sync-cnb-release.mjs` 同步 CNB 附件。PILLBOX 沿用发布顺序和故障切换方式。Android 比较 `versionCode`，在保存到共享目录前核对 APK 及当前安装证书。
 
 | 渠道 | 清单 | APK |
 | --- | --- | --- |
@@ -17,7 +23,9 @@ MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，
 
 启动和手动检查均优先使用 CNB 镜像 `InterludeLab/Interlude`。镜像未配置、清单请求出错、超时或无法解析时自动尝试 GitHub。合法清单显示已是最新时直接结束。镜像同步可能有延迟，可稍后再检查。界面隐藏来源，忽略旧版保存的首选源。下载失败时，备用渠道仍按已选版本的固定附件名请求，且必须通过同一大小和 SHA-256 校验。
 
-正式版启动检查和手动检查仅通过 HTTPS 获取公开版本清单。请求携带发布附件路径，更新模块不读取药盒、经期、专注或提醒数据。只在应用私有缓存暂存 APK，通过 FileProvider 临时授权系统安装器读取。校验失败和取消下载会清理本次文件，开始下载时清理超过 24 小时的更新缓存。缓存遵守应用的禁用备份策略。系统覆盖安装仍沿用原有的 `MY_PACKAGE_REPLACED` 提醒恢复入口。
+正式版启动检查和手动检查仅通过 HTTPS 获取公开版本清单。请求携带发布附件路径，更新模块不读取药盒、经期、专注或提醒数据。下载先写入应用私有缓存，核对大小、SHA-256、包名、版本、最低系统版本及签名后才导出。Android 10 起通过 [MediaStore.Downloads](https://developer.android.com/training/data-storage/shared/media) 写完后再公开文件，旧系统或保存失败时使用[系统文件选择器](https://developer.android.com/training/data-storage/shared/documents-files#create-file)。两种方式都无需申请存储权限。
+
+导出的 APK 仅含公开安装包，保留在用户选择的位置，清除应用数据不会删除它。校验失败、取消下载或导出成功后清理本次私有缓存，开始下载时清理超过 24 小时的更新缓存。缓存遵守应用的禁用备份策略。系统覆盖安装仍沿用原有的 `MY_PACKAGE_REPLACED` 提醒恢复入口。
 
 ## GitHub 标签发版
 
@@ -64,7 +72,13 @@ CNB 新建发布时使用 `Interlude vX.Y.Z` 作为标题。重新同步当前�
 
 迁移镜像仓库时，GitHub Actions 仓库变量 `CNB_REPOSITORY` 与构建参数 `-PpillboxCnbRepository=<公开 CNB 仓库路径>` 使用同一新路径。
 
-## 启动检查与设置页复验
+## 下载与保存复验
+
+Android 15（API 35）模拟器，使用合成版本和记录。在 360 × 800 dp、字号 1.0 和 320 × 720 dp、字号 2.0 下，更新模块各通过 16 项测试。复验了[新版提示](screenshots/android-updates/download-prompt.png)、[窄屏大字号](screenshots/android-updates/download-narrow.png)、[同名文件保存结果](screenshots/android-updates/download-saved.png)和[下载列表不可用](screenshots/android-updates/download-unavailable.png)。检查了键盘焦点、按钮语义、48 dp 触控区域、长说明滚动、保存失败重试和关闭路径。模拟器的下载目录已实测同名文件分别保存、内容一致及写入失败清理。
+
+在同一模拟器打开系统下载列表，手动点开本地调试 APK 后，系统提示需授权的来源为「下载管理器」。取消授权，未进行覆盖安装。未授权的外部来源仍可能触发系统警告。Android 8、9 的文件选择器、厂商真机安装、正式签名包覆盖和 TalkBack 朗读待复验。
+
+## 旧版启动检查与设置页复验
 
 Android 15（API 35）模拟器，合成记录。启动提示用独立测试包和合成版本号 0.2.0 读取已发布的 0.3.0 清单。设置和关于页用测试证书签名的 0.3.0 Release 构建复验。
 
@@ -78,4 +92,4 @@ Android 15（API 35）模拟器，合成记录。启动提示用独立测试包�
 - 使用同一测试证书签名的 0.2.0 与 0.3.0 调试构建，验证了系统安装授权和覆盖安装。升级后读回药板、服药、出血、症状、专注和提醒设置，系统闹钟重新按合成计划排期。
 - 用 v0.2.0 和 v0.3.0 正式 APK 验证同证书覆盖安装。GitHub 和 CNB 的公开附件及 Latest 清单已比对，详见[发布记录](release-record.md)。CNB 撤回流程使用模拟 API 验证，厂商真机安装仍待验证。
 
-参考 [GitHub Release 下载链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)、[CNB OpenAPI](https://api.cnb.cool/swagger.json)、[CNB Release 文档](https://docs.cnb.cool/zh/build/internal-steps/git/release.html)、[Android 版本规则](https://developer.android.com/studio/publish/versioning)、[Android 应用签名](https://developer.android.com/studio/publish/app-signing)与 [FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)。
+参考 [GitHub Release 下载链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)、[CNB OpenAPI](https://api.cnb.cool/swagger.json)、[CNB Release 文档](https://docs.cnb.cool/zh/build/internal-steps/git/release.html)、[Android 版本规则](https://developer.android.com/studio/publish/versioning)与 [Android 应用签名](https://developer.android.com/studio/publish/app-signing)。
