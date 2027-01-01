@@ -86,7 +86,8 @@ class PillMonthFlowTest {
         compose.onNodeWithText("关闭").performClick()
         show("已记录 1 天 · 未记录 23 天")
         openTab(PillboxTab.TODAY)
-        show("未记录")
+        show("今日未记录")
+        show("标记已服用")
         assertEquals(23, store.records.value.logs.single().date.dayOfMonth)
     }
 
