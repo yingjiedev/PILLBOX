@@ -125,7 +125,7 @@ class PeriodEstimateFlowTest {
         compose.onNodeWithContentDescription("2026 年 11 月 29 日，周日").assertExists()
         compose.onNodeWithText("实际出血 0 天").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("暂无记录").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("暂无出血记录").performScrollTo().assertIsDisplayed()
     }
 
     @Test

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,10 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +72,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.R as DesignR
+import com.pillbox.core.designsystem.component.LightButtonStyle
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
+import com.pillbox.core.designsystem.component.PillboxLightButton
+import com.pillbox.core.designsystem.component.pageDateLabel
 import com.pillbox.core.designsystem.component.pillboxPageScroll
+import com.pillbox.core.designsystem.component.PageHeaderTopInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
@@ -89,8 +91,6 @@ import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningSession
 import com.pillbox.core.model.focus.RunningState
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -137,7 +137,7 @@ fun FocusScreen(
         val inset = Modifier.padding(horizontal = 16.dp)
         Column(
             modifier = Modifier.fillMaxSize().imePadding().pillboxPageScroll(scrollState)
-                .padding(vertical = if (compact) 4.dp else 8.dp),
+                .padding(top = PageHeaderTopInset, bottom = if (compact) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             FocusHeader(today, running == null, mode, alertSettings) { mode = it }
@@ -193,8 +193,6 @@ fun FocusScreen(
     }
 }
 
-private val dayFormat = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
-
 @Composable
 private fun FocusHeader(
     today: LocalDate,
@@ -207,13 +205,13 @@ private fun FocusHeader(
         val switchWidth = with(LocalDensity.current) { 14.sp.toDp() * 8 + 58.dp }
         val stack = with(LocalDensity.current) {
             val titleWidth = MaterialTheme.typography.headlineLarge.fontSize.toDp() * 2 + 48.dp
-            maxWidth < switchWidth + maxOf(titleWidth, 14.sp.toDp() * 8) + 4.dp
+            maxWidth < switchWidth + maxOf(titleWidth, 16.sp.toDp() * 7) + 4.dp
         }
         Column {
             PillboxPageHeader(
                 title = "专注",
                 titleAction = alertSettings,
-                subtitle = if (stack && idle) null else today.format(dayFormat),
+                subtitle = if (stack && idle) null else today.pageDateLabel(),
                 trailing = {
                     if (idle && !stack) ModeSwitch(mode, onMode, Modifier.widthIn(max = switchWidth))
                 },
@@ -371,38 +369,14 @@ private fun IdleTimer(
             )
         }
 
-        FocusAction(
+        PillboxLightButton(
             text = "开始专注",
             onClick = { onStart(targetSeconds) },
             enabled = valid,
-            play = true,
+            style = LightButtonStyle.Wide,
+            leadingIcon = Icons.Filled.PlayArrow,
             modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).fillMaxWidth(),
         )
-    }
-}
-
-@Composable
-private fun FocusAction(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    play: Boolean = false,
-    secondary: Boolean = false,
-) {
-    Button(
-        modifier = modifier.heightIn(min = 48.dp),
-        enabled = enabled,
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) Color.White else PillboxColor.JournalAction,
-            contentColor = if (secondary) PillboxColor.OnAction else Color.White,
-        ),
-    ) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-        if (play) Icon(Icons.Rounded.PlayArrow, null, Modifier.padding(start = 8.dp).size(22.dp))
     }
 }
 
@@ -487,21 +461,22 @@ private fun RunningTimer(
         }
 
         BoxWithConstraints(Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).fillMaxWidth()) {
-            val buttonWidth = with(LocalDensity.current) { 17.sp.toDp() * 5 + 24.dp }
+            val buttonWidth = with(LocalDensity.current) { 16.sp.toDp() * 5 + 24.dp }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 maxItemsInEachRow = if (maxWidth >= buttonWidth * 2 + 10.dp) 2 else 1,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FocusAction(
-                    play = paused,
+                PillboxLightButton(
+                    style = LightButtonStyle.Wide,
+                    leadingIcon = if (paused) Icons.Filled.PlayArrow else null,
                     text = if (paused) "继续" else "暂停",
                     onClick = if (paused) onResume else onPause,
                     modifier = Modifier.weight(1f),
                 )
-                FocusAction(
-                    secondary = true,
+                PillboxButton(
+                    style = PillboxButtonStyle.Secondary,
                     text = "结束并计入",
                     onClick = onFinish,
                     modifier = Modifier.weight(1f),

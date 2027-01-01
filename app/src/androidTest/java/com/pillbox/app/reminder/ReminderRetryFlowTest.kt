@@ -30,13 +30,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.app.navigation.PillboxTab
+import com.pillbox.app.navigation.captureHealthScreenshot
+import com.pillbox.core.designsystem.component.ReminderBell
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
@@ -54,6 +58,7 @@ import com.pillbox.core.testing.SampleData
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,13 +83,81 @@ class ReminderRetryFlowTest {
         compose.setContent {
             inputMode = LocalInputModeManager.current
             PillboxTheme {
-                PillboxApp(app.storage, pillbox, period, focus, clock, reminder = reminder)
+                PillboxApp(
+                    app.storage, pillbox, period, focus, clock, reminder = reminder,
+                    alertSettings = { ReminderBell("结束提醒", "已关闭", active = false, onClick = {}) },
+                )
             }
         }
     }
 
     private fun openTab(tab: PillboxTab) {
         compose.onNodeWithContentDescription("${tab.title}，${tab.description}").performClick()
+    }
+
+    @Test
+    fun tabTitlesKeepTheSameTypographyAndBaselineWithHeaderActions() {
+        launchApp(withReminder = false)
+        val titles = PillboxTab.entries.map { tab ->
+            if (tab != PillboxTab.TODAY) openTab(tab)
+            val title = compose.onNode(
+                hasText(tab.title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            val results = mutableListOf<TextLayoutResult>()
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            assertEquals(1, layout.lineCount)
+            val bounds = title.fetchSemanticsNode().boundsInRoot
+            captureHealthScreenshot("header-${tab.name.lowercase()}")
+            assertFalse("${tab.title} 标题溢出，段落 ${layout.multiParagraph.width}，容器 ${layout.size}", layout.hasVisualOverflow)
+            Triple(tab, layout.layoutInput.style, bounds.top + layout.firstBaseline)
+        }
+        val (_, style, baseline) = titles.first()
+        assertEquals(28.sp, style.fontSize)
+        titles.drop(1).forEach { (tab, other, y) ->
+            assertEquals(style.fontSize, other.fontSize)
+            assertEquals(style.lineHeight, other.lineHeight)
+            assertEquals(style.fontWeight, other.fontWeight)
+            assertEquals(tab.title, baseline, y, 1f)
+        }
+    }
+
+    @Test
+    fun tabActionsUseReadableLabelsAndFullTouchTargets() {
+        launchApp(withReminder = false)
+        fun action(label: String, size: Int = 16, centered: Boolean = true) = compose.onNodeWithText(label)
+            .performScrollTo().assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .also { button ->
+                val results = mutableListOf<TextLayoutResult>()
+                val text = compose.onNodeWithText(label, useUnmergedTree = true)
+                text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> read(results) }
+                assertEquals(label, size.sp, results.single().layoutInput.style.fontSize)
+                if (centered) {
+                    val target = button.fetchSemanticsNode().boundsInRoot.center
+                    val actual = text.fetchSemanticsNode().boundsInRoot.center
+                    assertEquals("$label 水平居中", target.x, actual.x, 1f)
+                    assertEquals("$label 垂直居中", target.y, actual.y, 1f)
+                }
+            }
+
+        action("标记已服用")
+        action("记录出血", centered = false)
+        openTab(PillboxTab.MEDBOX)
+        action("标记已服用", size = 15).performClick()
+        action("更正记录", size = 15)
+        captureHealthScreenshot("header-recorded")
+        openTab(PillboxTab.PERIOD)
+        action("记录开始日", centered = false)
+        action("记症状", centered = false)
+        captureHealthScreenshot("header-symptoms")
+        openTab(PillboxTab.FOCUS)
+        action("开始专注").performClick()
+        action("暂停").performClick()
+        action("继续")
+        action("结束并计入")
+        captureHealthScreenshot("header-paused")
     }
 
     private fun returnFromSettings(change: () -> Unit) {
@@ -132,6 +205,8 @@ class ReminderRetryFlowTest {
         launchApp(withReminder = false, withBoard = false)
         val before = store.records.value
         openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("还没有设置药板").assertIsDisplayed()
+        captureHealthScreenshot("header-empty")
         reminderIcon("请先建立药板").performClick()
         compose.onNodeWithText("去建立药板").assertIsDisplayed().performClick()
         compose.onNodeWithText("保存药板").assertIsDisplayed()
@@ -273,7 +348,7 @@ class ReminderRetryFlowTest {
         returnFromSettings { scheduler.channelEnabled = true }
         compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
         reminderIcon("提醒已开启，20:45")
-        compose.onNodeWithText("20:45", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("提醒 20:45").assertIsDisplayed().assertHasClickAction()
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithText("20:45 · 提醒已开启").performScrollTo().assertIsDisplayed()
     }

@@ -9,6 +9,14 @@ object PillboxColor {
     val BackgroundGlow = Color(0xB0F8DEED)
     val Background = Color(0xFFF9F6FB)
     val Surface = Color.White
+    val LightAction = Color(0xFFF7F7FA)
+    val LightActionInk = Color(0xFF2D2530)
+    val LightActionIcon = Color(0xFF815377)
+    val EntryBlue = Color(0xFF4785E8)
+    val EntryCoral = Color(0xFFF45376)
+    val EntryViolet = Color(0xFF816BEE)
+    val EntryRed = Color(0xFFF55350)
+    val EntryTeal = Color(0xFF329480)
     val ControlOutline = Color(0xFF87798B)
     val Outline = Color(0xFFEFEAF1)
     val Divider = Color(0xFFE9E5EF)
@@ -17,18 +25,20 @@ object PillboxColor {
     val OnSurfaceMuted = Color(0xFF665966)
 
     val JournalDate = Color(0xFF67012B)
-    val JournalRose = Color(0xFFB62558)
+    // 主操作和选中项共用品牌色。完成记录配合对勾，使用独立的松绿色。
+    val Accent = Color(0xFFA42F5B)
+    val Recorded = Color(0xFF326C60)
+    val JournalRose = Accent
     val JournalInk = Color(0xFF392F36)
-    val JournalAction = Color(0xFF914168)
-    val JournalSelection = Color(0xFFFFDEEF)
-    val JournalTop = Color(0xFFFFEDFA)
-    val JournalMiddle = Color(0xFFFFF6FF)
-    val JournalBottom = Color(0xFFF1E8FE)
-    val SurfaceShadow = Color(0x35884FC8)
+    val JournalAction = Accent
+    val JournalSelection = Color(0xFFF9E6EE)
+    val JournalTop = Color(0xFFFFF4F8)
+    val JournalMiddle = Color(0xFFFAF7FA)
+    val JournalBottom = Color(0xFFF1F1F8)
+    val SurfaceShadow = Color(0x16835984)
 
-    val Accent = Color(0xFF824363)
     val OnAccent = Color.White
-    val AccentContainer = Color(0xFFFBE5EF)
+    val AccentContainer = Color(0xFFF9EAF0)
     val OnAccentContainer = Color(0xFF783457)
     val Action = Color(0xFFEACFE5)
     val OnAction = Color(0xFF411D34)

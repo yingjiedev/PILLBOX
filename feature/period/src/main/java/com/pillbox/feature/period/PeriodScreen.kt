@@ -55,6 +55,7 @@ import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.component.FirstPickerMonth
 import com.pillbox.core.designsystem.component.PillboxPrimaryButton
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
+import com.pillbox.core.designsystem.component.PageHeaderTopInset
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
@@ -158,7 +159,7 @@ fun PeriodScreen(
         modifier = modifier
             .fillMaxSize()
             .pillboxPageScroll(scrollState)
-            .padding(horizontal = calendarPageInset()).padding(top = 4.dp, bottom = 16.dp),
+            .padding(horizontal = calendarPageInset()).padding(top = PageHeaderTopInset, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 已展开的月历在常见长屏上独占首屏，避免只露出下方回顾卡的圆角。

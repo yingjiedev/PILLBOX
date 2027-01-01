@@ -1,5 +1,6 @@
 package com.pillbox.app.navigation
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -69,6 +71,8 @@ class PeriodSymptomFlowTest {
             compose.onNodeWithContentDescription("$field，未填写").performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithContentDescription("痛经，无痛经").assertDoesNotExist()
+        compose.onAllNodesWithText("-", useUnmergedTree = true).assertCountEquals(4)
+        captureHealthScreenshot("symptoms-empty")
         tap("记症状")
         assertValue("痛经", "未填写")
         assertValue("情绪", "未填写")
@@ -91,6 +95,8 @@ class PeriodSymptomFlowTest {
         closeSheet()
         compose.onNodeWithContentDescription("痛经，已记为无痛经").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("睡眠，未填写").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("-", useUnmergedTree = true).assertCountEquals(3)
+        captureHealthScreenshot("symptoms-partial")
 
         // 再补填情绪，其余项不受影响。
         tap("记症状")
@@ -247,6 +253,7 @@ class PeriodSymptomFlowTest {
         assertEquals(SymptomDay(date, mood = MoodLevel.CALM), periodStore.records.value.symptoms.single())
         closeSheet()
         compose.onNodeWithText("经期健康").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("period-knowledge")
     }
 
     @Test

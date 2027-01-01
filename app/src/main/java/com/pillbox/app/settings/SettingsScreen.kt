@@ -24,11 +24,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,7 +59,9 @@ import com.pillbox.app.BuildConfig
 import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.data.storage.DataResetFailedException
+import com.pillbox.core.designsystem.component.EntrySymbol
 import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.medbox.PillKind
@@ -176,8 +174,7 @@ fun SettingsScreen(
                 },
             )
             SettingsRow(
-                icon = Icons.Outlined.Info,
-                tint = PillboxColor.Accent,
+                icon = EntrySymbol.About,
                 title = "关于有时",
                 summary = "应用更新与本机数据",
                 onClick = { showAbout = true },
@@ -385,8 +382,7 @@ private fun AboutContent(
     onClearRequested: () -> Unit,
 ) {
     SettingsRow(
-        icon = Icons.Outlined.SystemUpdate,
-        tint = PillboxColor.JournalAction,
+        icon = EntrySymbol.Update,
         title = "应用更新",
         summary = if (onCheckUpdates == null) {
             "${BuildConfig.VERSION_NAME} · 通过开发工具更新"
@@ -397,8 +393,7 @@ private fun AboutContent(
         onClick = onCheckUpdates,
     )
     SettingsRow(
-        icon = Icons.Outlined.Shield,
-        tint = PillboxColor.Focus,
+        icon = EntrySymbol.Privacy,
         title = "本机数据",
         summary = "服药、出血、症状与专注记录仅保存在本机，不参与云备份与设备迁移。",
     )
@@ -416,8 +411,7 @@ private fun AboutContent(
 
 @Composable
 private fun SettingsRow(
-    icon: ImageVector,
-    tint: Color,
+    icon: EntrySymbol,
     title: String,
     summary: String,
     actionLabel: String? = null,
@@ -431,23 +425,18 @@ private fun SettingsRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                Modifier.size(40.dp).background(tint.copy(alpha = .09f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, null, tint = tint)
-            }
+            PillboxEntryIcon(icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(summary, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
                 if (onClick != null && actionLabel != null && stack) {
-                    Text(actionLabel, color = tint, style = MaterialTheme.typography.labelLarge)
+                    Text(actionLabel, color = PillboxColor.Accent, style = MaterialTheme.typography.labelLarge)
                 }
             }
             if (onClick != null && (actionLabel == null || !stack)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (actionLabel != null) Text(actionLabel, color = tint, style = MaterialTheme.typography.labelLarge)
-                    Icon(Icons.Outlined.ChevronRight, null, tint = tint)
+                    if (actionLabel != null) Text(actionLabel, color = PillboxColor.Accent, style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Outlined.ChevronRight, null, tint = PillboxColor.OnSurfaceMuted)
                 }
             }
         }

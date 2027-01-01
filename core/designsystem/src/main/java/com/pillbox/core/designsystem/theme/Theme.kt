@@ -45,7 +45,7 @@ val PillboxTypography = Typography(
     ),
     // 页面大标题。
     headlineLarge = TextStyle(
-        fontSize = 30.sp,
+        fontSize = 28.sp,
         lineHeight = 36.sp,
         fontWeight = FontWeight.Bold,
     ),
@@ -73,12 +73,12 @@ val PillboxTypography = Typography(
         lineHeight = 20.sp,
     ),
     bodySmall = TextStyle(
-        fontSize = 12.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
     labelLarge = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.SemiBold,
     ),
     labelMedium = TextStyle(

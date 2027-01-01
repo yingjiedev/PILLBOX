@@ -3,8 +3,12 @@ package com.pillbox.feature.today
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -12,9 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,15 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.pillbox.core.designsystem.component.pillboxPageScroll
-import com.pillbox.core.designsystem.component.PillboxCard
+import com.pillbox.core.designsystem.component.EntrySymbol
+import com.pillbox.core.designsystem.component.PageHeaderTopInset
+import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.component.calendarPageInset
-import com.pillbox.core.designsystem.component.pillboxShadow
+import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
@@ -74,19 +76,18 @@ fun TodayScreen(
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val viewport = maxHeight
         val compact = viewport < 560.dp
-        // 短屏优先给日期、三行操作和系统安全区留出空间。
-        val artworkHeight = (viewport - 374.dp).coerceIn(88.dp, 186.dp)
-        val taskSpacing = ((viewport - 442.dp) / 10).coerceIn(6.dp, 23.dp)
+        val artworkHeight = (viewport - 494.dp).coerceIn(88.dp, 186.dp)
+        val twoColumns = periodReady && focusReady && maxWidth >= 344.dp && LocalDensity.current.fontScale <= 1.25f
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
                 .pillboxPageScroll(rememberScrollState())
                 .padding(horizontal = calendarPageInset()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 让剩余高度留在插画、周历和卡片之间，避免长屏把药盒这一行单独撑开。
+            // 让剩余高度留在插画、周历和卡片之间，保持卡片内部间距稳定。
             Column(
                 Modifier.fillMaxWidth().heightIn(min = viewport)
-                    .padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 19.dp),
+                    .padding(top = PageHeaderTopInset, bottom = if (compact) 0.dp else 5.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
@@ -95,16 +96,11 @@ fun TodayScreen(
                         artworkHeight = artworkHeight,
                     )
                 }
-                WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
-                if (pillReady || periodReady || focusReady) {
-                    PillboxCard(Modifier.pillboxShadow(MaterialTheme.shapes.large)) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(top = if (compact) 2.dp else 9.dp, bottom = if (compact) 6.dp else 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (pillReady) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
+                    if (pillReady) {
+                        TaskCard(Modifier.padding(top = if (compact) 0.dp else 10.dp)) {
+                            Column(Modifier.padding(top = 4.dp, bottom = 9.dp)) {
                                 MedicationTask(
                                     overview.medication, onMarkTaken, onUndo,
                                     if (configured) onOpenMedbox else onCreateBoard, reminderWarning, onOpenReminder,
@@ -116,18 +112,28 @@ fun TodayScreen(
                                     )
                                 }
                             }
-                            // 药盒操作自身已为铃铛和撤销保留 48 dp，下面两行按正文留白。
-                            if (periodReady || focusReady) {
-                                Column(verticalArrangement = Arrangement.spacedBy(taskSpacing)) {
-                                    if (periodReady) {
-                                        PeriodTask(overview.period, today, onOpenPeriod) {
-                                            onQuickPeriod(today, PeriodSection.BLEEDING)
-                                        }
-                                    }
-                                    if (focusReady) FocusTask(overview.focus, onOpenFocus, onStartFocus)
-                                }
-                            }
                         }
+                    }
+                    val periodCard: @Composable (Modifier) -> Unit = { card ->
+                        PeriodTask(card, overview.period, today, onOpenPeriod) {
+                            onQuickPeriod(today, PeriodSection.BLEEDING)
+                        }
+                    }
+                    val focusCard: @Composable (Modifier) -> Unit = { card ->
+                        FocusTask(card, overview.focus, onOpenFocus, onStartFocus)
+                    }
+                    if (twoColumns) {
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val card = Modifier.weight(1f).fillMaxHeight()
+                            periodCard(card)
+                            focusCard(card)
+                        }
+                    } else {
+                        if (periodReady) periodCard(Modifier)
+                        if (focusReady) focusCard(Modifier)
                     }
                 }
             }
@@ -193,10 +199,10 @@ private fun QuickAddDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction(
                     if (configured) "补记服药" else "建立药板",
-                    Icons.Outlined.DateRange, onOpenMedbox, enabled = pillReady,
+                    EntrySymbol.Medbox, onOpenMedbox, enabled = pillReady,
                 )
-                QuickAction("记录经期", Icons.Outlined.WaterDrop, onOpenPeriod)
-                QuickAction("记录症状", Icons.Outlined.Edit, onOpenSymptom)
+                QuickAction("记录经期", EntrySymbol.Period, onOpenPeriod)
+                QuickAction("记录症状", EntrySymbol.Symptoms, onOpenSymptom)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
@@ -204,9 +210,9 @@ private fun QuickAddDialog(
 }
 
 @Composable
-private fun QuickAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+private fun QuickAction(label: String, icon: EntrySymbol, onClick: () -> Unit, enabled: Boolean = true) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(icon, null)
+        PillboxEntryIcon(icon, enabled)
         Text(
             label, Modifier.weight(1f).padding(horizontal = 12.dp),
             style = MaterialTheme.typography.bodyLarge,

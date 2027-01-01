@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -210,7 +209,8 @@ fun YearMonthPickerDialog(
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
         },
         confirmButton = {
-            Button(
+            PillboxButton(
+                text = "确定",
                 enabled = candidate != null && !submitted,
                 onClick = {
                     if (candidate != null && !submitted) {
@@ -218,12 +218,7 @@ fun YearMonthPickerDialog(
                         onConfirm(candidate)
                     }
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PillboxColor.Action,
-                    contentColor = PillboxColor.OnAction,
-                ),
-            ) { Text("确定") }
+            )
         },
     )
 }

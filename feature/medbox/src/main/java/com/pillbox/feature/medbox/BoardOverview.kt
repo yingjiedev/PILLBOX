@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,17 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,11 +35,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.LightButtonStyle
+import com.pillbox.core.designsystem.component.PillboxLightButton
+import com.pillbox.core.designsystem.component.PillboxPageTitle
+import com.pillbox.core.designsystem.component.pageDateLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxView
@@ -68,10 +62,7 @@ internal fun MedboxHeader(
 ) {
     Column(Modifier.fillMaxWidth().padding(start = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "药盒", Modifier.semantics { heading() },
-                color = PillboxColor.OnSurface, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
-            )
+            PillboxPageTitle("药盒")
             titleAction?.invoke()
             Spacer(Modifier.weight(1f))
             if (onNext != null) {
@@ -84,8 +75,8 @@ internal fun MedboxHeader(
             }
         }
         Text(
-            "${today.recordLabel(today)}  周${"一二三四五六日"[today.dayOfWeek.value - 1]}",
-            Modifier.padding(top = 1.dp), color = PillboxColor.JournalInk, fontSize = 18.sp, lineHeight = 26.sp,
+            today.pageDateLabel(), Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.bodyLarge, color = PillboxColor.OnSurfaceVariant,
         )
     }
 }
@@ -131,7 +122,7 @@ internal fun BoardOverview(
             )
             HorizontalDivider(
                 Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
-                thickness = .7.dp, color = PillboxColor.Accent.copy(alpha = .45f),
+                color = PillboxColor.Divider,
             )
         }
         BoardRecords(view, today, onOpenDate, onShowRecords)
@@ -162,7 +153,7 @@ private fun TodayDose(
             ) {
                 Text(
                     if (slot == null) "当前药板今天没有计划" else "今天${slot.status(today)}",
-                    color = PillboxColor.OnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp,
+                    color = PillboxColor.OnSurface, style = MaterialTheme.typography.titleLarge,
                 )
                 if (actual != null) {
                     val date = actual.toLocalDate()
@@ -186,7 +177,7 @@ private fun TodayDose(
                 ) {
                     Icon(
                         if (active) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
-                        null, Modifier.size(18.dp), tint = PillboxColor.Accent,
+                        null, Modifier.size(18.dp), tint = if (active) PillboxColor.Accent else PillboxColor.OnSurfaceMuted,
                     )
                     Text(label, color = PillboxColor.OnSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
                 }
@@ -197,21 +188,14 @@ private fun TodayDose(
         val stacked = with(LocalDensity.current) { maxWidth < 297.sp.toDp() }
         val action: @Composable () -> Unit = {
             if (slot != null && slot.editable && onMark != null) {
-                Button(
+                PillboxLightButton(
+                    text = if (actual == null) "标记已服用" else "更正记录",
+                    style = LightButtonStyle.Compact,
                     onClick = {
                         if (actual == null) error = onMark(slot.date) else onOpenDate(slot.date)
                     },
-                    modifier = Modifier.then(
-                        if (stacked) Modifier.fillMaxWidth() else Modifier.width(maxWidth * .466f),
-                    ).heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PillboxColor.JournalRose),
-                    shape = RoundedCornerShape(11.dp),
-                    contentPadding = PaddingValues(6.dp),
-                ) {
-                    Icon(if (actual == null) Icons.Outlined.Check else Icons.Outlined.Edit, null, Modifier.size(22.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (actual == null) "标记已服用" else "更正记录", fontSize = 16.sp, lineHeight = 22.sp)
-                }
+                    modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
+                )
             }
         }
         if (stacked) {
