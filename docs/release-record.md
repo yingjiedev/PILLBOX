@@ -2,6 +2,19 @@
 
 本文件记录各版本的模拟器检查与真机验收结果。每次发布追加一节，不覆盖历史。验收范围见 [验收清单](acceptance/checklist.md)。
 
+## [v0.4.0](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.0) · 2027-01-01
+
+标签指向 `025a735`，包名 `com.pillbox.app`，构建号 4，最低 Android 8.0。正式安装包为 `Interlude-v0.4.0.apk`，应用内更新继续使用内容相同的 `PILLBOX-0.4.0.apk`。APK 共 9,409,706 字节，SHA-256 为 `2dd2d251957a238b8d48b05fd6072528aba03dab0532b73fd7c111052bbe2506`。
+
+| 检查 | 结果 |
+| --- | --- |
+| 构建与签名 | [标签任务](https://github.com/yingjiedev/PILLBOX/actions/runs/53103719344)完成 Release 构建、Lint 和正式签名。下载后复核 zipalign、APK v2/v3 签名，证书与 v0.3.0 一致。公开前在 API 35 模拟器验证正式包覆盖安装，合成药板和服药记录保留 |
+| 双源分发 | 标签任务只生成默认更新说明，且跳过镜像。按附注标签补齐发布正文、清单和校验文件后，[主分支镜像任务](https://github.com/yingjiedev/PILLBOX/actions/runs/53105862316)确认 [CNB Latest](https://cnb.cool/InterludeLab/Interlude/-/releases/tag/v0.4.0)。匿名下载 GitHub 和 CNB 的 Latest 清单、固定版本清单、两种文件名的 APK 及校验文件，逐字节比对一致 |
+| 应用内升级 | 独立 Android 15 API 35 模拟器从正式 v0.3.0 设置页选择 CNB，检出新版、阅读中文说明并下载。首次未授权安装直接返回，再次进入授权后通过系统安装器覆盖到 v0.4.0。首次安装时间未变，合成药板、已服用状态与打卡时间保留。新版「关于有时 → 应用更新」显示已是最新版 |
+| 提醒排期 | 已允许通知，未授权精确闹钟。升级前设置每日 21:00 提醒，当日已打卡。安装后首次打开前及打开后，系统中接下来 6 天的 6 条非精确闹钟时间均与升级前一致，应用仍提示可能延迟 |
+
+未等待实际提醒送达。厂商真机安装、锁屏与省电模式下的声振和送达、完整 TalkBack 验收仍待验证，详见[候选版验收清单](acceptance/v0.4.0-release-candidate.md)。
+
 ## [v0.3.0](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.3.0) · 2026-12-31
 
 标签指向 `9304610`，包名 `com.pillbox.app`，构建号 3，最低 Android 8.0。新增设置内手动检查更新。v0.2.0 尚无该入口，需下载正式 APK 覆盖安装，保留原应用和本机记录。
