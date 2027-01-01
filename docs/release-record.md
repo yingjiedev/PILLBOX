@@ -2,6 +2,37 @@
 
 本文件记录各版本的模拟器检查与真机验收结果。每次发布追加一节，不覆盖历史。验收范围见 [验收清单](acceptance/checklist.md)。
 
+## [v0.4.3](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.3) · 2027-01-01
+
+标签指向 `69519e4`，构建号 7。换板后仍能按原计划日补记、更正或撤销上一板的记录。见 [#94 界面与失败状态](https://github.com/yingjiedev/PILLBOX/issues/94#issuecomment-8283038783)、[#95 联合回归](https://github.com/yingjiedev/PILLBOX/issues/95#issuecomment-8283158368)和[正式包升级截图](https://github.com/yingjiedev/PILLBOX/issues/95#issuecomment-8283860856)。
+
+| 检查 | 结果 |
+| --- | --- |
+| 构建与签名 | [标签任务](https://github.com/yingjiedev/PILLBOX/actions/runs/53153430468)首次在 R8 阶段耗尽 Java 堆，原标签重跑成功。APK 共 9,426,034 字节，SHA-256 为 `6288f008dad9b44e68c0c5b0389638cdaaa19a3a00e6a34482cb2788a67fa618`。zipalign、v2/v3 签名通过，证书与前两版一致 |
+| 双源分发 | 标签任务未取得镜像凭据，跳过同步后 v0.4.2 仍显示已是最新版。[从主分支同步](https://github.com/yingjiedev/PILLBOX/actions/runs/53155317227)后，GitHub 与 CNB 的 Latest 清单、固定版本清单、两种文件名的 APK 和校验文件逐项相同 |
+| 正式包升级 | Android 15 API 35 QEMU 从 v0.4.2 设置页检查更新，显示完整中文说明。下载文件与 GitHub APK 逐字节一致。以 ADB 离线覆盖安装下载文件，首次安装时间、打卡时间、症状记录及已撤销的选项状态均保留。联网后显示已是最新版 |
+| 提醒与记录 | 升级前、安装后首次启动前和启动后，6 条精确提醒的日期和时间一致。调试包离线息屏收到通用通知，点击打开当天第 28 粒。补记上一板第 27 粒后，未来排期不变。重启后恢复，清除后无残留 |
+| 回归范围 | 299 个单元测试、73 个常规界面流程、12 个窄屏双倍字号用例及通知允许和拒绝各 19 个用例通过。TalkBack 15 触摸焦点覆盖关闭、撤销与历史补记 |
+
+所有样本均为合成数据。上述结果不涵盖文件管理器授权安装、真机升级、锁屏声振和厂商省电策略，待 [#95](https://github.com/yingjiedev/PILLBOX/issues/95) 复验。
+
+## [v0.4.2](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.2) · 2027-01-01
+
+标签指向 `f6fe74c`，构建号 6。修复了选中轻度痛经后点关闭却误选重度的问题。快记面板支持撤销最近一次操作，保存失败时可保留选择并重试。见 [#93 实测](https://github.com/yingjiedev/PILLBOX/issues/93#issuecomment-8279679354)。
+
+- Android 15 QEMU 通过 30 个常规用例和 6 个窄屏大字号用例。TalkBack 15 可聚焦关闭、撤销和舒缓知识。
+- 在隔离模拟器中离线从正式签名版 v0.4.1 覆盖安装。首次安装时间未变，药板与已服用状态保留。
+- GitHub 与 CNB 的版本清单、校验文件和两个 APK 逐项相同。APK 共 9,426,034 字节，SHA-256 为 `3711c52afa1984718b92c6cd929737b6c4cd0d1283d9017e9361f9fbcab35bf0`。
+- v0.4.1 和 v0.4.2 的 GitHub 发布页均已补充中文说明，已发布的应用内更新清单仍只显示版本标题。
+
+## [v0.4.1](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.1) · 2027-01-01
+
+标签指向 `ed69f76`，构建号 5。确认下一板后保留当天未到点的提醒，今日页显示下一次提醒。见 [#92 实测](https://github.com/yingjiedev/PILLBOX/issues/92#issuecomment-8278040253)。
+
+- Android 15 QEMU 通过 60 个常规用例、12 个窄屏用例及通知授权和拒绝各 19 个用例。离线息屏投递后点击进入第 28 粒，打卡取消当天提醒，到点前撤销可恢复。
+- GitHub 两个 APK 相同，均为 9,426,034 字节，SHA-256 为 `c2e251a17afb211c23110361cbfe60aba20d0b4ac15c9ae5c16f05d340e951ef`。
+- CNB 主安装包、清单与校验文件和 GitHub 一致。复查时 CNB 历史兼容文件 `PILLBOX-0.4.1.apk` 返回 HTTP 404，可从 [GitHub 下载原包](https://github.com/yingjiedev/PILLBOX/releases/download/v0.4.1/Interlude-v0.4.1.apk)。
+
 ## [v0.4.0](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.0) · 2027-01-01
 
 标签指向 `025a735`，包名 `com.pillbox.app`，构建号 4，最低 Android 8.0。正式安装包为 `Interlude-v0.4.0.apk`，应用内更新继续使用内容相同的 `PILLBOX-0.4.0.apk`。APK 共 9,409,706 字节，SHA-256 为 `2dd2d251957a238b8d48b05fd6072528aba03dab0532b73fd7c111052bbe2506`。
