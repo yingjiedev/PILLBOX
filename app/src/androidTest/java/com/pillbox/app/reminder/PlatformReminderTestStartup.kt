@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.pillbox.app.PillboxApplication
+import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.store.StorageState
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -32,7 +33,7 @@ internal fun awaitPlatformReminderTestStartup(context: Context) {
         }
     }
     assertEquals("Medication storage available before isolated test", StorageState.SAVED, app.pillbox.storageState.value)
-    assertEquals("Focus storage available before isolated test", StorageState.SAVED, app.focus.storageState.value)
+    assertEquals("Focus storage available before isolated test", FocusStorageState.SAVED, app.focus.storageState.value)
 
     val workManager = WorkManager.getInstance(app)
     val deadline = SystemClock.elapsedRealtime() + 15_000
