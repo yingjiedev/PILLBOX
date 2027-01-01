@@ -49,7 +49,7 @@ class ReminderPermissionRaceTest {
         val time = LocalTime.of(21, 0)
         alarms.successfulExactCallsBeforeRejection = 1
 
-        scheduler.schedule(ReminderPlan(true, time, "test-board", dates))
+        scheduler.schedule(ReminderPlan(true, time, dates.associateWith { "test-board" }))
 
         assertEquals(2, alarms.exactAttempts)
         assertAlarms(dates, time, exact = false)
@@ -80,7 +80,11 @@ class ReminderPermissionRaceTest {
 
         val tomorrow = today.plusDays(1)
         assertTrue(pillbox.startNextBoard(board.id, tomorrow) is WriteResult.Ok)
-        val nextDates = (1L..6L).map(today::plusDays)
+        val nextDates = (0L..6L).map(today::plusDays)
+        assertAlarms(nextDates, earlier, exact = false)
+        assertTrue(pillbox.markTaken(today) is WriteResult.Ok)
+        assertAlarms(nextDates.drop(1), earlier, exact = false)
+        assertTrue(pillbox.undo(today) is WriteResult.Ok)
         assertAlarms(nextDates, earlier, exact = false)
 
         alarms.successfulExactCallsBeforeRejection = null
@@ -116,7 +120,7 @@ class ReminderPermissionRaceTest {
         val today = clock.today()
         val tomorrow = today.plusDays(1)
         val time = LocalTime.of(21, 0)
-        val plan = ReminderPlan(true, time, "synthetic", listOf(today, tomorrow))
+        val plan = ReminderPlan(true, time, mapOf(today to "old", tomorrow to "new"))
         scheduler.schedule(plan)
         clock.instant = today.atTime(time).toInstant(ZoneOffset.UTC)
         var deliveries = 0
@@ -137,7 +141,7 @@ class ReminderPermissionRaceTest {
         assertEquals(setOf(today.toEpochDay(), tomorrow.toEpochDay()), state.cleanupDates())
 
         // 打卡后撤销已发通知，再撤销打卡也不重复提醒。
-        reopened.schedule(plan.copy(dates = listOf(tomorrow)))
+        reopened.schedule(plan.copy(boardIdsByDate = plan.boardIdsByDate - today))
         assertEquals(setOf(tomorrow.toEpochDay()), state.cleanupDates())
         reopened.schedule(plan)
         assertAlarms(listOf(tomorrow), time, exact = true)
@@ -175,11 +179,11 @@ class ReminderPermissionRaceTest {
         val dates = (0L..3L).map(start::plusDays)
         val time = LocalTime.of(21, 0)
         alarms.failExactAttempt = 3
-        val result = runCatching { scheduler.schedule(ReminderPlan(true, time, "synthetic", dates)) }
+        val result = runCatching { scheduler.schedule(ReminderPlan(true, time, dates.associateWith { "synthetic" })) }
         assertTrue(result.isFailure)
         assertAlarms(dates.take(2), time, exact = true)
         val reopened = PlatformReminderScheduler(context, clock, alarms = alarms)
-        reopened.schedule(ReminderPlan(true, time, "new-synthetic", listOf(clock.today())))
+        reopened.schedule(ReminderPlan(true, time, mapOf(clock.today() to "new-synthetic")))
         assertAlarms(listOf(clock.today()), time, exact = true)
     }
 

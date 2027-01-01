@@ -208,14 +208,24 @@ class PillboxService(
 
     override fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan? {
         val data = records
-        val board = data.currentBoard() ?: return null
+        val current = data.currentBoard() ?: return null
         val settings = data.reminderSettings
         val time = settings.time?.takeIf { settings.enabled } ?: return null
-        val first = maxOf(from, clock.today())
-        val completed = data.logs.filter { it.boardId == board.id }.mapTo(mutableSetOf()) { it.date }
-        val dates = (1..board.pillCount).mapNotNull(board::dateOf)
-            .filter { it in first..through && it !in completed }
-        return ReminderPlan(enabled = true, time = time, boardId = board.id, dates = dates)
+        val today = clock.today()
+        val first = maxOf(from, today)
+        val byDate = buildMap {
+            // 板末提前确认下一板后，今天仍归上一板。只带入可写的当天，避免时钟回拨重排历史。
+            if (today in first..through && current.startDate > today) {
+                val slot = data.todaySlot(today)
+                if (slot != null && slot.editable && slot.log == null) put(today, slot.boardId)
+            }
+            val completed = data.logs.filter { it.boardId == current.id }.mapTo(mutableSetOf()) { it.date }
+            for (index in 1..current.pillCount) {
+                val date = checkNotNull(current.dateOf(index))
+                if (date in first..through && date !in completed) put(date, current.id)
+            }
+        }
+        return ReminderPlan(enabled = true, time = time, boardIdsByDate = byDate)
     }
 
     override fun refreshReminders() = onRemindersChanged()

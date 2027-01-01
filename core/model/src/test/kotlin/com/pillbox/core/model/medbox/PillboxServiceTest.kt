@@ -171,7 +171,7 @@ class PillboxServiceTest {
         val board = module.createBoard(start, 1).value()
         module.markTaken(clock.today()).value()
         val plan = checkNotNull(module.reminderPlan(start, through))
-        assertEquals(board.id, plan.boardId)
+        assertEquals(setOf(board.id), plan.boardIdsByDate.values.toSet())
         assertEquals(listOf(clock.today().plusDays(1), through), plan.dates)
         module.undo(clock.today()).value()
         assertEquals(clock.today(), module.reminderPlan(start, through)?.dates?.first())

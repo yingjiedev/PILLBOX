@@ -310,8 +310,7 @@ class ReminderSchedulerTest {
     private fun plan(dates: List<LocalDate>) = ReminderPlan(
         enabled = true,
         time = LocalTime.of(21, 0),
-        boardId = "brd_a",
-        dates = dates,
+        boardIdsByDate = dates.associateWith { "brd_a" },
     )
 
     private fun notificationId(date: LocalDate): Int = date.toEpochDay().toInt() and 0x7FFFFFFF
