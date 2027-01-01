@@ -87,5 +87,14 @@
       "expected": 32,
       "classes": "com.pillbox.core.data.PillboxSchemaTest,com.pillbox.core.data.PillboxStorageClearTest,com.pillbox.core.data.RoomFocusStorePersistenceTest,com.pillbox.core.data.RoomPeriodStorePersistenceTest,com.pillbox.core.data.RoomPillboxStorePersistenceTest,com.pillbox.core.data.RoomStoreTest"
     }
-  ]
+  ],
+  "narrow": {
+    "health": "com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible",
+    "health-focus": "com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp",
+    "settings-update": "com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest",
+    "reminder-flow": "com.pillbox.app.reminder.ReminderRetryFlowTest",
+    "focus-storage": "com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens",
+    "today": "com.pillbox.app.navigation.TodayFlowTest#narrowLargeTextStacksTheCardsAndKeepsPillTypeVisible",
+    "period-medbox": "com.pillbox.app.navigation.PeriodSymptomFlowTest#fillsAndClearsOneSymptomWithoutTouchingTheOthers"
+  }
 }

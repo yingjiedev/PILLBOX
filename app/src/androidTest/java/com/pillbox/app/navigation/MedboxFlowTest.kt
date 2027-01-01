@@ -129,7 +129,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("实际服用 2026-12-07 10:00:00").assertIsDisplayed()
         tap("关闭")
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("优思悦 · 第 13 粒").assertIsDisplayed()
+        compose.onNodeWithText("第 13 粒 · 活性片").assertIsDisplayed()
         compose.onNodeWithText("已服用").assertIsDisplayed()
         compose.onNodeWithText("10:00").assertIsDisplayed()
 
@@ -140,7 +140,7 @@ class MedboxFlowTest {
         tap("关闭")
         compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.TODAY)
-        compose.onNodeWithText("未记录").assertIsDisplayed()
+        compose.onNodeWithText("今日未记录").assertIsDisplayed()
     }
 
     @Test
@@ -323,6 +323,7 @@ class MedboxFlowTest {
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("返回原页面").performClick()
         compose.onNodeWithText("用药知识").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("medication-knowledge")
         assertEquals(before, store.records.value)
         compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
     }

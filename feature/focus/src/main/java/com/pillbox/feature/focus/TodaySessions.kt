@@ -1,7 +1,6 @@
 package com.pillbox.feature.focus
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,7 +15,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -37,6 +34,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -106,7 +105,7 @@ private fun TodaySessionsHeader(summary: FocusTodaySummary, onViewHistory: () ->
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("今日专注", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            Text("今日专注", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Text(
                 text = if (showTotal) "${summary.sessionCount} 段 · $duration" else "${summary.sessionCount} 段",
                 modifier = Modifier.clearAndSetSemantics {
@@ -116,13 +115,10 @@ private fun TodaySessionsHeader(summary: FocusTodaySummary, onViewHistory: () ->
                 color = PillboxColor.OnSurfaceVariant,
             )
         }
-        Row(
-            modifier = Modifier.clickable(role = Role.Button, onClick = onViewHistory).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("查看记录", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = PillboxColor.OnSurfaceVariant)
-        }
+        PillboxButton(
+            "查看记录", onViewHistory, style = PillboxButtonStyle.Text,
+            trailingIcon = Icons.Outlined.ChevronRight,
+        )
     }
 }
 

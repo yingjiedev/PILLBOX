@@ -38,18 +38,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.PillboxPageTitle
+import com.pillbox.core.designsystem.component.pageDateLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val WingColor = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.35f) })
+private val WingColor = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.86f) })
 
 @Composable
 internal fun TodayHeader(
@@ -63,10 +63,7 @@ internal fun TodayHeader(
         Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "今日", Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium),
-        )
+        PillboxPageTitle("今日", Modifier.weight(1f))
         IconButton(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
         IconButton(onQuick) { Icon(Icons.Outlined.Add, "快速记录") }
     }
@@ -97,8 +94,8 @@ internal fun TodayHeader(
         ) {
             if (largeText) {
                 Text(
-                    "$month${day}日  $weekday", Modifier.weight(1f, fill = false).clearAndSetSemantics {},
-                    style = MaterialTheme.typography.titleLarge,
+                    today.pageDateLabel(), Modifier.weight(1f, fill = false).clearAndSetSemantics {},
+                    style = MaterialTheme.typography.bodyLarge, color = PillboxColor.OnSurfaceVariant,
                 )
                 Icon(Icons.Default.KeyboardArrowDown, null)
             } else {

@@ -2,13 +2,10 @@ package com.pillbox.feature.period
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,17 +29,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.label
@@ -105,16 +102,15 @@ internal fun PeriodDayCard(
                 ) {
                     Text("该日没有出血记录。", style = MaterialTheme.typography.bodyMedium,
                         color = PillboxColor.OnSurfaceVariant)
-                    TextButton(
+                    PillboxButton(
+                        text = "记录开始日",
                         onClick = onStart,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        style = PillboxButtonStyle.Text,
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        modifier = Modifier.semantics {
                             onClick(label = "开始于 ${formatFullDay(date)}", action = null)
                         },
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Text("记录开始日", color = PillboxColor.JournalRose)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = PillboxColor.JournalRose)
-                    }
+                    )
                 }
             }
         } else {
@@ -134,26 +130,20 @@ internal fun PeriodDayCard(
             }
         }
         if (!readOnly) {
-            HorizontalDivider(Modifier.padding(top = 8.dp), color = PillboxColor.JournalAction.copy(alpha = .25f))
+            HorizontalDivider(Modifier.padding(top = 8.dp), color = PillboxColor.Divider)
             FlowRow(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(if (date == today) "今日状态" else "当天状态", Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium)
-                Box(
-                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onSymptoms),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "记症状",
-                        Modifier.background(PillboxColor.JournalRose, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
-                }
+                    style = MaterialTheme.typography.titleLarge)
+                PillboxButton(
+                    text = "记症状",
+                    onClick = onSymptoms,
+                    style = PillboxButtonStyle.Text,
+                    trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                )
             }
             SymptomSummary(symptom)
         }
@@ -201,23 +191,21 @@ private fun IntervalRow(
     ) {
         Column {
             Text("出血第 ${date.toEpochDay() - interval.startDate.toEpochDay() + 1} 天",
-                style = MaterialTheme.typography.headlineMedium, color = PillboxColor.OnSurface)
+                style = MaterialTheme.typography.titleLarge, color = PillboxColor.OnSurface)
             Text(label, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.JournalInk)
         }
         if (date <= today) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (end == null) {
-                    TextButton(
+                    PillboxButton(
+                        text = "记录结束日",
                         onClick = onEnd,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        style = PillboxButtonStyle.Text,
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        modifier = Modifier.semantics {
                             onClick(label = "结束于 ${formatFullDay(date)}", action = null)
                         },
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Text("记录结束日", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.JournalRose)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                            Modifier.size(20.dp), tint = PillboxColor.JournalRose)
-                    }
+                    )
                 }
                 if (editInline) EditButton(onEdit)
             }
@@ -228,7 +216,7 @@ private fun IntervalRow(
 @Composable
 private fun SymptomSummary(symptom: SymptomDay?) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        // 以最长的“未填写”预留等宽列，切换日期不会因内容长短而换行。
+        // 为“无痛经”等三字取值预留等宽列，切换日期时保持列数稳定。
         val width = with(LocalDensity.current) { 16.sp.toDp() * 3 + 12.dp }
         val columns = if (maxWidth >= width * 4) 4 else 2
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -244,10 +232,11 @@ private fun SymptomSummary(symptom: SymptomDay?) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(field.label, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceVariant)
-                            Text(value ?: "未填写", style = MaterialTheme.typography.bodyLarge,
-                                fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
-                                color = PillboxColor.OnSurface)
+                            Text(field.label, style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium, color = PillboxColor.OnSurfaceVariant)
+                            Text(value ?: "-", style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (value == null) FontWeight.Medium else FontWeight.SemiBold,
+                                color = if (value == null) PillboxColor.OnSurfaceVariant else PillboxColor.OnSurface)
                         }
                     }
                 }

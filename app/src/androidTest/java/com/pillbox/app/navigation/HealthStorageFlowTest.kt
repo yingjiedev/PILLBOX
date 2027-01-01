@@ -65,17 +65,17 @@ class HealthStorageFlowTest {
     fun recoverIndependentlyWithoutEmptyHistoryOrUnconfirmedEstimates() {
         launch()
         absent("创建药板")
-        absent("暂无记录")
+        absent("暂无出血记录")
         show("本次 25 分钟")
         show("开始专注")
         show("重试经期").assertHeightIsAtLeast(48.dp).performClick()
-        show("暂无记录")
+        show("暂无出血记录")
         open(PillboxTab.PERIOD)
         show("经期或药盒记录暂时无法读取，恢复后会重新估算。")
         show("重试药盒").assertHeightIsAtLeast(48.dp).performClick()
         show("服药期间暂不估算。")
         open(PillboxTab.TODAY)
-        show("优思悦 · 第 13 粒")
+        show("第 13 粒 · 活性片")
         absent("重试药盒")
     }
 

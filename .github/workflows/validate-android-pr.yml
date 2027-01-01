@@ -16,6 +16,9 @@ on:
       - '.github/scripts/android-test-matrix.*'
       - '.github/scripts/check_release_apk.py'
       - '.github/scripts/test_check_release_apk.py'
+      - '.github/scripts/signed-upgrade-smoke.sh'
+      - '.github/scripts/android_upgrade_smoke.py'
+      - '.github/workflows/release-android-tag.yml'
       - 'scripts/**'
 
 permissions:
@@ -81,6 +84,13 @@ jobs:
           "$tools/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-badging.txt
           "$tools/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-certificate.txt
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-sha256.txt
+      - name: Rehearse v0.3.0 to v0.4.0 upgrade with a disposable certificate
+        if: steps.matrix.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          if grep -q '^ *versionName = "0.4.0"$' app/build.gradle.kts; then
+            bash .github/scripts/signed-upgrade-smoke.sh rehearsal app/build/outputs/apk/release/app-release-unsigned.apk app/build/reports/upgrade-rehearsal.txt
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -252,31 +262,16 @@ jobs:
             python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n", sys.argv[1]' "$RUNNER_TEMP/health-qa/$name.png"
           done
       - name: Narrow viewport and enlarged text
-        if: startsWith(matrix.group, 'health') || matrix.group == 'settings-update' || matrix.group == 'reminder-flow' || matrix.group == 'focus-storage'
+        if: matrix.narrow_expected > 0
         env:
-          GROUP: ${{ matrix.group }}
+          narrow_classes: ${{ matrix.narrow_classes }}
+          narrow_expected: ${{ matrix.narrow_expected }}
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           "$adb" shell wm size 640x1440
           "$adb" shell settings put system font_scale 2.0
           "$adb" shell am force-stop com.pillbox.app.debug
-          if [[ "$GROUP" == health-focus ]]; then
-            narrow_classes='com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp'
-            narrow_expected=2
-          elif [[ "$GROUP" == settings-update ]]; then
-            narrow_classes='com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest'
-            narrow_expected=17
-          elif [[ "$GROUP" == reminder-flow ]]; then
-            narrow_classes='com.pillbox.app.reminder.ReminderRetryFlowTest'
-            narrow_expected=9
-          elif [[ "$GROUP" == focus-storage ]]; then
-            narrow_classes='com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens'
-            narrow_expected=2
-          else
-            narrow_classes='com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible'
-            narrow_expected=4
-          fi
           "$adb" shell am instrument -w -r -e class "$narrow_classes" com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation-narrow.txt"
           grep -Eq "^OK \\(${narrow_expected} tests\\)" "$RUNNER_TEMP/instrumentation-narrow.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$RUNNER_TEMP/instrumentation-narrow.txt"

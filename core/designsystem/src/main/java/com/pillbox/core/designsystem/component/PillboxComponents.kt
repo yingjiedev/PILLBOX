@@ -3,10 +3,11 @@ package com.pillbox.core.designsystem.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,9 +39,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,12 +49,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-/**
- * 页面标题。
- *
- * 设计稿使用 30sp 粗标题与一行浅色说明，右侧放圆形操作入口。
- */
+val PageHeaderTopInset = 4.dp
+
+private val pageDateFormat = DateTimeFormatter.ofPattern("M月d日  E", Locale.CHINA)
+
+fun LocalDate.pageDateLabel(): String = format(pageDateFormat)
+
+/** 四个主页面共用标题行高。即使没有右侧按钮，也与 48 dp 的操作区居中对齐。 */
+@Composable
+fun PillboxPageTitle(title: String, modifier: Modifier = Modifier) {
+    Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        Text(
+            text = title,
+            modifier = Modifier.width(IntrinsicSize.Max).semantics { heading() },
+            style = MaterialTheme.typography.headlineLarge,
+            color = PillboxColor.OnSurface,
+        )
+    }
+}
+
 @Composable
 fun PillboxPageHeader(
     title: String,
@@ -67,17 +89,13 @@ fun PillboxPageHeader(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = PillboxColor.OnSurface,
-                )
+                PillboxPageTitle(title)
                 titleAction?.invoke()
             }
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = PillboxColor.OnSurfaceVariant,
                 )
             }
@@ -86,7 +104,7 @@ fun PillboxPageHeader(
     }
 }
 
-/** 任务卡与悬浮导航使用同一层柔和的紫色投影。 */
+/** 浮层使用轻微投影。 */
 fun Modifier.pillboxShadow(shape: Shape): Modifier = dropShadow(
     shape,
     Shadow(radius = 9.dp, color = PillboxColor.SurfaceShadow, offset = DpOffset(0.dp, 4.dp)),
@@ -110,14 +128,14 @@ fun PillboxPageBackground(
                 1f to if (journal) PillboxColor.JournalBottom else PillboxColor.BackgroundBottom,
             )
             val glow = Brush.radialGradient(
-                listOf(if (journal) Color(0x55FFCAEB) else PillboxColor.BackgroundGlow, Color.Transparent),
+                listOf(if (journal) Color(0x36F6C9DB) else PillboxColor.BackgroundGlow, Color.Transparent),
                 center = Offset(w * (if (journal) .30f else .86f), h * .13f),
                 radius = (w * .86f).coerceAtLeast(1f),
             )
             // 页头淡粉色晕染沿对角线展开，给左侧深色日期保留浅底。
             val bloom = if (journal) List(6) { i ->
                 Brush.radialGradient(
-                    listOf(Color(0x24FF9DD2), Color.Transparent),
+                    listOf(Color(0x15F399BD), Color.Transparent),
                     center = Offset(w * (.04f + .092f * i), h * (.32f - .065f * i)),
                     radius = w * if (i % 2 == 0) .13f else .20f,
                 )
@@ -239,66 +257,56 @@ fun PillboxSegmented(
     }
 }
 
-/** 主按钮。 */
+enum class PillboxButtonStyle { Primary, Secondary, Text }
+
+/** 48 dp 是可见按钮的最小高度。宽度由页面决定，文字放大时允许换行。 */
+@Composable
+fun PillboxButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: PillboxButtonStyle = PillboxButtonStyle.Primary,
+    trailingIcon: ImageVector? = null,
+) {
+    val background = when (style) {
+        PillboxButtonStyle.Primary -> PillboxColor.Accent
+        PillboxButtonStyle.Secondary -> PillboxColor.AccentContainer
+        PillboxButtonStyle.Text -> Color.Transparent
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.small,
+        elevation = null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = background,
+            contentColor = if (style == PillboxButtonStyle.Primary) PillboxColor.OnAccent else PillboxColor.Accent,
+        ),
+        contentPadding = PaddingValues(
+            horizontal = if (style == PillboxButtonStyle.Text) 0.dp else 12.dp,
+            vertical = 8.dp,
+        ),
+    ) {
+        Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        if (trailingIcon != null) Icon(trailingIcon, null, Modifier.padding(start = 4.dp).size(20.dp))
+    }
+}
+
 @Composable
 fun PillboxPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = PillboxColor.Action,
-    contentColor: Color = PillboxColor.OnAction,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(CircleShape)
-            .then(
-                if (enabled) {
-                    Modifier
-                        .background(containerColor)
-                        .clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier.background(PillboxColor.Outline).semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        disabled()
-                    }
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (enabled) contentColor else PillboxColor.OnSurfaceMuted,
-        )
-    }
+    PillboxButton(text, onClick, modifier.fillMaxWidth(), enabled)
 }
 
-/** 二级按钮：描边胶囊，用于「去设置」「去药盒」这类跳转。 */
 @Composable
-fun PillboxSecondaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(PillboxColor.Background)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = PillboxColor.OnAccentContainer,
-        )
-    }
+fun PillboxSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    PillboxButton(text, onClick, modifier.fillMaxWidth(), style = PillboxButtonStyle.Secondary)
 }
 
 @Composable

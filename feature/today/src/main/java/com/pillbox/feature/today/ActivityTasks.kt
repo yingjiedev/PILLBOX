@@ -6,16 +6,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.EntrySymbol
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusTodaySummary
@@ -26,17 +25,23 @@ import com.pillbox.core.model.today.canStart
 import java.time.LocalDate
 
 @Composable
-internal fun PeriodTask(summary: PeriodTodaySummary, today: LocalDate, onOpen: () -> Unit, onRecord: () -> Unit) {
+internal fun PeriodTask(
+    modifier: Modifier,
+    summary: PeriodTodaySummary,
+    today: LocalDate,
+    onOpen: () -> Unit,
+    onRecord: () -> Unit,
+) {
     fun day(date: LocalDate): String {
         val year = if (date.year == today.year) "" else "${date.year}年"
         return "$year${date.monthValue}月${date.dayOfMonth}日"
     }
     val empty = summary == PeriodTodaySummary.NoRecord
-    TaskRow(
-        Icons.Outlined.WaterDrop, "经期", onOpen,
+    ActivityCard(
+        modifier, EntrySymbol.Period, "经期", onOpen,
         summary = {
             when (summary) {
-                PeriodTodaySummary.NoRecord -> Text("暂无记录")
+                PeriodTodaySummary.NoRecord -> Text("暂无出血记录")
                 is PeriodTodaySummary.Bleeding -> {
                     Text("出血第 ${summary.dayIndex} 天")
                     Text("${day(summary.startedOn)}开始")
@@ -55,24 +60,27 @@ internal fun PeriodTask(summary: PeriodTodaySummary, today: LocalDate, onOpen: (
             }
         },
     ) {
-        TaskAction(if (empty) "记录出血" else "查看记录", if (empty) onRecord else onOpen, Icons.Outlined.ChevronRight)
+        TaskLink(
+            if (empty) "记录出血" else "查看记录", if (empty) onRecord else onOpen,
+            Icons.Outlined.ChevronRight, Modifier.fillMaxWidth(),
+        )
     }
 }
 
 @Composable
-internal fun FocusTask(summary: FocusTodaySummary, onOpen: () -> Unit, onStart: () -> Unit) {
-    TaskRow(
-        Icons.Outlined.Timer, "专注", onOpen,
+internal fun FocusTask(modifier: Modifier, summary: FocusTodaySummary, onOpen: () -> Unit, onStart: () -> Unit) {
+    ActivityCard(
+        modifier, EntrySymbol.Focus, "专注", onOpen,
         summary = {
             if (summary.canStart) Text("本次 ${FocusPreset.QUICK_START_SECONDS / 60} 分钟")
             Text("今日 ${formatDuration(summary.totalSeconds)}")
         },
     ) {
         if (summary.canStart) {
-            TaskAction("开始专注", onStart, Icons.Filled.PlayArrow, primary = true)
+            TaskLink("开始专注", onStart, Icons.Outlined.PlayArrow, Modifier.fillMaxWidth())
         } else {
             val label = if (summary.running?.state == RunningState.PAUSED) "已暂停" else "进行中"
-            TaskAction(label, onOpen, Icons.Outlined.ChevronRight)
+            TaskLink(label, onOpen, Icons.Outlined.ChevronRight, Modifier.fillMaxWidth())
         }
     }
 }

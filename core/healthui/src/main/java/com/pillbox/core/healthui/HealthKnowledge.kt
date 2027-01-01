@@ -22,12 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Medication
-import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -62,7 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.pillbox.core.designsystem.R as DesignR
+import com.pillbox.core.designsystem.component.EntrySymbol
+import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.health.BundledHealthContent
 import com.pillbox.core.model.health.HealthCard
@@ -91,11 +87,11 @@ private val HealthTopic.subtitle: String get() = when (this) {
     HealthTopic.RELAX -> "按需了解呼吸与放松知识"
 }
 
-private val HealthTopic.icon: ImageVector get() = when (this) {
-    HealthTopic.PAIN -> Icons.Outlined.AutoStories
-    HealthTopic.PERIOD -> Icons.Outlined.WaterDrop
-    HealthTopic.MEDICATION -> Icons.Outlined.Medication
-    HealthTopic.RELAX -> Icons.Outlined.Spa
+private val HealthTopic.icon: EntrySymbol get() = when (this) {
+    HealthTopic.PAIN -> EntrySymbol.Symptoms
+    HealthTopic.PERIOD -> EntrySymbol.Period
+    HealthTopic.MEDICATION -> EntrySymbol.MedicationGuide
+    HealthTopic.RELAX -> EntrySymbol.Relaxation
 }
 
 /**
@@ -125,23 +121,16 @@ fun HealthKnowledgeEntry(
         modifier.fillMaxWidth().heightIn(min = 52.dp)
             .clip(RoundedCornerShape(10.dp)).focusRequester(focusRequester)
             .clickable(role = Role.Button, onClickLabel = "阅读健康知识") { open = true }
-            .padding(vertical = 5.dp),
+            .padding(horizontal = 5.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(width = 40.dp, height = 38.dp), contentAlignment = Alignment.Center) {
-            Image(
-                painterResource(DesignR.drawable.journal_wash), null,
-                modifier = Modifier.size(width = 40.dp, height = 30.dp),
-                contentScale = ContentScale.FillBounds, alpha = .57f,
-            )
-            Icon(topic.icon, null, Modifier.size(23.dp), tint = Rose)
-        }
+        PillboxEntryIcon(topic.icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(topic.title, color = Rose, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(topic.title, color = PillboxColor.OnSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(topic.subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Rose)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Muted)
     }
     if (open) {
         HealthKnowledgeDialog(topic, today, onDismiss = { restoreFocus = true; open = false })

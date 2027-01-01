@@ -18,7 +18,7 @@ jobs:
     environment: android-release
     permissions:
       contents: write
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,6 +81,18 @@ jobs:
             printf 'PILLBOX %s\n' "$TAG" > "$notes"
           fi
           node scripts/prepare-android-update.mjs "$apk" "$notes"
+      - name: Verify official v0.3.0 to v0.4.0 upgrade before publishing
+        if: github.ref_name == 'v0.4.0'
+        run: |
+          set -euo pipefail
+          bash .github/scripts/signed-upgrade-smoke.sh official "$RUNNER_TEMP/pillbox-release/PILLBOX-0.4.0.apk" "$RUNNER_TEMP/pillbox-official-upgrade.txt"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref_name == 'v0.4.0'
+        with:
+          name: v0.4.0-official-upgrade-report
+          path: ${{ runner.temp }}/pillbox-official-upgrade.txt
+          if-no-files-found: warn
+          retention-days: 7
       - name: Publish GitHub Release and update assets
         env:
           TAG: ${{ github.ref_name }}

@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -99,17 +100,43 @@ class ReminderSchedulerTest {
         assertEquals(setOf(fixtureDay.plusDays(2).toEpochDay()), state.scheduledDates())
     }
 
-    private fun posted() = NotificationManagerCompat.from(context).activeNotifications
+    private fun channelNotifications() = NotificationManagerCompat.from(context).activeNotifications
         .filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
 
-    private fun awaitCount(expected: Int, requiredTag: String? = null) {
-        fun ready() = posted().let { notifications ->
-            notifications.size == expected && (requiredTag == null || notifications.any { it.tag == requiredTag })
+    // System auto-group summaries are not app reminder deliveries. Keep exact
+    // identity, count and timeout checks on every actual child; clear all raw
+    // notifications (including any summary) when the fixture is withdrawn.
+    private fun posted() = channelNotifications().filterNot {
+        it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+    }
+
+    private fun awaitPosted(expected: Map<Pair<String?, Int>, Long>) {
+        fun ready(): Boolean {
+            val children = posted()
+            return children.size == expected.size &&
+                children.associate { (it.tag to it.id) to it.notification.timeoutAfter } == expected &&
+                (expected.isNotEmpty() || channelNotifications().isEmpty())
         }
         val deadline = SystemClock.elapsedRealtime() + 2_000
         while (!ready() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(25)
-        assertTrue("Expected $expected daily notifications, required tag $requiredTag", ready())
+        if (expected.size == 2 && ready()) {
+            val settleDeadline = SystemClock.elapsedRealtime() + 750
+            while (SystemClock.elapsedRealtime() < settleDeadline) {
+                assertTrue("Both real daily notifications survive system grouping", ready())
+                SystemClock.sleep(25)
+            }
+        }
+        Log.i("ReminderSchedulerTest", "expected=$expected actual=" + channelNotifications().joinToString {
+            "id=${it.id},tag=${it.tag},flags=${it.notification.flags},timeout=${it.notification.timeoutAfter}," +
+                "summary=${it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0}"
+        })
+        val children = posted()
+        assertEquals(expected.size, children.size)
+        assertEquals(expected, children.associate { (it.tag to it.id) to it.notification.timeoutAfter })
+        if (expected.isEmpty()) assertTrue("No orphan group summary", channelNotifications().isEmpty())
     }
+
+    private val trialIdentity = ReminderNotifier.CHANNEL_ID to 1
 
     @Test
     fun trialIsPrivateAndDoesNotConsumeOrReplaceDailyReminder() {
@@ -119,11 +146,11 @@ class ReminderSchedulerTest {
             scheduler.schedule(plan(listOf(date)))
             if (scheduler.permissionState() != PermissionState.GRANTED || scheduler.notificationChannel() == null) {
                 assertTrue(!scheduler.sendTest())
-                awaitCount(0)
+                awaitPosted(emptyMap())
                 return
             }
             assertTrue(scheduler.sendTest())
-            awaitCount(1)
+            awaitPosted(mapOf(trialIdentity to 10_000L))
             val trial = posted().single().notification
             assertEquals(Notification.VISIBILITY_PRIVATE, trial.visibility)
             assertEquals(10_000L, trial.timeoutAfter)
@@ -141,12 +168,12 @@ class ReminderSchedulerTest {
             }
             assertEquals(setOf(day), state.notifiedDates())
             assertTrue(scheduler.sendTest())
-            awaitCount(2)
+            awaitPosted(mapOf(trialIdentity to 10_000L, (null to notificationId(date)) to 0L))
             assertNotNull(posted().single { it.id == notificationId(date) }.notification.contentIntent)
             assertEquals(setOf(day), state.notifiedDates())
         } finally {
             scheduler.cancelAll()
-            awaitCount(0)
+            awaitPosted(emptyMap())
         }
     }
 
@@ -170,12 +197,12 @@ class ReminderSchedulerTest {
         if (sent) {
             try {
                 assertTrue(scheduler.sendTest())
-                awaitCount(1, requiredTag = ReminderNotifier.CHANNEL_ID)
+                awaitPosted(mapOf(trialIdentity to 10_000L))
             } finally {
                 scheduler.cancelAll()
             }
         }
-        awaitCount(0)
+        awaitPosted(emptyMap())
     }
 
     @Test

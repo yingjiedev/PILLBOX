@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,9 +35,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillKind
@@ -63,15 +66,12 @@ internal fun BoardRecords(
             Text(
                 if (view.isCurrent) "本板记录" else "已结束的药板",
                 Modifier.semantics { heading() }, color = PillboxColor.OnSurface,
-                fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
             )
-            Row(
-                Modifier.clickable(role = Role.Button, onClick = onShowRecords).heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("全部记录", color = PillboxColor.JournalRose, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = PillboxColor.JournalRose)
-            }
+            PillboxButton(
+                "全部记录", onShowRecords, style = PillboxButtonStyle.Text,
+                trailingIcon = Icons.Outlined.ChevronRight,
+            )
         }
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -156,15 +156,15 @@ private fun RecordCell(slot: PillSlot, today: LocalDate, modifier: Modifier, onC
                     drawCircle(PillboxColor.JournalSelection, r - 3.dp.toPx())
                     drawCircle(PillboxColor.JournalRose.copy(alpha = .45f), r - 3.dp.toPx(), style = Stroke(1.dp.toPx()))
                 }
-                if (actual != null) drawCircle(PillboxColor.JournalRose, r * .76f)
+                if (actual != null) drawCircle(PillboxColor.Recorded, r * .76f)
                 if (unrecorded) {
-                    drawCircle(PillboxColor.Accent, r * .84f, style = Stroke(
+                    drawCircle(PillboxColor.OnSurfaceMuted, r * .84f, style = Stroke(
                         1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
                     ))
                 }
                 if (slot.kind == PillKind.PLACEBO) {
                     val y = center.y + if (current) r + 3.dp.toPx() else r * .84f
-                    drawLine(PillboxColor.Accent, Offset(center.x - r * .7f, y), Offset(center.x + r * .7f, y), 1.6.dp.toPx())
+                    drawLine(PillboxColor.OnSurfaceMuted, Offset(center.x - r * .7f, y), Offset(center.x + r * .7f, y), 1.6.dp.toPx())
                 }
             },
         contentAlignment = Alignment.Center,
@@ -183,10 +183,9 @@ private fun RecordCell(slot: PillSlot, today: LocalDate, modifier: Modifier, onC
 @Composable
 private fun PillKey(label: String, active: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Spacer(Modifier.size(11.dp).drawBehind {
-            if (active) drawCircle(Color(0xFFE785AD))
-            else drawCircle(PillboxColor.Accent, radius = size.minDimension * .44f, style = Stroke(1.dp.toPx()))
-        })
-        Text(label, color = PillboxColor.OnSurfaceVariant, fontSize = 12.sp, lineHeight = 19.sp)
+        Text(
+            label, color = PillboxColor.OnSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            textDecoration = if (active) TextDecoration.None else TextDecoration.Underline,
+        )
     }
 }

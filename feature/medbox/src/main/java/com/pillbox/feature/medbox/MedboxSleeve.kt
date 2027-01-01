@@ -39,12 +39,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
 import kotlin.random.Random
 
 private val Ink = Color(0xFF361121)
-private val Berry = Color(0xFFB41B54)
+private val Berry = PillboxColor.Accent
 
 /** 露出当前粒所在的一排，完整的逐粒操作见下方的本板记录。 */
 @Composable
@@ -64,7 +65,7 @@ internal fun MedboxSleeve(
             Modifier.matchParentSize().padding(top = unit * 135)
                 .dropShadow(
                     RoundedCornerShape(unit * 38),
-                    Shadow(radius = 9.dp, color = Color(0x3FAC3C70), offset = DpOffset(0.dp, 5.dp)),
+                    Shadow(radius = 6.dp, color = Color(0x1CAC3C70), offset = DpOffset(0.dp, 3.dp)),
                 ),
         )
         Spacer(
@@ -161,11 +162,11 @@ private fun Modifier.paperPocket(paper: Brush): Modifier = drawWithCache {
         close()
     }
     val blush = Brush.linearGradient(
-        listOf(Color(0xFFFFE3EC), Color(0xFFFFE9F2), Color(0xFFFFDDEB)), Offset.Zero, Offset(700f, h),
+        listOf(Color(0xFFFFEBF0), Color(0xFFFFE9F2), Color(0xFFFBE3ED)), Offset.Zero, Offset(700f, h),
     )
     // 随文字变大淡出左侧纹样，避免纹线穿过字形。
     val fade = (52f + 123.sp.toPx() / ratio).coerceIn(258f, 655f)
-    val rose = Brush.horizontalGradient(listOf(Color.Transparent, Color(0xC8F45E8E)), fade, fade + 70f)
+    val rose = Brush.horizontalGradient(listOf(Color.Transparent, Color(0x85E46B92)), fade, fade + 70f)
     val waves = engraving()
     onDrawBehind {
         scale(ratio, pivot = Offset.Zero) {
@@ -178,7 +179,7 @@ private fun Modifier.paperPocket(paper: Brush): Modifier = drawWithCache {
                 }
                 translate(top = 2f) { drawPath(pocket, Color.White, style = Stroke(2f)) }
             }
-            drawPath(pocket, Color(0xFFF298B3), style = Stroke(1.5f))
+            drawPath(pocket, Color(0xFFE9B0C1), style = Stroke(1.5f))
         }
     }
 }

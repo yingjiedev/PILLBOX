@@ -31,17 +31,28 @@ for root in (ROOT / "app/src/androidTest", ROOT / "core/data/src/androidTest"):
 selected = set()
 executions = 0
 seen_groups = set()
-for group in groups:
-    if group["group"] in seen_groups:
-        raise ValueError(f"Duplicate group: {group['group']}")
-    seen_groups.add(group["group"])
+narrow_executions = 0
+
+
+def resolve_selectors(selectors):
     tests = []
-    for selector in group["classes"].split(","):
+    for selector in selectors.split(","):
         name, _, method = selector.partition("#")
         available = inventory.get(name)
         if not available or (method and method not in available):
             raise ValueError(f"Unknown instrumentation selector: {selector}")
         tests.extend((name, m) for m in ([method] if method else sorted(available)))
+    if len(tests) != len(set(tests)):
+        raise ValueError(f"Duplicate instrumentation selector: {selectors}")
+    return tests
+
+
+
+for group in groups:
+    if group["group"] in seen_groups:
+        raise ValueError(f"Duplicate group: {group['group']}")
+    seen_groups.add(group["group"])
+    tests = resolve_selectors(group["classes"])
     if len(tests) < group["expected"] or len(tests) != len(set(tests)):
         raise ValueError(f"Unexpected group coverage: {group['group']} {len(tests)}")
     selected.update(tests)
@@ -49,13 +60,22 @@ for group in groups:
     print(f"{group['group']}: {len(tests)} selected")
     # Pin the actual current count rather than allow a run with a truncated test list.
     group["expected"] = len(tests)
+    narrow_classes = CONFIG["narrow"].get(group["group"], "")
+    narrow_tests = resolve_selectors(narrow_classes) if narrow_classes else []
+    if not set(narrow_tests).issubset(tests):
+        raise ValueError(f"Narrow group not part of regular group: {group['group']}")
+    group["narrow_classes"] = narrow_classes
+    group["narrow_expected"] = len(narrow_tests)
+    narrow_executions += len(narrow_tests)
 
 if full:
+    if set(CONFIG["narrow"]) - seen_groups:
+        raise ValueError("Narrow group missing from full regression")
     missing = {(name, m) for name, methods in inventory.items() for m in methods} - selected
     if missing:
         raise ValueError(f"Full regression missing {sorted(missing)}")
 
-print(f"{len(selected)} distinct tests; {executions} normal executions; full={full}")
+print(f"{len(selected)} distinct tests; {executions} normal executions; {narrow_executions} narrow executions; full={full}")
 matrix = json.dumps({"include": groups}, separators=(",", ":"))
 output = os.environ.get("GITHUB_OUTPUT")
 if output:
