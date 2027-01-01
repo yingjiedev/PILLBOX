@@ -22,7 +22,7 @@ async function api(fetcher, address, token, method = 'GET', body, optional = fal
   if (optional && response.status === 404) return null;
   if (!response.ok) throw new Error(`${method} ${new URL(address).hostname} returned HTTP ${response.status}`);
   // A successful CNB update can return HTTP 200 with an empty body.
-  if (method === 'PATCH') {
+  if (method === 'PATCH' || method === 'DELETE') {
     await response.body?.cancel();
     return null;
   }
@@ -234,10 +234,60 @@ export function pushDownloadTag(remote, tag, authEnv = {}) {
   }
 }
 
+// One-time migration, limited to the four releases whose files were verified before dispatch.
+export async function cleanInterlude(token, fetcher = fetch) {
+  const repo = 'InterludeLab/Interlude';
+  const base = `${cnbApi}/${repo}/-/releases`;
+  const digests = [
+    '2dd2d251957a238b8d48b05fd6072528aba03dab0532b73fd7c111052bbe2506',
+    'c2e251a17afb211c23110361cbfe60aba20d0b4ac15c9ae5c16f05d340e951ef',
+    '3711c52afa1984718b92c6cd929737b6c4cd0d1283d9017e9361f9fbcab35bf0',
+    '6288f008dad9b44e68c0c5b0389638cdaaa19a3a00e6a34482cb2788a67fa618',
+  ];
+  for (const [i, digest] of digests.entries()) {
+    const version = `0.4.${i}`;
+    const tag = `v${version}`;
+    const primary = apkName(version);
+    const legacy = `PILLBOX-${version}.apk`;
+    const get = () => api(fetcher, `${base}/tags/${tag}`, token);
+    const read = (name, limit) => readAsset(fetcher, `https://cnb.cool/${repo}/-/releases/download/${tag}/${name}`, cnbHosts, limit);
+    const mirror = await get();
+    if (!mirror.id || mirror.tag_name !== tag || !stable(mirror)) throw new Error(`Unexpected release ${tag}`);
+    const manifest = await read(manifestName, manifestLimit);
+    const info = validateManifest(JSON.parse(manifest.toString()));
+    if (info.versionName !== version || info.sha256 !== digest || sha256(await read(primary, info.size)) !== digest) {
+      throw new Error(`Unexpected Interlude APK ${tag}`);
+    }
+    const duplicate = mirror.assets.find(a => a.name === legacy);
+    if (duplicate && (!duplicate.id || sha256(await read(legacy, info.size)) !== digest)) {
+      throw new Error(`Unexpected duplicate ${tag}`);
+    }
+    const sums = Buffer.from(releaseChecksums(info, manifest));
+    const old = Buffer.from(`${digest}  ${primary}\n${digest}  ${legacy}\n${sha256(manifest)}  ${manifestName}\n`);
+    const current = await read(checksumsName, 1024);
+    if (current.equals(old)) {
+      await upload(fetcher, base, token, mirror.id, { name: checksumsName, bytes: sums }, true);
+    }
+    if (!(await read(checksumsName, 1024)).equals(sums)) throw new Error(`Unexpected checksums ${tag}`);
+    if (duplicate) {
+      await api(fetcher, `${base}/${encodeURIComponent(mirror.id)}/assets/${encodeURIComponent(duplicate.id)}`, token, 'DELETE');
+    }
+    const updated = await get();
+    if (updated.assets.some(a => a.name === legacy) || !updated.assets.some(a => a.name === primary)) {
+      throw new Error(`Unexpected attachment list ${tag}`);
+    }
+    console.log(`Verified ${tag}, duplicate removed: ${Boolean(duplicate)}`);
+  }
+}
+
 async function main() {
   const { CNB_REPOSITORY, CNB_TOKEN, GITHUB_REPOSITORY, GH_TOKEN } = process.env;
   if (!CNB_REPOSITORY || !CNB_TOKEN || !GITHUB_REPOSITORY || !GH_TOKEN) {
     throw new Error('CNB_REPOSITORY, CNB_TOKEN, GITHUB_REPOSITORY and GH_TOKEN are required');
+  }
+  if (process.env.CLEAN_INTERLUDE === 'true') {
+    if (CNB_REPOSITORY !== 'InterludeLab/Interlude') throw new Error('Unexpected CNB target');
+    return cleanInterlude(CNB_TOKEN);
   }
   const credential = Buffer.from(`cnb:${CNB_TOKEN}`).toString('base64');
   const target = `https://cnb.cool/${cnRepositoryPath(CNB_REPOSITORY)}.git`;
