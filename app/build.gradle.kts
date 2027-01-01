@@ -18,8 +18,8 @@ android {
         applicationId = "com.pillbox.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         buildConfigField("String", "CNB_UPDATE_REPOSITORY", "\"$cnbUpdateRepository\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

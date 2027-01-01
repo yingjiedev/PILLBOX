@@ -14,6 +14,9 @@ on:
       - 'gradle.properties'
       - '.github/workflows/validate-android-pr.yml'
       - '.github/scripts/android-test-matrix.*'
+      - '.github/scripts/check_release_apk.py'
+      - '.github/scripts/test_check_release_apk.py'
+      - 'scripts/**'
 
 permissions:
   contents: read
@@ -47,13 +50,37 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: actions/setup-node@v4
+        if: steps.matrix.outputs.full == 'true'
+        with:
+          node-version: '24'
+      - name: Test release and mirror scripts without credentials
+        if: steps.matrix.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p app/build/reports
+          node --test scripts/*.test.mjs | tee app/build/reports/release-script-tests.txt
+          python3 -m unittest discover -s .github/scripts -p test_check_release_apk.py > app/build/reports/release-metadata-tests.txt 2>&1
       - name: Compile and test
         run: |
           bash gradlew --no-daemon :core:model:test testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Run remaining JVM tests and compile full-regression APKs
         if: steps.matrix.outputs.full == 'true'
         run: |
-          bash gradlew --no-daemon :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease
+          bash gradlew --no-daemon :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
+      - name: Verify unsigned release APK metadata (no signing or publishing)
+        if: steps.matrix.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/aapt" dump badging "$apk" > app/build/reports/release-apk-badging.txt
+          python3 .github/scripts/check_release_apk.py app/build.gradle.kts app/build/reports/release-apk-badging.txt
+          sha256sum "$apk" > app/build/reports/release-apk-unsigned-sha256.txt
+          # Also identify the separate, installable preview for physical-device checks.
+          "$tools/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-badging.txt
+          "$tools/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-certificate.txt
+          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/reports/debug-apk-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
