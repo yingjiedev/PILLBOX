@@ -17,7 +17,7 @@ class PillboxDataOwnerTest {
     private val events = mutableListOf<String>()
 
     private val scheduler = object : ReminderScheduler {
-        override fun schedule(plan: ReminderPlan) = Unit
+        override fun schedule(plan: ReminderPlan) = plan
 
         override fun cancelAll() {
             events += "cancel"

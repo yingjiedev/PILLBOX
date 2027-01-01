@@ -186,9 +186,10 @@ class FakeReminderScheduler(
     var requestPermissionCount: Int = 0
         private set
 
-    override fun schedule(plan: ReminderPlan) {
+    override fun schedule(plan: ReminderPlan): ReminderPlan {
         scheduleCount++
         lastPlan = plan
+        return plan
     }
 
     override fun cancelAll() {

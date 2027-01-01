@@ -37,6 +37,8 @@ class ReminderCoordinator(
 
     private val scheduleResult = MutableStateFlow(ReminderScheduleStatus.IDLE)
     override val scheduleStatus = scheduleResult.asStateFlow()
+    private val acceptedPlan = MutableStateFlow<ReminderPlan?>(null)
+    override val scheduledPlan = acceptedPlan.asStateFlow()
     private val clearLock = Mutex()
     private var clearing = false
 
@@ -80,16 +82,19 @@ class ReminderCoordinator(
         scheduleResult.value = try {
             if (plan == null || !plan.enabled) {
                 scheduler.cancelAll()
+                acceptedPlan.value = null
                 ReminderScheduleStatus.IDLE
             } else {
-                scheduler.schedule(plan)
-                if (plan.dates.isEmpty()) ReminderScheduleStatus.IDLE
+                val accepted = scheduler.schedule(plan)
+                acceptedPlan.value = accepted
+                if (accepted.dates.isEmpty()) ReminderScheduleStatus.IDLE
                 else if (scheduler.exactAlarmAllowed()) ReminderScheduleStatus.SCHEDULED
                 else ReminderScheduleStatus.MAY_BE_DELAYED
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            acceptedPlan.value = null
             onScheduleFailure()
             ReminderScheduleStatus.FAILED
         }

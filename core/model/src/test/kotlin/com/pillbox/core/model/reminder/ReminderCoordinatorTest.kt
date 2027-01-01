@@ -93,6 +93,21 @@ class ReminderCoordinatorTest {
     }
 
     @Test
+    fun `下一次提醒随当前时刻更新且重排失败后不展示旧排期`() {
+        givenBoard()
+        givenReminderTime(LocalTime.of(21, 0))
+        coordinator.refresh()
+        val plan = requireNotNull(coordinator.scheduledPlan.value)
+        val now = clock.today().atTime(21, 0).atZone(clock.zone())
+        assertEquals(clock.today(), plan.nextDate(now.minusSeconds(1)))
+        assertEquals(clock.today().plusDays(1), plan.nextDate(now))
+        assertNull(plan.nextDate(now.plusDays(6)))
+        scheduler.scheduleFailure = true
+        coordinator.refresh()
+        assertNull(coordinator.scheduledPlan.value)
+    }
+
+    @Test
     fun `触发时刻已过的今天仍留在计划里`() {
         givenBoard()
         givenReminderTime(LocalTime.of(21, 0))
@@ -261,10 +276,11 @@ private class RecordingScheduler : ReminderScheduler {
     var cancelAllCount: Int = 0
         private set
 
-    override fun schedule(plan: ReminderPlan) {
+    override fun schedule(plan: ReminderPlan): ReminderPlan {
         if (scheduleFailure) error("synthetic scheduling failure")
         scheduleCount++
         lastPlan = plan
+        return plan
     }
 
     override fun cancelAll() {

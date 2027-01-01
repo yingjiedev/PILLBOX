@@ -66,7 +66,9 @@ import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.testing.FakeReminderScheduler
 import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.testing.SampleData
 import java.time.Instant
@@ -154,8 +156,10 @@ class TodayFlowTest {
                 .assertIsSelected().assertIsDisplayed()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "第 14 粒，$status"))
             compose.onNodeWithText("药盒").assertIsDisplayed()
+            val next = if (status == "已服用") "明天" else "21:00"
+            compose.onNodeWithText(next).assertIsDisplayed()
             compose.onNodeWithContentDescription("设置服药提醒")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已开启，21:00"))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "提醒已开启，$next"))
                 .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertIsDisplayed()
             listOf("药盒", "经期", "专注", "开始专注").forEach { title ->
                 compose.onNodeWithText(title).assertHasClickAction()
@@ -170,6 +174,26 @@ class TodayFlowTest {
         compose.onNodeWithText("撤销记录").assertHeightIsAtLeast(48.dp).performClick()
         checkToday("未记录")
         compose.onNodeWithText("标记已服用").assertIsDisplayed()
+    }
+
+    @Test
+    fun lastDoseShowsOnlyUpcomingRemindersAcrossBoardChange() {
+        val pillbox = launchAt("2026-12-31T02:00:00Z", startingIndex = 28)
+        val board = store.records.value.boards.single()
+        compose.onNodeWithText("21:00").assertIsDisplayed()
+        tap("标记已服用")
+        compose.onNodeWithText("暂无排期").assertHasClickAction().assertIsDisplayed()
+        tap("撤销记录")
+        compose.onNodeWithText("21:00").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(pillbox.startNextBoard(board.id, board.endDate.plusDays(1)) is WriteResult.Ok)
+        }
+        compose.onNodeWithText("21:00").assertIsDisplayed()
+        tap("标记已服用")
+        compose.onNodeWithText("明天").assertIsDisplayed()
+        compose.onNodeWithText("21:00").assertDoesNotExist()
+        tap("撤销记录")
+        compose.onNodeWithText("21:00").assertIsDisplayed()
     }
 
     @Test
@@ -713,9 +737,13 @@ class TodayFlowTest {
         fontScale: Float? = null,
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): PillboxService {
-        val pillbox = PillboxService(clock, store)
+        var control: ReminderCoordinator? = null
+        val pillbox = PillboxService(clock, store) { control?.refresh() }
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         setup(pillbox)
+        val reminder = ReminderCoordinator(clock, FakeReminderScheduler(), pillbox)
+        control = reminder
+        reminder.refresh()
         // 经期用内存模块，喂入「昨天开始出血」，与今日页的期望摘要一致。
         val period = PeriodService(
             clock = clock,
@@ -737,6 +765,7 @@ class TodayFlowTest {
                         wrap {
                             PillboxApp(
                                 app.storage, pillbox, period, focus, clock,
+                                reminder = reminder,
                                 pendingDate = pendingDate.value,
                                 onDateHandled = { pendingDate.value = null },
                             )

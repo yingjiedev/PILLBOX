@@ -130,7 +130,7 @@ class ReminderPermissionRaceTest {
         clock.instant = clock.instant.minusSeconds(60)
         val reopened = PlatformReminderScheduler(context, clock, alarms = alarms)
         alarms.exactAllowed = false
-        reopened.schedule(plan)
+        assertEquals(listOf(tomorrow), reopened.schedule(plan).dates)
         assertAlarms(listOf(tomorrow), time, exact = false)
         alarms.exactAllowed = true
         reopened.schedule(plan)

@@ -3,6 +3,7 @@ package com.pillbox.core.model.reminder
 import com.pillbox.core.model.contract.WriteResult
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.StateFlow
 
@@ -40,6 +41,9 @@ data class ReminderPlan(
     val boardIdsByDate: Map<LocalDate, String>,
 ) {
     val dates: List<LocalDate> get() = boardIdsByDate.keys.toList()
+
+    fun nextDate(now: ZonedDateTime): LocalDate? =
+        boardIdsByDate.keys.firstOrNull { it.atTime(time).atZone(now.zone).isAfter(now) }
 }
 
 /**
@@ -95,8 +99,8 @@ interface ReminderChannelControl {
  */
 interface ReminderScheduler : ReminderChannelControl {
 
-    /** 排期或取消。 */
-    fun schedule(plan: ReminderPlan)
+    /** 返回平台接受的排期，排除已投递的日期。 */
+    fun schedule(plan: ReminderPlan): ReminderPlan
 
     /** 取消全部已排期通知。 */
     fun cancelAll()
@@ -136,6 +140,7 @@ interface ReminderScheduler : ReminderChannelControl {
 interface ReminderControl : ReminderChannelControl {
 
     val scheduleStatus: StateFlow<ReminderScheduleStatus>
+    val scheduledPlan: StateFlow<ReminderPlan?>
 
     /** 当前提醒设置。 */
     fun settings(): ReminderSettings

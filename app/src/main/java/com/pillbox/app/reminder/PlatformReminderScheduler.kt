@@ -69,7 +69,7 @@ class PlatformReminderScheduler internal constructor(
     }
 
     @Synchronized
-    override fun schedule(plan: ReminderPlan) {
+    override fun schedule(plan: ReminderPlan): ReminderPlan {
         val previous = knownDates()
         val current = plan.dates.map { it.toEpochDay() }.toSet()
         // 时钟回拨或时区切换后，已提醒日期仍属当前计划，保留通知但不再唤醒设备。
@@ -98,6 +98,7 @@ class PlatformReminderScheduler internal constructor(
             state.setScheduledDates(scheduled)
         }
         state.trackCleanup(current)
+        return pending
     }
 
     @Synchronized
