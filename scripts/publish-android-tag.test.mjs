@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { publishTag } from './publish-android-tag.mjs';
-import { apkNames, releaseChecksums, sha256 } from './android-update-manifest.mjs';
+import { apkName, releaseChecksums, sha256 } from './android-update-manifest.mjs';
 
 const tag = 'v0.3.0';
 const manifest = {
   schema: 1, versionName: '0.3.0', versionCode: 3, minSdk: 26, size: 123, sha256: '0'.repeat(64), notes: '更新说明',
 };
-const assets = ['PILLBOX-0.3.0.apk', 'SHA256SUMS.txt', 'latest.json'];
+const assets = ['Interlude-v0.3.0.apk', 'SHA256SUMS.txt', 'latest.json'];
 const release = (tagName, { draft = false, prerelease = false, files = [], body = '' } = {}) => ({
   tag_name: tagName, draft, prerelease, assets: files.map(name => ({ name })), body,
 });
@@ -36,16 +36,16 @@ test('publishes only after uploading all update assets to a draft', () => {
   ]);
 });
 
-test('publishes the Interlude filename with an identical in-app update copy from v0.4.0 onward', () => {
+test('publishes and checksums only the Interlude APK and update manifest', () => {
   const next = { ...manifest, versionName: '0.4.0', versionCode: 4 };
   const { github, writes } = fixture([release(tag, { files: assets })], new Map([[tag, manifest]]));
   publishTag('v0.4.0', next, github);
   assert.deepEqual(writes[1], ['upload', 'v0.4.0', [
-    'Interlude-v0.4.0.apk', 'PILLBOX-0.4.0.apk', 'SHA256SUMS.txt', 'latest.json',
+    'Interlude-v0.4.0.apk', 'SHA256SUMS.txt', 'latest.json',
   ]]);
-  assert.deepEqual(apkNames('1.12.30'), ['Interlude-v1.12.30.apk', 'PILLBOX-1.12.30.apk']);
-  const json = JSON.stringify(manifest);
-  assert.equal(releaseChecksums(manifest, json), `${manifest.sha256}  PILLBOX-0.3.0.apk\n${sha256(json)}  latest.json\n`);
+  assert.equal(apkName('1.12.30'), 'Interlude-v1.12.30.apk');
+  const json = JSON.stringify(next);
+  assert.equal(releaseChecksums(next, json), `${next.sha256}  Interlude-v0.4.0.apk\n${sha256(json)}  latest.json\n`);
 });
 
 test('rejects tags that differ from the APK and codes already used by a withdrawn release', () => {

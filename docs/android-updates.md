@@ -19,7 +19,9 @@ MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，
 | GitHub Release | `github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json` | `github.com/yingjiedev/PILLBOX/releases/download/vX.Y.Z/Interlude-vX.Y.Z.apk` |
 | CNB 国内镜像 | `cnb.cool/InterludeLab/Interlude/-/releases/latest/download/latest.json` | `cnb.cool/InterludeLab/Interlude/-/releases/download/vX.Y.Z/Interlude-vX.Y.Z.apk` |
 
-从 v0.4.0 起，两条渠道的正式安装包命名为 `Interlude-vX.Y.Z.apk`。为兼容应用内更新按固定路径下载的行为，发布脚本同时生成内容完全相同的 `PILLBOX-X.Y.Z.apk`，两个文件的 SHA-256 相同。历史版本保留原名。
+从 v0.4.0 起的两条渠道都只提供 `Interlude-vX.Y.Z.apk`。应用内下载和保存使用同一文件名。`SHA256SUMS.txt` 只列出这一份 APK 和 `latest.json`。
+
+v0.4.3 及更早版本的更新器仍会请求旧文件名，切换下载渠道也无法解决。请从 [CNB](https://cnb.cool/InterludeLab/Interlude/-/releases) 或 [GitHub](https://github.com/yingjiedev/PILLBOX/releases/latest) 手动下载比 v0.4.3 更新的正式版并覆盖安装一次，无需卸载。首次切换文件名后的版本应在更新说明中提示这一步。
 
 启动和手动检查均优先使用 CNB 镜像 `InterludeLab/Interlude`。镜像未配置、清单请求出错、超时或无法解析时自动尝试 GitHub。合法清单显示已是最新时直接结束。镜像同步可能有延迟，可稍后再检查。界面隐藏来源，忽略旧版保存的首选源。下载失败时，备用渠道仍按已选版本的固定附件名请求，且必须通过同一大小和 SHA-256 校验。
 
@@ -56,14 +58,14 @@ git push origin refs/tags/v0.3.0
    node scripts/prepare-android-update.mjs Interlude-vX.Y.Z.apk release-notes.txt
    ```
 
-3. 从对应提交打 `vX.Y.Z` 标签。在 GitHub Release 草稿上传两份同内容的 APK、`latest.json` 和 `SHA256SUMS.txt`。先模拟从已安装正式版进行覆盖安装，验证记录和提醒，再发布为正式 Latest。草稿和标记为 Pre-release 的版本不会从 Latest 下发。
+3. 从对应提交打 `vX.Y.Z` 标签。在 GitHub Release 草稿上传 `Interlude-vX.Y.Z.apk`、`latest.json` 和 `SHA256SUMS.txt`。先模拟从已安装正式版进行覆盖安装，验证记录和提醒，再发布为正式 Latest。草稿和标记为 Pre-release 的版本不会从 Latest 下发。
 4. 发布后用匿名请求检查 Latest 清单和版本固定的 APK 地址，核对摘要和构建号。遇到需要撤回的版本，从 GitHub Latest 移除该版并确认 CNB 工作流已同步。已经安装该版的用户靠同一证书、更高构建号的修复版升级。已下载并打开安装器的流程由设备端控制。
 
 清单包含 `schema`（当前为 `1`）、`versionName`、`versionCode`、`minSdk`、`size`（字节）、`sha256` 和 `notes`。两条渠道直接分发相同的 APK 和清单。客户端根据所在渠道构造下载地址。
 
 ## CNB 镜像配置与重试
 
-CNB 新建发布时使用 `Interlude vX.Y.Z` 作为标题。重新同步当前版本时，脚本仅将完整匹配 `PILLBOX vX.Y.Z` 的旧标题改为 `Interlude vX.Y.Z`，并读回确认。自定义标题和 GitHub 发布标题保持不变。
+GitHub 标签工作流和 CNB 镜像新建发布时都使用 `Interlude vX.Y.Z` 作为标题。重新同步当前版本时，镜像脚本仅将 CNB 上完整匹配 `PILLBOX vX.Y.Z` 的旧标题改为 `Interlude vX.Y.Z`，并读回确认。自定义标题和 GitHub 发布标题保持不变。
 
 1. 在 GitHub Actions 创建 `cnb-mirror` 环境，允许默认分支 `main` 和 `v*` 标签。在环境下添加 `CNB_TOKEN`，将 CNB 令牌的使用范围限于 `InterludeLab/Interlude`，授予 `repo-code:rw` 和 `repo-release:rw`。令牌仅供同步使用，APK 只包含镜像地址。
 2. 标签发版完成后会直接调用 `Mirror Android release to CNB`。GitHub 上手动发布或撤回时也会运行此工作流。CNB 标签统一指向其独立 `release-assets` 分支的空根提交，GitHub 源码、源码分支和提交历史留在 GitHub。镜像依次确认 APK、校验和、许可证和清单可公开下载，然后设置 CNB Latest。CNB 发布正文不追加外部链接。附件 `LICENSE.txt` 仅包含仓库的许可证原文。再次同步时，脚本会移除旧版自动追加的正文尾部链接，并仅在许可证附件与旧版生成内容完全一致时移除下载地址。其他人工编辑的内容会保留。凭据未配置时，工作流会显示提示并跳过镜像。

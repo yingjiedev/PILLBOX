@@ -15,17 +15,16 @@ const fields = { schema: 1, versionName: '0.4.0', versionCode: 4, minSdk: 26, si
 const manifest = Buffer.from(JSON.stringify(fields));
 const checksums = Buffer.from(releaseChecksums(fields, manifest));
 const packageName = 'Interlude-v0.4.0.apk';
-const legacyName = 'PILLBOX-0.4.0.apk';
 const tag = 'v0.4.0';
 const notes = '更新说明';
 const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const stable = {
   tag_name: tag, name: 'PILLBOX v0.4.0', draft: false, prerelease: false, body: notes,
-  assets: [{ name: packageName, size: apk.length }, { name: legacyName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
+  assets: [{ name: packageName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
 };
 const json = (body, status = 200) => Response.json(body, { status });
 
-function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites = false, ignorePromotion = false, ignoreRename = false } = {}) {
+function fixture({ failUpload, upstreamBytes = apk, upstreamChecksums = checksums, legacy = false, emptyWrites = false, ignorePromotion = false, ignoreRename = false } = {}) {
   const calls = [];
   const files = new Map();
   const pending = new Map();
@@ -44,9 +43,10 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     }
     if (hostname === 'github.com') {
       assert.equal(options.headers, undefined);
-      if (name === 'SHA256SUMS.txt') return new Response(checksums);
+      if (name === 'SHA256SUMS.txt') return new Response(upstreamChecksums);
       if (name === 'latest.json') return new Response(manifest);
-      return new Response(name === legacyName ? upstreamBytes : apk);
+      assert.equal(name, packageName);
+      return new Response(upstreamBytes);
     }
     if (hostname === 'cnb.cool') {
       assert.equal(options.headers, undefined);
@@ -103,7 +103,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
       }
       assert.deepEqual(JSON.parse(options.body), { prerelease: false, make_latest: 'true' });
       assert.deepEqual(files.get(packageName), apk);
-      assert.deepEqual(files.get(legacyName), apk);
+      assert.deepEqual([...files.keys()].filter(name => name.endsWith('.apk')), [packageName]);
       assert.deepEqual(files.get('SHA256SUMS.txt'), checksums);
       assert.deepEqual(files.get('latest.json'), manifest);
       staged = { ...staged, prerelease: false, is_latest: true };
@@ -125,7 +125,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
 test('mirrors byte-identical assets before promoting, then verifies on retry', async () => {
   const mirror = fixture();
   await mirror.run();
-  assert.equal(checksums.toString(), `${fields.sha256}  ${packageName}\n${fields.sha256}  ${legacyName}\n${sha256(manifest)}  latest.json\n`);
+  assert.equal(checksums.toString(), `${fields.sha256}  ${packageName}\n${sha256(manifest)}  latest.json\n`);
   const packageUpload = mirror.calls.indexOf(`PUT storage.example/${packageName}`);
   const checksumUpload = mirror.calls.indexOf('PUT storage.example/SHA256SUMS.txt');
   const manifestUpload = mirror.calls.indexOf('PUT storage.example/latest.json');
@@ -197,7 +197,7 @@ test('replaces only the published legacy license and skips it on retry', async (
 });
 
 test('preserves unexpected published licenses and other attachments', async () => {
-  for (const name of ['LICENSE.txt', packageName, legacyName, 'SHA256SUMS.txt', 'latest.json']) {
+  for (const name of ['LICENSE.txt', packageName, 'SHA256SUMS.txt', 'latest.json']) {
     const mirror = fixture();
     await mirror.run();
     mirror.files.set(name, Buffer.from('custom content'));
@@ -215,6 +215,14 @@ test('a successful update response alone cannot confirm CNB Latest', async () =>
 test('an upstream APK mismatch never creates a mirror', async () => {
   const mirror = fixture({ upstreamBytes: Buffer.alloc(apk.length) });
   await assert.rejects(mirror.run(), /APK digest mismatch/);
+  assert.ok(!mirror.calls.some(call => /^(push|POST|PATCH)/.test(call)));
+});
+
+test('rejects stale checksums listing a second APK before uploading', async () => {
+  const mirror = fixture({ upstreamChecksums: checksums.toString().replace(
+    `${sha256(manifest)}  latest.json`, `${fields.sha256}  PILLBOX-0.4.0.apk\n${sha256(manifest)}  latest.json`,
+  ) });
+  await assert.rejects(mirror.run(), /GitHub checksums/);
   assert.ok(!mirror.calls.some(call => /^(push|POST|PATCH)/.test(call)));
 });
 

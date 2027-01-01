@@ -6,11 +6,8 @@ export const apkLimit = 150 * 1024 * 1024;
 export const manifestLimit = 32 * 1024;
 export const versionPattern = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
 
-export function apkNames(versionName) {
-  // Installed clients build their download URL from the original filename.
-  const legacy = `PILLBOX-${versionName}.apk`;
-  if (versionName === '0.2.0' || versionName === '0.3.0') return [legacy];
-  return [`Interlude-v${versionName}.apk`, legacy];
+export function apkName(versionName) {
+  return `Interlude-v${versionName}.apk`;
 }
 
 export function sha256(bytes) {
@@ -18,8 +15,7 @@ export function sha256(bytes) {
 }
 
 export function releaseChecksums(manifest, bytes) {
-  const apks = apkNames(manifest.versionName).map(name => `${manifest.sha256}  ${name}\n`);
-  return apks.join('') + `${sha256(bytes)}  ${manifestName}\n`;
+  return `${manifest.sha256}  ${apkName(manifest.versionName)}\n${sha256(bytes)}  ${manifestName}\n`;
 }
 
 export function validateManifest(value) {

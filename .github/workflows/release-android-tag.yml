@@ -86,7 +86,7 @@ jobs:
           if [[ $(git for-each-ref --format='%(objecttype)' refs/pillbox/release-tag) == tag ]]; then
             git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' refs/pillbox/release-tag > "$notes"
           else
-            printf 'PILLBOX %s\n' "$TAG" > "$notes"
+            printf 'Interlude %s\n' "$TAG" > "$notes"
           fi
           node scripts/prepare-android-update.mjs "$apk" "$notes"
       - name: Verify official v0.3.0 to v0.4.0 upgrade before publishing

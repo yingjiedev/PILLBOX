@@ -21,7 +21,7 @@ class UpdateServiceTest {
     private val bytes = "synthetic APK".encodeToByteArray()
     private val identity = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
     private val manifest = """{"schema":1,"versionName":"0.3.0","versionCode":3,"minSdk":26,"size":${bytes.size},"sha256":"$identity","notes":"测试"}"""
-    private val endpoints = UpdateEndpoint.configured("example/PILLBOX")
+    private val endpoints = UpdateEndpoint.configured("example/Interlude")
 
     @Test
     fun missingMirrorConfigurationUsesGithub() {
@@ -86,9 +86,17 @@ class UpdateServiceTest {
         assertThrows(InvalidRelease::class.java) { UpdateRelease.parse(manifest.dropLast(1)) }
         assertThrows(InvalidRelease::class.java) { UpdateRelease.parse(manifest.replace("\"versionCode\":3", "\"versionCode\":\"3\"")) }
         assertThrows(InvalidRelease::class.java) { UpdateRelease.parse(manifest.replace("0.3.0", "0.3.0/../../")) }
-        val release = UpdateRelease.parse(manifest)
-        assertEquals("https://cnb.cool/example/PILLBOX/-/releases/download/v0.3.0/PILLBOX-0.3.0.apk", endpoints[0].apkUrl(release))
         assertEquals("https://github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json", endpoints[1].manifestUrl)
+    }
+
+    @Test
+    fun downloadAndSaveUseTheSameInterludeFilenameOnBothSources() {
+        val release = UpdateRelease.parse(manifest.replace("0.3.0", "1.12.30"))
+        val name = "Interlude-v1.12.30.apk"
+        assertEquals("https://cnb.cool/example/Interlude/-/releases/download/v1.12.30/$name", endpoints[0].apkUrl(release))
+        assertEquals("https://github.com/yingjiedev/PILLBOX/releases/download/v1.12.30/$name", endpoints[1].apkUrl(release))
+        val update = CheckedUpdate(UpdateSource.CNB, UpdateStatus.Available(release))
+        assertEquals(name, UpdateUiState.Ready(update, cache.newFile()).name)
     }
 
     private fun service(transfer: UpdateTransfer, verifier: (File, UpdateRelease) -> Unit = { _, _ -> }) =

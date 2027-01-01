@@ -22,7 +22,7 @@ internal data class UpdateRelease(
     val notes: String,
 ) {
     val tag get() = "v$versionName"
-    val apkName get() = "PILLBOX-$versionName.apk"
+    val apkName get() = "Interlude-$tag.apk"
 
     fun compareWith(installedCode: Long, deviceApi: Int): UpdateStatus = when {
         versionCode <= installedCode -> UpdateStatus.Current

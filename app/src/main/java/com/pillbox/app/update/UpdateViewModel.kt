@@ -21,7 +21,7 @@ internal sealed interface UpdateUiState {
     data class Checked(val update: CheckedUpdate, val message: String? = null) : UpdateUiState
     data object Downloading : UpdateUiState
     data class Ready(val update: CheckedUpdate, val apk: File, val message: String? = null) : UpdateUiState {
-        val name get() = "Interlude-${(update.status as UpdateStatus.Available).release.tag}.apk"
+        val name get() = (update.status as UpdateStatus.Available).release.apkName
     }
     data object Saving : UpdateUiState
     data class Saved(val name: String, val inDownloads: Boolean, val message: String? = null) : UpdateUiState

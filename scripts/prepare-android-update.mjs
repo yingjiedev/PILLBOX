@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  apkLimit, apkNames, checksumsName, manifestName, releaseChecksums, sha256, validateManifest,
+  apkLimit, apkName, checksumsName, manifestName, releaseChecksums, sha256, validateManifest,
 } from './android-update-manifest.mjs';
 
 const releaseCertificate = 'cce8c7524514afb4329039c9b8672c748233c60e1f807240e8f24e36f8076821';
@@ -26,8 +26,8 @@ function prepare(apkPath, notesPath) {
     throw new Error('Expected a com.pillbox.app APK with a standard Android version code and minimum SDK');
   }
   const [, code, versionName] = metadata;
-  const [primary, ...aliases] = apkNames(versionName);
-  if (basename(apkPath) !== primary) throw new Error(`Name the APK ${primary}`);
+  const name = apkName(versionName);
+  if (basename(apkPath) !== name) throw new Error(`Name the APK ${name}`);
 
   const signature = execFileSync(java, ['-jar', join(tools, 'lib', 'apksigner.jar'), 'verify', '--print-certs', apkPath], {
     encoding: 'utf8',
@@ -50,7 +50,6 @@ function prepare(apkPath, notesPath) {
   });
   const json = `${JSON.stringify(manifest, null, 2)}\n`;
   const dir = dirname(apkPath);
-  for (const alias of aliases) writeFileSync(join(dir, alias), bytes);
   writeFileSync(join(dir, manifestName), json);
   writeFileSync(join(dir, checksumsName), releaseChecksums(manifest, json));
   console.log(`Prepared ${manifestName} and ${checksumsName} for v${versionName} (${code}).`);
