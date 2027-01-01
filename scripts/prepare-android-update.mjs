@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  apkLimit, apkName, checksumsName, manifestName, releaseChecksums, sha256, validateManifest,
+  apkLimit, apkNames, checksumsName, manifestName, releaseChecksums, sha256, validateManifest,
 } from './android-update-manifest.mjs';
 
 const releaseCertificate = 'cce8c7524514afb4329039c9b8672c748233c60e1f807240e8f24e36f8076821';
@@ -10,7 +10,7 @@ const releaseCertificate = 'cce8c7524514afb4329039c9b8672c748233c60e1f807240e8f2
 function prepare(apkPath, notesPath) {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (!apkPath || !notesPath || !sdk) {
-    throw new Error('Set ANDROID_HOME and run: node scripts/prepare-android-update.mjs PILLBOX-x.y.z.apk release-notes.txt');
+    throw new Error('Set ANDROID_HOME and run: node scripts/prepare-android-update.mjs Interlude-vx.y.z.apk release-notes.txt');
   }
   const tools = join(sdk, 'build-tools', '36.0.0');
   const exe = process.platform === 'win32' ? '.exe' : '';
@@ -26,7 +26,8 @@ function prepare(apkPath, notesPath) {
     throw new Error('Expected a com.pillbox.app APK with a standard Android version code and minimum SDK');
   }
   const [, code, versionName] = metadata;
-  if (basename(apkPath) !== apkName(versionName)) throw new Error(`Name the APK ${apkName(versionName)}`);
+  const [primary, ...aliases] = apkNames(versionName);
+  if (basename(apkPath) !== primary) throw new Error(`Name the APK ${primary}`);
 
   const signature = execFileSync(java, ['-jar', join(tools, 'lib', 'apksigner.jar'), 'verify', '--print-certs', apkPath], {
     encoding: 'utf8',
@@ -49,6 +50,7 @@ function prepare(apkPath, notesPath) {
   });
   const json = `${JSON.stringify(manifest, null, 2)}\n`;
   const dir = dirname(apkPath);
+  for (const alias of aliases) writeFileSync(join(dir, alias), bytes);
   writeFileSync(join(dir, manifestName), json);
   writeFileSync(join(dir, checksumsName), releaseChecksums(manifest, json));
   console.log(`Prepared ${manifestName} and ${checksumsName} for v${versionName} (${code}).`);

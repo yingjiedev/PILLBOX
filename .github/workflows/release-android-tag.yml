@@ -69,7 +69,7 @@ jobs:
           keystore=$(mktemp "$RUNNER_TEMP/pillbox-keystore.XXXXXX")
           trap 'rm -f -- "$keystore"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          apk="$dist/PILLBOX-${TAG#v}.apk"
+          apk="$dist/Interlude-${TAG}.apk"
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/pillbox-aligned.apk"
           "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
@@ -85,7 +85,7 @@ jobs:
         if: github.ref_name == 'v0.4.0'
         run: |
           set -euo pipefail
-          bash .github/scripts/signed-upgrade-smoke.sh official "$RUNNER_TEMP/pillbox-release/PILLBOX-0.4.0.apk" "$RUNNER_TEMP/pillbox-official-upgrade.txt"
+          bash .github/scripts/signed-upgrade-smoke.sh official "$RUNNER_TEMP/pillbox-release/Interlude-v0.4.0.apk" "$RUNNER_TEMP/pillbox-official-upgrade.txt"
       - uses: actions/upload-artifact@v4
         if: always() && github.ref_name == 'v0.4.0'
         with:

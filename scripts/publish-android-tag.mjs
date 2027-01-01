@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  apkName, checksumsName, manifestLimit, manifestName, validateManifest, versionPattern,
+  apkNames, checksumsName, manifestLimit, manifestName, validateManifest, versionPattern,
 } from './android-update-manifest.mjs';
 
 const pipelineMarker = '<!-- pillbox-android-tag-release -->';
@@ -32,7 +32,7 @@ export function publishTag(tag, manifest, github) {
     if (`v${info.versionName}` !== release.tag_name) throw new Error(`Manifest has the wrong version for ${release.tag_name}`);
     return info;
   };
-  const artifacts = [apkName(manifest.versionName), checksumsName, manifestName];
+  const artifacts = [...apkNames(manifest.versionName), checksumsName, manifestName];
   if (existing && !existing.draft) {
     if (existing.prerelease || !artifacts.every(name => existing.assets.some(asset => asset.name === name)) ||
         readManifest(existing).versionCode !== manifest.versionCode) {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  apkName, checksumsName, manifestLimit, manifestName, releaseChecksums, sha256, validateManifest, versionPattern,
+  apkNames, checksumsName, manifestLimit, manifestName, releaseChecksums, sha256, validateManifest, versionPattern,
 } from './android-update-manifest.mjs';
 
 const githubApi = 'https://api.github.com';
@@ -132,12 +132,15 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
   const manifest = await readAsset(fetcher, `${githubDownload}/${manifestName}`, githubHosts, manifestLimit);
   const release = validateManifest(JSON.parse(manifest.toString('utf8')));
   if (tag !== `v${release.versionName}`) throw new Error('GitHub tag and APK version do not match');
-  const packageName = apkName(release.versionName);
-  if (!latest.assets.some(asset => asset.name === packageName && asset.size === release.size)) {
-    throw new Error('GitHub release is missing the APK described by its manifest');
+  const packages = [];
+  for (const name of apkNames(release.versionName)) {
+    if (!latest.assets.some(asset => asset.name === name && asset.size === release.size)) {
+      throw new Error(`GitHub release is missing ${name} described by its manifest`);
+    }
+    const bytes = await readAsset(fetcher, `${githubDownload}/${name}`, githubHosts, release.size);
+    if (bytes.length !== release.size || sha256(bytes) !== release.sha256) throw new Error('GitHub APK digest mismatch');
+    packages.push({ name, bytes });
   }
-  const apk = await readAsset(fetcher, `${githubDownload}/${packageName}`, githubHosts, release.size);
-  if (apk.length !== release.size || sha256(apk) !== release.sha256) throw new Error('GitHub APK digest mismatch');
   const checksums = await readAsset(fetcher, `${githubDownload}/${checksumsName}`, githubHosts, 1024);
   if (checksums.toString('utf8') !== releaseChecksums(release, manifest)) {
     throw new Error('GitHub checksums do not match the APK and manifest');
@@ -160,7 +163,7 @@ export async function syncRelease({ githubRepo, cnbRepo, githubToken, cnbToken, 
     `PILLBOX ${tag} · 源码下载\nhttps://github.com/${githubRepo}/archive/refs/tags/${tag}.zip\n\n${license}`,
   );
   const assets = [
-    { name: packageName, bytes: apk },
+    ...packages,
     { name: checksumsName, bytes: checksums },
     { name: 'LICENSE.txt', bytes: Buffer.from(license), previous: legacyLicense },
     { name: manifestName, bytes: manifest },

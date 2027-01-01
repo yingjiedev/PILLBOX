@@ -10,16 +10,17 @@ import { pushDownloadTag, syncRelease } from './sync-cnb-android-release.mjs';
 const repo = 'example/PILLBOX';
 const releasePath = `/${repo}/-/releases`;
 const apk = Buffer.from('synthetic signed APK');
-const fields = { schema: 1, versionName: '0.3.0', versionCode: 3, minSdk: 26, size: apk.length, sha256: sha256(apk), notes: '' };
+const fields = { schema: 1, versionName: '0.4.0', versionCode: 4, minSdk: 26, size: apk.length, sha256: sha256(apk), notes: '' };
 const manifest = Buffer.from(JSON.stringify(fields));
 const checksums = Buffer.from(releaseChecksums(fields, manifest));
-const packageName = 'PILLBOX-0.3.0.apk';
-const tag = 'v0.3.0';
+const packageName = 'Interlude-v0.4.0.apk';
+const legacyName = 'PILLBOX-0.4.0.apk';
+const tag = 'v0.4.0';
 const notes = '更新说明';
 const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const stable = {
   tag_name: tag, draft: false, prerelease: false, body: notes,
-  assets: [{ name: packageName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
+  assets: [{ name: packageName, size: apk.length }, { name: legacyName, size: apk.length }, { name: 'latest.json', size: manifest.length }],
 };
 const json = (body, status = 200) => Response.json(body, { status });
 
@@ -43,7 +44,8 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
     if (hostname === 'github.com') {
       assert.equal(options.headers, undefined);
       if (name === 'SHA256SUMS.txt') return new Response(checksums);
-      return new Response(name === 'latest.json' ? manifest : upstreamBytes);
+      if (name === 'latest.json') return new Response(manifest);
+      return new Response(name === legacyName ? upstreamBytes : apk);
     }
     if (hostname === 'cnb.cool') {
       assert.equal(options.headers, undefined);
@@ -98,6 +100,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
       }
       assert.deepEqual(JSON.parse(options.body), { prerelease: false, make_latest: 'true' });
       assert.deepEqual(files.get(packageName), apk);
+      assert.deepEqual(files.get(legacyName), apk);
       assert.deepEqual(files.get('SHA256SUMS.txt'), checksums);
       assert.deepEqual(files.get('latest.json'), manifest);
       staged = { ...staged, prerelease: false, is_latest: true };
@@ -119,6 +122,7 @@ function fixture({ failUpload, upstreamBytes = apk, legacy = false, emptyWrites 
 test('mirrors byte-identical assets before promoting, then verifies on retry', async () => {
   const mirror = fixture();
   await mirror.run();
+  assert.equal(checksums.toString(), `${fields.sha256}  ${packageName}\n${fields.sha256}  ${legacyName}\n${sha256(manifest)}  latest.json\n`);
   const packageUpload = mirror.calls.indexOf(`PUT storage.example/${packageName}`);
   const checksumUpload = mirror.calls.indexOf('PUT storage.example/SHA256SUMS.txt');
   const manifestUpload = mirror.calls.indexOf('PUT storage.example/latest.json');
@@ -131,7 +135,7 @@ test('mirrors byte-identical assets before promoting, then verifies on retry', a
 
 test('empty CNB create and update responses are verified by reading back the release', async () => {
   const mirror = fixture({ emptyWrites: true });
-  assert.equal(await mirror.run(), 'CNB Latest verified at v0.3.0');
+  assert.equal(await mirror.run(), 'CNB Latest verified at v0.4.0');
   assert.equal(mirror.calls.at(-1), `GET api.cnb.cool${releasePath}/latest`);
 });
 
@@ -166,7 +170,7 @@ test('replaces only the published legacy license and skips it on retry', async (
 });
 
 test('preserves unexpected published licenses and other attachments', async () => {
-  for (const name of ['LICENSE.txt', packageName, 'SHA256SUMS.txt', 'latest.json']) {
+  for (const name of ['LICENSE.txt', packageName, legacyName, 'SHA256SUMS.txt', 'latest.json']) {
     const mirror = fixture();
     await mirror.run();
     mirror.files.set(name, Buffer.from('custom content'));

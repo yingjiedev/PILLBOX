@@ -10,8 +10,10 @@ MailX 的 `docs/architecture/updater.md` 将 GitHub Latest 作为发布入口，
 
 | 渠道 | 清单 | APK |
 | --- | --- | --- |
-| GitHub Release | `github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json` | `github.com/yingjiedev/PILLBOX/releases/download/vX.Y.Z/PILLBOX-X.Y.Z.apk` |
-| CNB 国内镜像 | `cnb.cool/InterludeLab/Interlude/-/releases/latest/download/latest.json` | `cnb.cool/InterludeLab/Interlude/-/releases/download/vX.Y.Z/PILLBOX-X.Y.Z.apk` |
+| GitHub Release | `github.com/yingjiedev/PILLBOX/releases/latest/download/latest.json` | `github.com/yingjiedev/PILLBOX/releases/download/vX.Y.Z/Interlude-vX.Y.Z.apk` |
+| CNB 国内镜像 | `cnb.cool/InterludeLab/Interlude/-/releases/latest/download/latest.json` | `cnb.cool/InterludeLab/Interlude/-/releases/download/vX.Y.Z/Interlude-vX.Y.Z.apk` |
+
+从 v0.4.0 起，两条渠道的正式安装包命名为 `Interlude-vX.Y.Z.apk`。为兼容应用内更新按固定路径下载的行为，发布脚本同时生成内容完全相同的 `PILLBOX-X.Y.Z.apk`，两个文件的 SHA-256 相同。历史版本保留原名。
 
 启动和手动检查均优先使用 CNB 镜像 `InterludeLab/Interlude`。镜像未配置、清单请求出错、超时或无法解析时自动尝试 GitHub。合法清单显示已是最新时直接结束。镜像同步可能有延迟，可稍后再检查。界面隐藏来源，忽略旧版保存的首选源。下载失败时，备用渠道仍按已选版本的固定附件名请求，且必须通过同一大小和 SHA-256 校验。
 
@@ -39,14 +41,14 @@ git push origin refs/tags/v0.3.0
 
 ## 手动发布 GitHub Release
 
-1. 提高 Gradle 的 `versionCode`，使用 `X.Y.Z` 格式的 `versionName`。沿用 v0.2.0 的正式签名构建 APK，文件命名为 `PILLBOX-X.Y.Z.apk`。
+1. 提高 Gradle 的 `versionCode`，使用 `X.Y.Z` 格式的 `versionName`。沿用 v0.2.0 的正式签名构建 APK，文件命名为 `Interlude-vX.Y.Z.apk`。
 2. 使用 Android SDK Build Tools 36.0.0、JDK 17 及 Node.js 22 以上版本。写一份最多 2000 字符的纯文本更新说明，并在 APK 所在目录生成附件。脚本从已签名 APK 提取版本、包名及 `minSdk`，核验正式证书，并生成 `latest.json` 和 `SHA256SUMS.txt`。
 
    ```sh
-   node scripts/prepare-android-update.mjs PILLBOX-X.Y.Z.apk release-notes.txt
+   node scripts/prepare-android-update.mjs Interlude-vX.Y.Z.apk release-notes.txt
    ```
 
-3. 从对应提交打 `vX.Y.Z` 标签。在 GitHub Release 草稿上传 APK、`latest.json` 和 `SHA256SUMS.txt`。先模拟从已安装正式版进行覆盖安装，验证记录和提醒，再发布为正式 Latest。草稿和标记为 Pre-release 的版本不会从 Latest 下发。
+3. 从对应提交打 `vX.Y.Z` 标签。在 GitHub Release 草稿上传两份同内容的 APK、`latest.json` 和 `SHA256SUMS.txt`。先模拟从已安装正式版进行覆盖安装，验证记录和提醒，再发布为正式 Latest。草稿和标记为 Pre-release 的版本不会从 Latest 下发。
 4. 发布后用匿名请求检查 Latest 清单和版本固定的 APK 地址，核对摘要和构建号。遇到需要撤回的版本，从 GitHub Latest 移除该版并确认 CNB 工作流已同步。已经安装该版的用户靠同一证书、更高构建号的修复版升级。已下载并打开安装器的流程由设备端控制。
 
 清单包含 `schema`（当前为 `1`）、`versionName`、`versionCode`、`minSdk`、`size`（字节）、`sha256` 和 `notes`。两条渠道直接分发相同的 APK 和清单。客户端根据所在渠道构造下载地址。

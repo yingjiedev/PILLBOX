@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { publishTag } from './publish-android-tag.mjs';
+import { apkNames, releaseChecksums, sha256 } from './android-update-manifest.mjs';
 
 const tag = 'v0.3.0';
 const manifest = {
@@ -33,6 +34,18 @@ test('publishes only after uploading all update assets to a draft', () => {
     ['upload', tag, assets],
     ['publish', tag],
   ]);
+});
+
+test('publishes the Interlude filename with an identical in-app update copy from v0.4.0 onward', () => {
+  const next = { ...manifest, versionName: '0.4.0', versionCode: 4 };
+  const { github, writes } = fixture([release(tag, { files: assets })], new Map([[tag, manifest]]));
+  publishTag('v0.4.0', next, github);
+  assert.deepEqual(writes[1], ['upload', 'v0.4.0', [
+    'Interlude-v0.4.0.apk', 'PILLBOX-0.4.0.apk', 'SHA256SUMS.txt', 'latest.json',
+  ]]);
+  assert.deepEqual(apkNames('1.12.30'), ['Interlude-v1.12.30.apk', 'PILLBOX-1.12.30.apk']);
+  const json = JSON.stringify(manifest);
+  assert.equal(releaseChecksums(manifest, json), `${manifest.sha256}  PILLBOX-0.3.0.apk\n${sha256(json)}  latest.json\n`);
 });
 
 test('rejects tags that differ from the APK and codes already used by a withdrawn release', () => {
