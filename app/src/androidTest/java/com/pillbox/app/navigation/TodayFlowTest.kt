@@ -496,7 +496,7 @@ class TodayFlowTest {
     }
 
     @Test
-    fun switchingBoardsWhileBackfillingMakesTheOldDateReadOnly() {
+    fun switchingBoardsWhileBackfillingPreservesTheOriginalPlanAndDraft() {
         val pillbox = launchAt("2026-12-22T02:00:00Z", startingIndex = 28)
         val board = store.records.value.boards.single()
 
@@ -506,17 +506,48 @@ class TodayFlowTest {
         compose.runOnIdle {
             assertTrue(pillbox.startNextBoard(board.id, board.endDate.plusDays(1)) is WriteResult.Ok)
         }
-        compose.onNodeWithText("第 27 粒 · 安慰剂").assertIsDisplayed()
-        compose.onNodeWithText("计划日期 2026-12-21").assertIsDisplayed()
-        compose.onNodeWithText("未记录").assertIsDisplayed()
-        compose.onNodeWithText("保存记录").assertDoesNotExist()
-        compose.onNodeWithText("补记服药").assertDoesNotExist()
+        compose.onNodeWithText("归属计划 2026-12-21 · 第 27 粒").performScrollTo().assertIsDisplayed()
+        tap("保存记录")
+        compose.onNodeWithText("实际服用 2026-12-21 18:42:00").performScrollTo().assertIsDisplayed()
         tap("关闭")
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.pressSystemBack()
-        compose.onNodeWithText("第 28 粒 · 安慰剂").assertIsDisplayed()
-        compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("第 28 粒 · 安慰剂").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2026 年 12 月 20 日未记录，去补记").performScrollTo().assertIsDisplayed()
+        assertEquals(board.id, store.records.value.logs.single().boardId)
+    }
+
+    @Test
+    fun quickBackfillAcrossBoardsOpensTheOriginalPlanAndKeepsCurrentBoard() {
+        val pillbox = launchAt("2027-01-01T02:00:00Z", startingIndex = 28) {
+            val old = store.records.value.boards.single()
+            it.startNextBoard(old.id, old.endDate.plusDays(1))
+        }
+        val current = store.records.value.currentBoardId
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("补记服药")
+        compose.onNodeWithContentDescription("2026年12月31日，星期四").assertIsSelected()
+        tap("查看药盒")
+        compose.onNodeWithText("2026年12月31日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("第 27 粒 · 安慰剂").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("关闭").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        captureHealthScreenshot("history-empty")
+        tap("补记服药")
+        compose.onNodeWithText("归属计划 2026-12-31 · 第 27 粒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("实际服用时间").performScrollTo().performTextReplacement("26:30")
+        tap("保存记录")
+        compose.onNodeWithText("请输入有效的实际服用日期和时间。").assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
+        captureHealthScreenshot("history-error")
+        compose.onNodeWithText("实际服用时间").performScrollTo().performTextReplacement("21:34")
+        tap("保存记录")
+        compose.onNodeWithText("实际服用 2026-12-31 21:34:00").performScrollTo().assertIsDisplayed()
+        captureHealthScreenshot("history-saved")
+        assertEquals(current, store.records.value.currentBoardId)
+        assertEquals(1, pillbox.monthReview(java.time.YearMonth.of(2026, 12)).recordedDays)
+        tap("关闭")
+        compose.pressSystemBack()
+        compose.onNodeWithText("今日未记录").performScrollTo().assertIsDisplayed()
     }
 
     @Test

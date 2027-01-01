@@ -96,7 +96,7 @@ class YearMonthNavigationTest {
     }
 
     @Test
-    fun jumpingToHistoricalLeapDayKeepsBoardAndFuturePlansReadOnly() {
+    fun historicalLeapDaySupportsBackfillWhileFuturePlansStayReadOnly() {
         val previous = SampleData.boardC().copy(
             startDate = LocalDate.of(2024, 2, 20),
             createdAt = SampleData.at(2024, 2, 20, 9, 0),
@@ -111,8 +111,8 @@ class YearMonthNavigationTest {
         show("点有计划的日期查看药片详情。")
         compose.onNodeWithContentDescription("计划日 2024-02-29，活性片，第 10 粒，未记录")
             .performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("计划日期 2024-02-29").assertIsDisplayed()
-        compose.onNodeWithText("补记服药").assertDoesNotExist()
+        compose.onNodeWithText("2024年2月29日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("补记服药").assertIsDisplayed()
         compose.onNodeWithText("关闭").performClick()
 
         jump("选择药盒回顾年月，2024 年 2 月", 2027, 1)

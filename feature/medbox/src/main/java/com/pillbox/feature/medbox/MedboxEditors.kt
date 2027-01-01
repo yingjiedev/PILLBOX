@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.CalendarDateField
@@ -29,11 +33,11 @@ import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillSlot
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.medbox.resolveMedicationTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -61,10 +65,7 @@ fun BoardEditor(
                     Text("选定开始记录的日期和当天对应的粒序。已开封的药板也可以从当前粒开始记录。")
                 } else {
                     Text("请确认下一板第 1 粒的日期。")
-                    Text(
-                        if (previous.endDate == today) "换板后，今天的最后一粒当天仍可修改，其余记录只读。"
-                        else "换板后，上一板的服药记录将只读。",
-                    )
+                    Text("换板后仍可在历史药板中补记、更正或撤销服药记录。")
                 }
                 CalendarDateField(if (previous == null) "开始记录日期" else "下一板第 1 粒日期", dateText, firstAllowed ?: today) {
                     dateText = it
@@ -115,12 +116,16 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     // 用户输入的本地时间按设备当前时区解释，跨夏令时的日期也能算对时点。
     val zone = rememberSaveable { clock.zone() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(error) {
+        if (error != null) scroll.scrollTo(scroll.maxValue)
+    }
 
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (original == null) "补记服药" else "更正服用时间") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("归属计划 ${slot.date} · 第 ${slot.index} 粒")
                 CalendarDateField("实际服用日期", dateText, original?.toLocalDate() ?: slot.date) {
                     dateText = it
@@ -141,7 +146,10 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
                     Text("更正归属日期时，可先撤销这条记录，再打开正确的计划日期补记。")
                 }
                 Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let {
+                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
@@ -154,26 +162,15 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
                     date == null || time == null -> "请输入有效的实际服用日期和时间。"
                     else -> {
                         val local = LocalDateTime.of(date, time)
-                        val offset = zone.rules.getValidOffsets(local).firstOrNull()
-                        if (offset == null) {
-                            "该钟点在所选日期的本地时区中不存在，请核对时间。"
-                        } else {
-                            // 没有改动时保留原记录，避免只打开一次就改写历史时点。
-                            val unchanged = original != null &&
-                                date == original.toLocalDate() &&
-                                timeText == originalTimeText
-                            val actual = if (unchanged) original else OffsetDateTime.of(local, offset)
-                            module.recordTaken(slot.date, actual).errorText()
-                        }
+                        val actual = resolveMedicationTime(local, zone, original)
+                        if (actual == null) "该钟点在所选日期的本地时区中不存在，请核对时间。"
+                        else module.recordTaken(slot.date, actual).errorText()
                     }
                 }
-                if (error == null) {
-                    // Close the editor's own IME before replacing its Dialog window.
-                    // Otherwise a late IME animation may consume the next system Back.
-                    focus.clearFocus(force = true)
-                    keyboard?.hide()
-                    onClose()
-                }
+                // 失败时也收起键盘，避免遮住提示。保留输入，便于就地修正。
+                focus.clearFocus(force = true)
+                keyboard?.hide()
+                if (error == null) onClose()
             }) { Text("保存记录") }
         },
         dismissButton = {
@@ -200,7 +197,7 @@ internal fun WriteResult<*>.errorText(): String? = when (this) {
         Reason.OVERLAPPING_BOARD -> "与已有药板日期重叠，请调整起始日期。"
         Reason.BOARD_CHANGE_UNAVAILABLE -> "当前无法换板，请返回药盒查看。"
         Reason.NO_BOARD_FOR_DATE -> "该日期没有服药计划。"
-        Reason.CLOSED_BOARD -> "这块药板已结束，记录可以回看。"
+        Reason.CLOSED_BOARD -> "该日期不能直接打卡，请核对计划日期。"
         Reason.FUTURE_MEDICATION -> "请核对计划日期和实际服用时间，两者都应是现在或过去。"
         else -> "保存失败，请重试。"
     }

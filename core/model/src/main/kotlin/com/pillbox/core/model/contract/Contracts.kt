@@ -45,7 +45,7 @@ sealed interface WriteResult<out T> {
         /** 该日期不属于任何药板。 */
         NO_BOARD_FOR_DATE,
 
-        /** 所属药板已结束，只读回看。 */
+        /** 该日期不支持当前操作，如对已结束的药板直接打卡。 */
         CLOSED_BOARD,
         /** 计划日期与已有药板重叠。 */
         OVERLAPPING_BOARD,

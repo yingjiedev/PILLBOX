@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -122,6 +123,31 @@ class HealthStorageFlowTest {
         compose.onNodeWithText("无痛经已保存").assertIsDisplayed()
         assertEquals(StorageState.SAVED, periods.storageState.value)
         assertEquals(clock.today(), periods.records.value.symptoms.single().date)
+    }
+
+    @Test
+    fun retryingAnOldBoardSaveKeepsItsOriginalDateAndSingleLog() {
+        pills.retry()
+        periods.retry()
+        val old = SampleData.boardA().copy(startDate = clock.today().minusDays(28))
+        val current = old.copy(id = "next-board", startDate = clock.today())
+        pills.records.value = PillboxRecords(listOf(old, current), current.id)
+        launch()
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        compose.onNodeWithText("补记服药").performClick()
+        compose.onNodeWithText("查看药盒").performClick()
+        compose.onNodeWithText("补记服药").performClick()
+        show("实际服用时间").performTextReplacement("17:06")
+        compose.onNodeWithText("保存记录").performClick()
+        show("记录尚未保存，退出后可能丢失。")
+        val log = pills.records.value.logs.single()
+        assertEquals(old.id, log.boardId)
+        assertEquals(old.endDate, log.date)
+        show("重试保存").performClick()
+        absent("重试保存")
+        assertEquals(StorageState.SAVED, pills.storageState.value)
+        assertEquals(log, pills.records.value.logs.single())
+        assertEquals(current.id, pills.records.value.currentBoardId)
     }
 
     @Test
