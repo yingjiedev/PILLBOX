@@ -167,7 +167,7 @@ fun HealthKnowledgeDialog(
     // A gated P0 education card is visible first, not buried under decorative article cards.
     // Its presence depends solely on the catalog, never on recorded symptoms, board or inferred risk.
     val priorityHelp = snapshot.cards.firstOrNull {
-        it.id == "PAIN_HELP" || it.id == "PILL_CONCERN"
+        it.id == "PAIN_HELP" || it.id == "PILL_CONCERN" || it.id == "MOOD_HELP"
     }
     val topicScroll = rememberScrollState()
     val atDetail = selectedId != null
@@ -222,12 +222,12 @@ fun HealthKnowledgeDialog(
                         PriorityHelpPanel(priorityHelp) { selectedId = priorityHelp.id }
                     } else if (selected != null && selected.id != priorityHelp?.id && priorityHelp != null) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClickLabel = "阅读就医提示") { selectedId = priorityHelp.id },
+                            .clickable(role = Role.Button, onClickLabel = if (topic == HealthTopic.RELAX) "阅读求助提示" else "阅读就医提示") { selectedId = priorityHelp.id },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(Icons.Outlined.WarningAmber, null, tint = Color(0xFF89452F))
-                            Text("先了解何时需要就医", Modifier.weight(1f), color = Rose,
+                            Text(if (topic == HealthTopic.RELAX) "先了解何时需要求助" else "先了解何时需要就医", Modifier.weight(1f), color = Rose,
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Rose)
                         }
@@ -261,7 +261,7 @@ fun HealthKnowledgeDialog(
                     }
                     ReadingSection(
                         if (atDetail) "何时寻求帮助" else "需要帮助时",
-                        HealthEducationNotice.HELP,
+                        if (topic == HealthTopic.RELAX) HealthEducationNotice.RELAX_HELP else HealthEducationNotice.HELP,
                     )
                     HorizontalDivider(color = Divider)
                     key(selected?.id) { EvidenceSection(selected, snapshot, catalog?.catalogVersion) }
@@ -293,6 +293,9 @@ private fun Notice(topic: HealthTopic) {
         if (topic == HealthTopic.MEDICATION) {
             Text(HealthEducationNotice.MEDICATION, color = Rose,
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        } else if (topic == HealthTopic.RELAX) {
+            Text(HealthEducationNotice.RELAX, color = Rose,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -316,14 +319,47 @@ private fun ArticleBody(card: HealthCard) {
         Text("图示：清醒时舒适坐靠；隔毛巾轻放在肚脐下方的小腹。姿势仅为示意，按个人舒适程度选择。",
             style = MaterialTheme.typography.bodySmall, color = Muted, lineHeight = 19.sp)
     }
+    if (bundled && card.id == "MOOD_BREATHE") {
+        Text("舒服的支撑姿势", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            color = PillboxColor.OnSurface)
+        Image(
+            painterResource(R.drawable.health_relax_posture),
+            contentDescription = "坐靠有支撑的椅子，脚获得支撑，肩膀和手臂放松；姿势仅为示意，可自行选择",
+            modifier = Modifier.fillMaxWidth().aspectRatio(320f / 168f),
+            contentScale = ContentScale.Fit,
+        )
+        Text("图示：让背部、双脚有支撑，手臂自然放松。也可以躺靠或选择其他舒服、安全的位置，不必照做。",
+            style = MaterialTheme.typography.bodySmall, color = Muted, lineHeight = 19.sp)
+    }
     ReadingSection(
-        if (card.id == "PAIN_HELP" || card.id == "PILL_CONCERN") "及时寻求帮助" else "可以做什么",
+        if (card.id == "PAIN_HELP" || card.id == "PILL_CONCERN" || card.id == "MOOD_HELP") "及时寻求帮助" else "可以做什么",
         card.actionText,
     )
     if (bundled) {
         // Figures and worked examples answer a concrete reader question; do not use generic
         // cover art on entries that do not need a physical instruction.
         when (card.id) {
+            "MOOD_BREATHE" -> ReadingExample(
+                "按自己的节奏试试",
+                listOf("坐稳或躺靠" to "选择舒服、安全的姿势", "自然呼吸" to "留意吸气和呼气", "结束" to "不必计时，随时停止"),
+                "没有规定的呼吸频率或完成目标；不舒服时立即停止。",
+            )
+            "MOOD_GROUND" -> ReadingExample(
+                "选一个感官试试",
+                listOf("看" to "留意一个普通物品", "听" to "留意一个周围声音", "触" to "留意身体被支撑的感觉"),
+                "可只选一种、睁眼完成，也可以什么都不做。",
+            )
+            "MOOD_REST" -> ReadingExample(
+                "睡前安静一下（示例）",
+                listOf("环境" to "减少光线和声音干扰", "活动" to "选择轻松的纸质阅读", "结束" to "想休息时就结束"),
+                "不设达标时长，不要求一定入睡。",
+            )
+            "MOOD_NOTE" -> ReadingExample(
+                "记录示例（非本人记录）",
+                listOf("此刻感受" to "低落", "生活影响" to "今天难以集中注意", "补充" to "只记自己愿意写的内容"),
+                "只作表达示例，不是健康分或疾病判断。",
+            )
             "PILL_YAZ_LABEL" -> ReadingExample(
                 "拿到新药盒时核对",
                 listOf("药盒" to "药名、规格、持有人", "包装" to "有效期、是否完好", "说明书" to "保留中国上市版、留意修订日期"),
@@ -400,6 +436,10 @@ private fun PriorityHelpPanel(card: HealthCard, onOpen: () -> Unit) {
 }
 
 private fun HealthCard.summary(): String? = when (id) {
+    "MOOD_BREATHE" -> "舒适姿势、自然呼吸，可随时停止"
+    "MOOD_GROUND" -> "留意身边的物品、声音或触感"
+    "MOOD_REST" -> "按舒适程度安排睡前休息"
+    "MOOD_NOTE" -> "自愿记录，帮助表达实际感受"
     "PILL_VERIFY" -> "区分未记录与未服用，了解如何核实"
     "PILL_YAZ_LABEL" -> "适用于自行核对拜耳原研包装和说明书"
     "PAIN_WARM" -> "热敷位置与防烫注意事项"

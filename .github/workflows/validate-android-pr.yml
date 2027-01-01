@@ -68,7 +68,13 @@ jobs:
         include:
           - group: health
             expected: 9
-            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.HealthKnowledgeTest,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible,com.pillbox.app.navigation.MedboxFlowTest#h2GeneralMedicationEducationIsAvailableWithoutABoard,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
+            classes: com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.PeriodSymptomFlowTest#referencePainPanelAndEmptyStateUseSameSyntheticDate,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.HealthKnowledgeTest#selectedCardIsRevalidatedOnDateChangeAndSavedStateRestore,com.pillbox.app.navigation.MedboxFlowTest#medicationEducationDoesNotChangePillBoardOrRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible,com.pillbox.app.navigation.MedboxFlowTest#h2GeneralMedicationEducationIsAvailableWithoutABoard,com.pillbox.app.navigation.TodayFlowTest#quickSymptomEducationReturnsThroughOriginalPanelToToday
+          # The focus screen uses offscreen compositing. Keep the H3 screenshots
+          # on the same SWANGLE backend as the full focus regression and isolate
+          # them from the legacy health suite; indirect rendering twice lost ADB.
+          - group: health-focus
+            expected: 2
+            classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp
           - group: period-medbox
             expected: 25
             classes: com.pillbox.app.navigation.PeriodSymptomFlowTest,com.pillbox.app.navigation.MedboxFlowTest
@@ -76,7 +82,7 @@ jobs:
             expected: 29
             classes: com.pillbox.app.navigation.TodayFlowTest
           - group: focus
-            expected: 8
+            expected: 9
             classes: com.pillbox.app.navigation.FocusWeekAcceptanceTest
     steps:
       - uses: actions/download-artifact@v4
@@ -161,7 +167,7 @@ jobs:
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           capture=false
-          if [[ "$GROUP" == health ]]; then capture=true; fi
+          if [[ "$GROUP" == health* ]]; then capture=true; fi
           # Direct instrumentation retains the synthetic screenshots; Gradle's installer removes test APK/data.
           "$adb" shell am instrument -w -r -e class "$TEST_CLASSES" -e captureH0 "$capture" com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation.txt"
           passed=$(sed -nE 's/^OK \(([0-9]+) tests?\).*/\1/p' "$RUNNER_TEMP/instrumentation.txt" | tail -1)
@@ -169,27 +175,43 @@ jobs:
           [[ "$passed" =~ ^[0-9]+$ && "$passed" == "$announced" && "$passed" -ge "$EXPECTED" ]]
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$RUNNER_TEMP/instrumentation.txt"
       - name: Collect synthetic screenshots
-        if: always() && matrix.group == 'health'
+        if: always() && startsWith(matrix.group, 'health')
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/health-qa"
           adb="$ANDROID_HOME/platform-tools/adb"
-          for name in pain-a2 pain-empty pain-none synthetic-article h1-pain-overview h1-article h1-article-safety h1-article-sources h1-record-example h1-period-overview h1-bleed-example h2-medication-overview h2-medication-help h2-medication-article h2-medication-example h2-yaz-entry h2-yaz-article h2-yaz-limits; do
+          if [[ "$GROUP" == health-focus ]]; then
+            names=("h3-relax-entry" "h3-relax-overview" "h3-relax-help" "h3-relax-breathe" "h3-relax-breathe-steps" "h3-relax-ground" "h3-relax-rest" "h3-relax-note")
+          else
+            names=("pain-a2" "pain-empty" "pain-none" "synthetic-article" "h1-pain-overview" "h1-article" "h1-article-safety" "h1-article-sources" "h1-record-example" "h1-period-overview" "h1-bleed-example" "h2-medication-overview" "h2-medication-help" "h2-medication-article" "h2-medication-example" "h2-yaz-entry" "h2-yaz-article" "h2-yaz-limits")
+          fi
+          for name in "${names[@]}"; do
             "$adb" exec-out run-as com.pillbox.app.debug cat "files/health-qa/$name.png" > "$RUNNER_TEMP/health-qa/$name.png"
             # adb exec-out can return error text with exit zero. Verify the PNG
             # header, not just a nonempty file, before treating it as evidence.
             python3 -c 'import sys; assert open(sys.argv[1], "rb").read(8) == b"\x89PNG\r\n\x1a\n", sys.argv[1]' "$RUNNER_TEMP/health-qa/$name.png"
           done
       - name: Narrow viewport and enlarged text
-        if: matrix.group == 'health'
+        if: startsWith(matrix.group, 'health')
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           "$adb" shell wm size 640x1440
           "$adb" shell settings put system font_scale 2.0
           "$adb" shell am force-stop com.pillbox.app.debug
-          "$adb" shell am instrument -w -r -e class 'com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible' com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation-narrow.txt"
-          grep -Eq '^OK \(4 tests\)' "$RUNNER_TEMP/instrumentation-narrow.txt"
+          if [[ "$GROUP" == health-focus ]]; then
+            narrow_classes='com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp'
+            narrow_expected=2
+          else
+            narrow_classes='com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible'
+            narrow_expected=4
+          fi
+          "$adb" shell am instrument -w -r -e class "$narrow_classes" com.pillbox.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrumentation-narrow.txt"
+          grep -Eq "^OK \\(${narrow_expected} tests\\)" "$RUNNER_TEMP/instrumentation-narrow.txt"
           ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$RUNNER_TEMP/instrumentation-narrow.txt"
       - name: Preserve runner diagnostics
         if: always()
