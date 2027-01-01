@@ -50,10 +50,10 @@ jobs:
       - name: Compile and test
         run: |
           bash gradlew --no-daemon :core:model:test testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
-      - name: Compile full-regression data test APK and unsigned release
+      - name: Run remaining JVM tests and compile full-regression APKs
         if: steps.matrix.outputs.full == 'true'
         run: |
-          bash gradlew --no-daemon :core:data:assembleDebugAndroidTest :app:assembleRelease
+          bash gradlew --no-daemon :core:testing:test :core:data:assembleDebugAndroidTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         if: always()
         with:
