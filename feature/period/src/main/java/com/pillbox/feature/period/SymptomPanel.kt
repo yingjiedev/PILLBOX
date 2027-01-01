@@ -3,6 +3,7 @@ package com.pillbox.feature.period
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -20,7 +21,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -64,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.YearMonthPickerDialog
 import com.pillbox.core.designsystem.theme.PillboxColor
-import com.pillbox.core.healthui.HealthKnowledgeEntry
+import com.pillbox.core.healthui.HealthKnowledgeAction
 import com.pillbox.core.model.health.HealthTopic
 import com.pillbox.core.model.health.showPainEducation
 import com.pillbox.core.model.contract.SymptomField
@@ -88,6 +92,9 @@ internal fun SymptomPanel(
     symptom: SymptomDay?,
     error: String?,
     onRetrySave: (() -> Unit)?,
+    saved: Boolean,
+    changedField: SymptomField?,
+    onUndo: () -> Unit,
     onSelect: (SymptomField, SymptomLevel?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -107,16 +114,34 @@ internal fun SymptomPanel(
                 Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp)
                     .size(32.dp, 4.dp).background(Color(0xFFCABDC6), RoundedCornerShape(2.dp)),
             )
-            SymptomHeader(date, today, keyboard, onSelectMonth) {
+            SymptomHeader(date, today, keyboard, showPainEducation(symptom?.pain, date, today), onSelectMonth) {
                 scope.launch {
                     sheet.hide()
                     if (!sheet.isVisible) onDismiss()
                 }
             }
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+            ) {
+                if (date <= today) {
+                    SymptomField.entries.forEachIndexed { index, field ->
+                        if (index > 0) HorizontalDivider(color = Color(0xFFE2D7DF))
+                        SymptomFieldRow(field, symptom?.levelOf(field)) { onSelect(field, it) }
+                    }
+                } else {
+                    Text(
+                        "${formatDay(date)}还没到，未来日期不能提前填写快记。",
+                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        color = PillboxColor.OnSurfaceMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
             if (error != null || onRetrySave != null) {
                 // 后台落盘失败时快照仍可用，重试写入不能再次点选并清除原值。
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -131,29 +156,8 @@ internal fun SymptomPanel(
                         }
                     }
                 }
-            }
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-            ) {
-                if (date <= today) {
-                    SymptomField.entries.forEachIndexed { index, field ->
-                        if (index > 0) HorizontalDivider(color = Color(0xFFE2D7DF))
-                        SymptomFieldRow(field, symptom?.levelOf(field)) { onSelect(field, it) }
-                        if (field == SymptomField.PAIN && showPainEducation(symptom?.pain, date, today)) {
-                            // Same group as the pain options; the next existing divider is already inset.
-                            key(date) { HealthKnowledgeEntry(HealthTopic.PAIN, today) }
-                        }
-                    }
-                }
-                Text(
-                    text = if (date > today) "${formatDay(date)}还没到，未来日期不能提前填写快记。"
-                    else "点选即保存，再点取消",
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
-                    color = PillboxColor.OnSurfaceMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
+            } else if (date <= today) {
+                SymptomFeedback(changedField, changedField?.let { symptom?.levelOf(it) }, saved, onUndo)
             }
         }
     }
@@ -164,6 +168,7 @@ private fun SymptomHeader(
     date: LocalDate,
     today: LocalDate,
     keyboard: Boolean,
+    showKnowledge: Boolean,
     onSelectMonth: (YearMonth) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -202,6 +207,26 @@ private fun SymptomHeader(
             )
             Text(weekdayName(date), style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
         }
+        // 入口显示前后占用相同宽度，日期不重新折行，关闭按钮不会移到选项上方。
+        val compact = LocalDensity.current.fontScale > 1.15f
+        Box(Modifier.width(if (compact) 48.dp else 112.dp), contentAlignment = Alignment.Center) {
+            if (showKnowledge) {
+                key(date) {
+                    HealthKnowledgeAction(HealthTopic.PAIN, today) { action ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).then(action)
+                                .heightIn(min = 48.dp).semantics { contentDescription = "痛经舒缓知识" },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(22.dp), tint = PillboxColor.Accent)
+                            if (!compact) Text("舒缓知识", color = PillboxColor.Accent, fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Close, "关闭状态快记", Modifier.size(24.dp), tint = PillboxColor.OnSurfaceVariant)
         }
@@ -215,6 +240,50 @@ private fun SymptomHeader(
                 onSelectMonth(it)
             },
         )
+    }
+}
+
+@Composable
+private fun SymptomFeedback(
+    field: SymptomField?,
+    value: SymptomLevel?,
+    saved: Boolean,
+    onUndo: () -> Unit,
+) {
+    val compact = LocalDensity.current.fontScale > 1.15f
+    val minHeight = with(LocalDensity.current) {
+        if (compact) maxOf(48.dp, 20.sp.toDp() * 2) else 48.dp
+    }
+    val message = when {
+        field == null -> "点选即保存，再点取消"
+        !saved -> "正在保存"
+        value == null -> "${field.label}已清除"
+        field == SymptomField.MOOD -> "情绪${value.label}已保存"
+        field == SymptomField.ENERGY -> "精力${value.shortLabel()}已保存"
+        else -> "${value.label}已保存"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(if (field == null) Color.Transparent else PillboxColor.AccentContainer, RoundedCornerShape(12.dp))
+            .heightIn(min = minHeight).padding(start = if (field == null) 0.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (field != null && saved && !compact) {
+            Icon(Icons.Outlined.CheckCircleOutline, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            message,
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (field == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
+            textAlign = if (field == null) TextAlign.Center else TextAlign.Start,
+        )
+        if (field != null) {
+            TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("撤销", color = PillboxColor.Accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -256,7 +325,11 @@ private fun SymptomHeading(field: SymptomField, current: SymptomLevel?, modifier
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(field.label, style = MaterialTheme.typography.titleMedium, color = PillboxColor.OnSurface)
-        if (current == null) Text("未填写", fontSize = 12.sp, lineHeight = 17.sp, color = PillboxColor.OnSurfaceMuted)
+        // 大字号下标题也可能折行，隐藏文字时仍保留原有高度。
+        Text(
+            "未填写", Modifier.alpha(if (current == null) 1f else 0f),
+            fontSize = 12.sp, lineHeight = 17.sp, color = PillboxColor.OnSurfaceMuted,
+        )
     }
 }
 

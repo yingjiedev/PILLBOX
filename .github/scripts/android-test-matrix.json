@@ -95,6 +95,6 @@
     "reminder-flow": "com.pillbox.app.reminder.ReminderRetryFlowTest",
     "focus-storage": "com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens",
     "today": "com.pillbox.app.navigation.TodayFlowTest#narrowLargeTextStacksTheCardsAndKeepsPillTypeVisible",
-    "period-medbox": "com.pillbox.app.navigation.PeriodSymptomFlowTest#fillsAndClearsOneSymptomWithoutTouchingTheOthers"
+    "period-medbox": "com.pillbox.app.navigation.PeriodSymptomFlowTest#fillsAndClearsOneSymptomWithoutTouchingTheOthers,com.pillbox.app.navigation.PeriodSymptomFlowTest#originalClosePositionCannotChangeMildPainToSevere,com.pillbox.app.navigation.PeriodSymptomFlowTest#undoRestoresOnlyTheLatestFieldAndRefreshesSummaryAndHistory"
   }
 }
