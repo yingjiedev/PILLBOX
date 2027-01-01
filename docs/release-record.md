@@ -2,6 +2,12 @@
 
 本文件记录各版本的模拟器检查与真机验收结果。每次发布追加一节，不覆盖历史。验收范围见 [验收清单](acceptance/checklist.md)。
 
+## v0.4.0 至 v0.4.3 安装包整理 · 2027-01-01
+
+GitHub 和 [CNB](https://github.com/yingjiedev/PILLBOX/actions/runs/53161178517) 已统一保留 `Interlude-vX.Y.Z.apk`，并更新各版 `SHA256SUMS.txt`。匿名复查四个版本的两条渠道，APK、`latest.json` 和校验文件逐项一致，旧名 APK 地址均返回 404。下文的双文件名验证记录反映当时的发布状态。v0.2.0 和 v0.3.0 只有单份安装包，未做修改。
+
+未重新构建已发布版本。v0.4.3 及更早版本的用户需要[手动覆盖安装](android-updates.md#两条发布渠道)一次含新版更新器的正式版。Android 15 API 35 模拟器在默认配置和 320 dp 宽、2.0 字号下各通过 17 项更新测试，包含两条下载地址与保存文件名一致性检查。新正式版的真机下载与覆盖安装待验证。
+
 ## [v0.4.3](https://github.com/yingjiedev/PILLBOX/releases/tag/v0.4.3) · 2027-01-01
 
 标签指向 `69519e4`，构建号 7。换板后仍能按原计划日补记、更正或撤销上一板的记录。见 [#94 界面与失败状态](https://github.com/yingjiedev/PILLBOX/issues/94#issuecomment-8283038783)、[#95 联合回归](https://github.com/yingjiedev/PILLBOX/issues/95#issuecomment-8283158368)和[正式包升级截图](https://github.com/yingjiedev/PILLBOX/issues/95#issuecomment-8283860856)。

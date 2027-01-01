@@ -4,11 +4,6 @@ on:
   release:
     types: [published, released, edited, unpublished, deleted]
   workflow_dispatch:
-    inputs:
-      clean_interlude:
-        description: '只清理 v0.4.0 至 v0.4.3 已核对的重复 APK 和校验行'
-        type: boolean
-        default: false
   workflow_call:
 
 permissions:
@@ -39,7 +34,6 @@ jobs:
           CNB_REPOSITORY: ${{ vars.CNB_REPOSITORY || 'InterludeLab/Interlude' }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          CLEAN_INTERLUDE: ${{ github.event_name == 'workflow_dispatch' && inputs.clean_interlude }}
         run: |
           if [ -z "$CNB_TOKEN" ]; then
             echo '::warning::Set the CNB_TOKEN secret in the cnb-mirror environment to enable release mirroring.'
