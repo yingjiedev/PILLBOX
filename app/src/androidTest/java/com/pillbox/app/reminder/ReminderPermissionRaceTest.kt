@@ -15,6 +15,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +31,11 @@ class ReminderPermissionRaceTest {
     private val store = InMemoryPillboxStore()
     private val pillbox = PillboxService(clock, store) { coordinator.refresh() }
     private val coordinator: ReminderCoordinator by lazy { ReminderCoordinator(clock, scheduler, pillbox) }
+
+    @Before
+    fun awaitInitialReconciliation() {
+        awaitPlatformReminderTestStartup(context)
+    }
 
     @After
     fun cancelTestAlarms() {

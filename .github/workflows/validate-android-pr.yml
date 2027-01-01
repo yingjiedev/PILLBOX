@@ -189,15 +189,18 @@ jobs:
           if [[ "$GROUP" == data ]]; then runner=com.pillbox.core.data.test/androidx.test.runner.AndroidJUnitRunner; fi
           # Real notification branches must not silently take the permission-denied path.
           # These changes only affect the disposable debug package, never a user device.
+          permission_args=()
           if [[ "$GROUP" == focus-notifications-granted ]]; then
+            permission_args=(-e expectedNotificationPermission granted)
             "$adb" shell pm grant com.pillbox.app.debug android.permission.POST_NOTIFICATIONS
             "$adb" shell dumpsys package com.pillbox.app.debug | grep -E 'android.permission.POST_NOTIFICATIONS: granted=true'
           elif [[ "$GROUP" == focus-notifications-denied ]]; then
+            permission_args=(-e expectedNotificationPermission denied)
             "$adb" shell pm revoke com.pillbox.app.debug android.permission.POST_NOTIFICATIONS
             "$adb" shell dumpsys package com.pillbox.app.debug | grep -E 'android.permission.POST_NOTIFICATIONS: granted=false'
           fi
           # Direct instrumentation retains the synthetic screenshots; Gradle's installer removes test APK/data.
-          "$adb" shell am instrument -w -r -e class "$TEST_CLASSES" -e captureH0 "$capture" "$runner" | tee "$RUNNER_TEMP/instrumentation.txt"
+          "$adb" shell am instrument -w -r -e class "$TEST_CLASSES" -e captureH0 "$capture" "${permission_args[@]}" "$runner" | tee "$RUNNER_TEMP/instrumentation.txt"
           passed=$(sed -nE 's/^OK \(([0-9]+) tests?\).*/\1/p' "$RUNNER_TEMP/instrumentation.txt" | tail -1)
           announced=$(sed -nE 's/^INSTRUMENTATION_STATUS: numtests=([0-9]+).*/\1/p' "$RUNNER_TEMP/instrumentation.txt" | sort -nu | tail -1)
           [[ "$passed" =~ ^[0-9]+$ && "$passed" == "$announced" && "$passed" == "$EXPECTED" ]]

@@ -43,7 +43,7 @@
       "classes": "com.pillbox.app.navigation.PeriodMonthReviewFlowTest,com.pillbox.app.navigation.PeriodReviewNavigationTest"
     },
     {
-      "group": "period-estimate",
+      "group": "focus-period-estimate",
       "expected": 10,
       "classes": "com.pillbox.app.navigation.PeriodEstimateFlowTest"
     },

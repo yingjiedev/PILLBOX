@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -20,6 +21,13 @@ class FocusNotificationsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val alerts = FocusNotifications(context)
+
+    @Before
+    fun awaitInitialReconciliation() {
+        awaitPlatformReminderTestStartup(context)
+        alerts.refreshStatus()
+        assertExpectedNotificationPermission(alerts.status.value.allowed)
+    }
 
     private fun operation() = PendingIntent.getBroadcast(
         context, 0, Intent(context, FocusAlarmReceiver::class.java),

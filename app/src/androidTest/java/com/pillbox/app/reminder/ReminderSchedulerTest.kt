@@ -17,7 +17,6 @@ import com.pillbox.core.model.privacy.ReminderNotificationText
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.reminder.ReminderNotification
 import com.pillbox.core.model.reminder.ReminderPlan
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -41,22 +40,28 @@ import org.junit.runner.RunWith
 class ReminderSchedulerTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val zone = ZoneId.of("Asia/Shanghai")
+    // Real AlarmManager uses the device wall clock, not FixedClock. Place the
+    // synthetic anchor in the future so no test alarm goes off during setup.
+    private val fixtureDay = LocalDate.now(zone).plusDays(2)
     private val clock = FixedClock(
-        instant = Instant.parse("2026-12-07T01:30:00Z"),
-        zoneId = ZoneId.of("Asia/Shanghai"),
+        instant = fixtureDay.atTime(9, 30).atZone(zone).toInstant(),
+        zoneId = zone,
     )
     private val state = ReminderStateStore(context)
     private lateinit var scheduler: PlatformReminderScheduler
 
     @Before
     fun setUp() {
+        awaitPlatformReminderTestStartup(context)
         scheduler = PlatformReminderScheduler(context, clock, state)
         scheduler.cancelAll()
+        assertExpectedNotificationPermission(scheduler.permissionState() == PermissionState.GRANTED && scheduler.notificationChannel() != null)
     }
 
     @Test
     fun 排期后已排日期被记录() {
-        val dates = listOf(LocalDate.of(2027, 12, 7), LocalDate.of(2027, 12, 8))
+        val dates = listOf(fixtureDay.plusDays(1), fixtureDay.plusDays(2))
 
         scheduler.schedule(plan(dates))
 
@@ -87,11 +92,11 @@ class ReminderSchedulerTest {
 
     @Test
     fun 重排后被移除的日期不再保留() {
-        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 7), LocalDate.of(2027, 12, 8))))
+        scheduler.schedule(plan(listOf(fixtureDay.plusDays(1), fixtureDay.plusDays(2))))
 
-        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 8))))
+        scheduler.schedule(plan(listOf(fixtureDay.plusDays(2))))
 
-        assertEquals(setOf(LocalDate.of(2027, 12, 8).toEpochDay()), state.scheduledDates())
+        assertEquals(setOf(fixtureDay.plusDays(2).toEpochDay()), state.scheduledDates())
     }
 
     private fun posted() = NotificationManagerCompat.from(context).activeNotifications
@@ -108,7 +113,7 @@ class ReminderSchedulerTest {
 
     @Test
     fun trialIsPrivateAndDoesNotConsumeOrReplaceDailyReminder() {
-        val date = LocalDate.of(2027, 12, 7)
+        val date = fixtureDay.plusDays(1)
         val day = date.toEpochDay()
         try {
             scheduler.schedule(plan(listOf(date)))
@@ -147,7 +152,7 @@ class ReminderSchedulerTest {
 
     @Test
     fun 取消全部后不残留已排日期与通知() {
-        val date = LocalDate.of(2027, 12, 7)
+        val date = fixtureDay.plusDays(1)
         scheduler.schedule(plan(listOf(date)))
         state.addNotifiedDate(date.toEpochDay())
         val sent = ReminderNotifier.post(
@@ -176,7 +181,7 @@ class ReminderSchedulerTest {
     @Test
     fun 取消全部排期不清除已询问权限的状态() {
         state.markPermissionAsked()
-        scheduler.schedule(plan(listOf(LocalDate.of(2027, 12, 7))))
+        scheduler.schedule(plan(listOf(fixtureDay.plusDays(1))))
 
         scheduler.cancelAll()
 
