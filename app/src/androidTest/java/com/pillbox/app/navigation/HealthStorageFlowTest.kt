@@ -114,9 +114,12 @@ class HealthStorageFlowTest {
         show("记症状").performClick()
         show("无痛经").performClick()
         compose.onNodeWithText("记录尚未保存，退出后可能丢失。").assertIsDisplayed()
+        compose.onNodeWithText("无痛经已保存").assertDoesNotExist()
+        captureHealthScreenshot("symptom-save-failed")
         compose.onNodeWithText("重试保存").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         absent("重试保存")
         show("无痛经").assertIsSelected()
+        compose.onNodeWithText("无痛经已保存").assertIsDisplayed()
         assertEquals(StorageState.SAVED, periods.storageState.value)
         assertEquals(clock.today(), periods.records.value.symptoms.single().date)
     }

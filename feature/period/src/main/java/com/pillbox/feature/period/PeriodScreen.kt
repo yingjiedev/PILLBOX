@@ -60,7 +60,10 @@ import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
 import com.pillbox.core.model.health.HealthTopic
+import com.pillbox.core.model.contract.SymptomField
+import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodService
@@ -71,6 +74,12 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
+
+private data class SymptomChange(
+    val field: SymptomField,
+    val before: SymptomLevel?,
+    val after: SymptomLevel?,
+)
 
 /**
  * 经期页。
@@ -218,6 +227,9 @@ fun PeriodScreen(
         // 快记的错误只在本次打开的这一天显示，关闭后保留原月历或回顾的位置。
         val storage by period.storageState.collectAsState()
         var error by remember(selected) { mutableStateOf<String?>(null) }
+        // 撤销只对本次打开的日期生效，不把症状值写入系统保存的界面状态。
+        var lastChange by remember(selected, period) { mutableStateOf<SymptomChange?>(null) }
+        val change = lastChange?.takeIf { selectedSymptom?.levelOf(it.field) == it.after }
         SymptomPanel(
             date = selected,
             today = today,
@@ -225,7 +237,25 @@ fun PeriodScreen(
             symptom = selectedSymptom,
             error = error,
             onRetrySave = if (storage == StorageState.SAVE_FAILED) period::retryStorage else null,
-            onSelect = { field, level -> error = period.setSymptom(selected, field, level).errorMessage() },
+            saved = storage == StorageState.SAVED,
+            changedField = change?.field,
+            onSelect = { field, level ->
+                val before = period.symptoms(selected)?.levelOf(field)
+                if (before != level) {
+                    val result = period.setSymptom(selected, field, level)
+                    error = result.errorMessage()
+                    if (result is WriteResult.Ok) lastChange = SymptomChange(field, before, level)
+                }
+            },
+            onUndo = {
+                if (change != null && lastChange === change &&
+                    period.symptoms(selected)?.levelOf(change.field) == change.after
+                ) {
+                    val result = period.setSymptom(selected, change.field, change.before)
+                    error = result.errorMessage()
+                    if (result is WriteResult.Ok) lastChange = null
+                }
+            },
             onDismiss = {
                 showSymptoms = false
                 if (initialSection == PeriodSection.SYMPTOMS) onCloseSymptomEntry()

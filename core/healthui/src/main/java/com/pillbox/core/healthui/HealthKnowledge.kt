@@ -104,6 +104,30 @@ fun HealthKnowledgeEntry(
     today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
+    HealthKnowledgeAction(topic, today) { action ->
+        Row(
+            modifier.clip(RoundedCornerShape(10.dp)).then(action).fillMaxWidth().heightIn(min = 52.dp)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PillboxEntryIcon(topic.icon)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(topic.title, color = PillboxColor.OnSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(topic.subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Muted)
+        }
+    }
+}
+
+/** 不同入口共用同一阅读页和返回焦点，外观和尺寸由调用方决定。 */
+@Composable
+fun HealthKnowledgeAction(
+    topic: HealthTopic,
+    today: LocalDate,
+    content: @Composable (Modifier) -> Unit,
+) {
     var open by rememberSaveable(topic.name) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current
@@ -117,21 +141,10 @@ fun HealthKnowledgeEntry(
             }
         }
     }
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(10.dp)).focusRequester(focusRequester)
-            .clickable(role = Role.Button, onClickLabel = "阅读健康知识") { open = true }
-            .padding(horizontal = 5.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        PillboxEntryIcon(topic.icon)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(topic.title, color = PillboxColor.OnSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(topic.subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Muted)
-    }
+    content(
+        Modifier.focusRequester(focusRequester)
+            .clickable(role = Role.Button, onClickLabel = "阅读健康知识") { open = true },
+    )
     if (open) {
         HealthKnowledgeDialog(topic, today, onDismiss = { restoreFocus = true; open = false })
     }

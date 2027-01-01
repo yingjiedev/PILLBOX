@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,6 +61,64 @@ class PeriodSymptomFlowTest {
     private val pillboxStore = InMemoryPillboxStore()
 
     private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun originalClosePositionCannotChangeMildPainToSevere() {
+        launchAt("2027-01-01T02:00:00Z")
+        compose.onNodeWithContentDescription("快速记录").performClick()
+        tap("记录症状")
+        val close = compose.onNodeWithContentDescription("关闭状态快记")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        val mild = compose.onNodeWithContentDescription("痛经，轻度痛经").performScrollTo()
+        val before = close.fetchSemanticsNode().boundsInRoot
+        val option = mild.fetchSemanticsNode().boundsInRoot
+        captureHealthScreenshot("symptom-before")
+        mild.performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("痛经舒缓知识")
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithText("轻度痛经已保存").assertIsDisplayed()
+        captureHealthScreenshot("symptom-mild")
+        val after = close.fetchSemanticsNode().boundsInRoot
+        assertEquals(before, after)
+        assertEquals(option, mild.fetchSemanticsNode().boundsInRoot)
+        close.performTouchInput { doubleClick(before.center - after.topLeft) }
+        close.assertDoesNotExist()
+        compose.onNodeWithContentDescription("快速记录").assertIsDisplayed()
+        assertEquals(PainLevel.MILD, periodStore.records.value.symptoms.single().pain)
+    }
+
+    @Test
+    fun undoRestoresOnlyTheLatestFieldAndRefreshesSummaryAndHistory() {
+        launchAt("2027-01-01T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+        val undo = compose.onNodeWithText("撤销")
+        tap("轻度")
+        undo.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        undo.assertDoesNotExist()
+        assertEquals(emptyList<SymptomDay>(), periodStore.records.value.symptoms)
+        compose.onNodeWithContentDescription("痛经舒缓知识").assertDoesNotExist()
+        tap("轻度")
+        tap("烦躁")
+        tap("重度")
+        undo.performClick()
+        assertValue("痛经", "轻度痛经")
+        tap("轻度")
+        compose.onNodeWithText("痛经已清除").assertIsDisplayed()
+        undo.performClick()
+        undo.assertDoesNotExist()
+        assertEquals(
+            SymptomDay(LocalDate.of(2027, 1, 1), pain = PainLevel.MILD, mood = MoodLevel.IRRITABLE),
+            periodStore.records.value.symptoms.single(),
+        )
+        closeSheet()
+        compose.onNodeWithContentDescription("痛经，已记为轻度").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("有快记 1 天").performScrollTo().assertIsDisplayed()
+        tap("记症状")
+        undo.assertDoesNotExist()
+        assertValue("痛经", "轻度痛经")
+        assertValue("情绪", "烦躁")
+    }
 
     @Test
     fun fillsAndClearsOneSymptomWithoutTouchingTheOthers() {
@@ -227,13 +287,13 @@ class PeriodSymptomFlowTest {
         launchAt("2026-12-07T02:00:00Z")
         openTab(PillboxTab.PERIOD)
         tap("记症状")
-        val entry = compose.onNodeWithText("痛经舒缓知识")
+        val entry = compose.onNodeWithContentDescription("痛经舒缓知识")
         entry.assertDoesNotExist()
         tap("无痛经")
         entry.assertDoesNotExist()
         for (level in listOf("轻度", "中度", "重度")) {
             tap(level)
-            entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            entry.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
             val before = periodStore.records.value
             entry.performClick()
             compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
@@ -265,16 +325,16 @@ class PeriodSymptomFlowTest {
         launchAt("2026-12-30T02:00:00Z")
         openTab(PillboxTab.PERIOD)
         tap("记症状")
-        compose.onNodeWithText("痛经舒缓知识").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("痛经舒缓知识").assertIsDisplayed()
         compose.waitForIdle()
         captureHealthScreenshot("pain-a2")
-        compose.onNodeWithText("痛经舒缓知识").performClick()
+        compose.onNodeWithContentDescription("痛经舒缓知识").performClick()
         compose.onNodeWithText("暂无可展示的建议").performScrollTo().assertIsDisplayed()
         compose.waitForIdle()
         captureHealthScreenshot("pain-empty")
         compose.pressSystemBack()
         tap("无痛经")
-        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
+        compose.onNodeWithContentDescription("痛经舒缓知识").assertDoesNotExist()
         compose.waitForIdle()
         captureHealthScreenshot("pain-none")
         assertEquals(PainLevel.NONE, periodStore.records.value.symptoms.single().pain)
@@ -288,7 +348,7 @@ class PeriodSymptomFlowTest {
         openTab(PillboxTab.PERIOD)
         tap("记症状")
         val before = periodStore.records.value
-        compose.onNodeWithText("痛经舒缓知识").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("痛经舒缓知识").performClick()
         compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
         compose.onNodeWithText("何时需要就医").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("如果盆腔或腹部突然剧痛", substring = true).performScrollTo().assertIsDisplayed()

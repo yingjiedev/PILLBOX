@@ -647,13 +647,17 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录症状")
         compose.onNodeWithText("轻度").performScrollTo().performClick()
-        compose.onNodeWithText("痛经舒缓知识").performScrollTo().performClick()
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val knowledge = compose.onNodeWithContentDescription("痛经舒缓知识")
+        knowledge.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        knowledge.performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("健康建议，仅供参考").assertIsDisplayed()
         compose.pressSystemBack()
+        knowledge.assertIsFocused()
         compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
         compose.pressSystemBack()
         compose.onNodeWithContentDescription("快速记录").assertIsDisplayed()
-        compose.onNodeWithText("痛经舒缓知识").assertDoesNotExist()
+        compose.onNodeWithContentDescription("痛经舒缓知识").assertDoesNotExist()
     }
 
     @Test
