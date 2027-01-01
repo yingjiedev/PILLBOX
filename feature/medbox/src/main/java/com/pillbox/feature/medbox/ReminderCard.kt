@@ -56,6 +56,8 @@ class ReminderUiState internal constructor(
     internal var channel by mutableStateOf(control.notificationChannel())
         private set
     internal val channelEnabled get() = channel != null
+    internal var exactPermissionGranted by mutableStateOf(control.exactAlarmPermissionGranted())
+        private set
     internal var exactAllowed by mutableStateOf(control.exactAlarmAllowed())
         private set
 
@@ -80,6 +82,7 @@ class ReminderUiState internal constructor(
     internal fun readAvailability() {
         permission = control.permissionState()
         channel = control.notificationChannel()
+        exactPermissionGranted = control.exactAlarmPermissionGranted()
         exactAllowed = control.exactAlarmAllowed()
     }
 }
@@ -94,9 +97,17 @@ fun rememberReminderUiState(control: ReminderControl): ReminderUiState {
         val permission = state.permission
         val channel = state.channelEnabled
         val exact = state.exactAllowed
+        val exactPermission = state.exactPermissionGranted
         state.readAvailability()
-        if (permission != state.permission || channel != state.channelEnabled || exact != state.exactAllowed) {
+        // 授权广播可能未送达；降级状态会让 exactAllowed 在授权前后仍为 false。
+        // 原始授权独立检测，已有有效精确排期且权限未变时不要反复撤销/重排。
+        val recoverFallback = state.exactPermissionGranted && !state.exactAllowed &&
+            state.scheduleStatus == ReminderScheduleStatus.MAY_BE_DELAYED
+        if (permission != state.permission || channel != state.channelEnabled ||
+            exact != state.exactAllowed || exactPermission != state.exactPermissionGranted || recoverFallback
+        ) {
             control.refresh()
+            state.readAvailability()
         }
     }
     return state
