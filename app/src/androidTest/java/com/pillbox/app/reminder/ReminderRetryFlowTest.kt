@@ -73,10 +73,12 @@ class ReminderRetryFlowTest {
     private fun launchApp(withReminder: Boolean = true, withBoard: Boolean = true) {
         val app = ApplicationProvider.getApplicationContext<PillboxApplication>()
         val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
-        val pillbox = PillboxService(clock, store)
+        var control: ReminderCoordinator? = null
+        val pillbox = PillboxService(clock, store) { control?.refresh() }
         if (withBoard) pillbox.createBoard(clock.today(), 13)
         if (withReminder) pillbox.updateReminder(true, LocalTime.of(20, 45))
         val reminder = ReminderCoordinator(clock, scheduler, pillbox)
+        control = reminder
         reminder.refresh()
         val period = PeriodService(clock, InMemoryPeriodStore(), medication = pillbox)
         val focus = FocusService(clock, InMemoryFocusStore())
@@ -347,8 +349,8 @@ class ReminderRetryFlowTest {
 
         returnFromSettings { scheduler.channelEnabled = true }
         compose.onNodeWithText("提醒渠道已关闭，查看设置").assertDoesNotExist()
-        reminderIcon("提醒已开启，20:45")
-        compose.onNodeWithText("提醒 20:45").assertIsDisplayed().assertHasClickAction()
+        reminderIcon("提醒已开启，明天")
+        compose.onNodeWithText("明天").assertIsDisplayed().assertHasClickAction()
         openTab(PillboxTab.MEDBOX)
         compose.onNodeWithText("20:45 · 提醒已开启").performScrollTo().assertIsDisplayed()
     }
@@ -384,9 +386,10 @@ class ReminderRetryFlowTest {
         var failing = true
         var latest: ReminderPlan? = null
 
-        override fun schedule(plan: ReminderPlan) {
+        override fun schedule(plan: ReminderPlan): ReminderPlan {
             check(!failing) { "synthetic scheduling failure" }
             latest = plan
+            return plan
         }
 
         override fun cancelAll() = Unit

@@ -87,6 +87,7 @@ import com.pillbox.feature.medbox.rememberReminderUiState
 import com.pillbox.feature.period.PeriodScreen
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -123,7 +124,8 @@ fun PillboxApp(
         currentDestination?.hierarchy?.any { tab.matches(it.route) } == true
     } ?: PillboxTab.TODAY
 
-    val today by observeLocalDate(medicationClock)
+    val now by observeLocalTime(medicationClock)
+    val today = now.toLocalDate()
 
     // 全部页面共享前台计时；从锁屏或后台回来立即核对当前会话。
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -281,6 +283,9 @@ fun PillboxApp(
                                 periodReady = periodState.isLoaded,
                                 today = today,
                                 reminderWarning = reminderState?.warning,
+                                nextReminder = reminder?.scheduledPlan?.collectAsState()?.value
+                                    ?.takeIf { pillState == StorageState.SAVED }
+                                    ?.nextDate(now),
                                 onOpenReminder = {
                                     if (navController.currentBackStackEntry == entry) {
                                         navController.navigate(PillboxRoute.PILLBOX)
@@ -520,6 +525,7 @@ private fun TodayDestination(
     periodReady: Boolean,
     today: LocalDate,
     reminderWarning: String?,
+    nextReminder: LocalDate?,
     onOpenReminder: () -> Unit,
     onOpenMedbox: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
@@ -568,6 +574,7 @@ private fun TodayDestination(
             else onCountdownStarted()
         },
         reminderWarning = reminderWarning,
+        nextReminder = nextReminder,
         onOpenReminder = onOpenReminder,
         onOpenMedbox = onOpenMedbox,
         onOpenPillDate = onOpenPillDate,
@@ -601,17 +608,18 @@ private fun MedboxDestination(
 }
 
 @Composable
-private fun observeLocalDate(clock: Clock): State<LocalDate> {
+private fun observeLocalTime(clock: Clock): State<ZonedDateTime> {
+    fun now() = clock.now().atZone(clock.zone())
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    return produceState(clock.today(), context, clock, lifecycle) {
+    return produceState(now(), context, clock, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) value = clock.today()
+            if (event == Lifecycle.Event.ON_RESUME) value = now()
         }
         lifecycle.addObserver(observer)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                value = clock.today()
+                value = now()
             }
         }
         val filter = IntentFilter().apply {
@@ -621,7 +629,7 @@ private fun observeLocalDate(clock: Clock): State<LocalDate> {
             addAction(Intent.ACTION_TIME_TICK)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        value = clock.today()
+        value = now()
         awaitDispose {
             lifecycle.removeObserver(observer)
             context.unregisterReceiver(receiver)

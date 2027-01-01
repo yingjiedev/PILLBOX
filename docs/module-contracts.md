@@ -174,7 +174,7 @@ MonotonicTimer
   elapsed(since: Handle): Duration   # 运行中的专注计时用
 
 ReminderScheduler               # 由药盒声明，平台层（#2）实现
-  schedule(plan: ReminderPlan)
+  schedule(plan: ReminderPlan): ReminderPlan  # 返回排期结果，排除已投递日期
   cancelAll()
   requestPermission(): PermissionState
 ```
@@ -381,8 +381,8 @@ ChangeSignal
 ReminderPlan                       # 药盒提供，#5 计算并交平台层调度
   enabled: Boolean                 # 关闭时 schedule 用于取消
   time:    LocalTime               # 用户设置时间
-  boardId: BoardId
-  dates:   List<LocalDate>         # 需要提醒的服药日期，已跳过已完成日期
+  boardIdsByDate: Map<LocalDate, BoardId>  # 按计划日升序，跳过已完成日期，保留换板当天的原药板
+  nextDate(now: ZonedDateTime): LocalDate? # 跳过已到点的日期
 
 ReminderNotification               # 通知负载，#5 提供给深链
   localDate: LocalDate
@@ -390,6 +390,7 @@ ReminderNotification               # 通知负载，#5 提供给深链
   # 不含药名、剂量、症状；锁屏文案为通用措辞，详情由用户开启后才带日期与粒序
 
 ReminderControl                    # 界面到提醒模块的入口，由 #5 组合 coordinators
+  scheduledPlan: StateFlow<ReminderPlan?> # 排期失败或关闭后置空
   settings() / update(enabled, time)      # 转发药盒的提醒设置
   permissionState() / requestPermission() # 通知权限，结果经回调返回
   exactAlarmAllowed() / requestExactAlarmPermission()

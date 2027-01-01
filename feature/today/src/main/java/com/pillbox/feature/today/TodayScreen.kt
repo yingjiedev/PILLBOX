@@ -57,6 +57,7 @@ fun TodayScreen(
     onStartFocus: () -> Unit,
     onOpenMedbox: () -> Unit,
     reminderWarning: String?,
+    nextReminder: LocalDate?,
     onOpenReminder: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
     onOpenPeriod: () -> Unit,
@@ -103,7 +104,7 @@ fun TodayScreen(
                             Column(Modifier.padding(top = 4.dp, bottom = 9.dp)) {
                                 MedicationTask(
                                     overview.medication, onMarkTaken, onUndo,
-                                    if (configured) onOpenMedbox else onCreateBoard, reminderWarning, onOpenReminder,
+                                    if (configured) onOpenMedbox else onCreateBoard, reminderWarning, nextReminder, onOpenReminder,
                                 )
                                 medicationError?.let {
                                     Text(

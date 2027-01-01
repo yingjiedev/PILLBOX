@@ -69,12 +69,12 @@ class PlatformReminderScheduler internal constructor(
     }
 
     @Synchronized
-    override fun schedule(plan: ReminderPlan) {
+    override fun schedule(plan: ReminderPlan): ReminderPlan {
         val previous = knownDates()
         val current = plan.dates.map { it.toEpochDay() }.toSet()
         // 时钟回拨或时区切换后，已提醒日期仍属当前计划，保留通知但不再唤醒设备。
         val notified = current.intersect(state.notifiedDates())
-        val pending = plan.copy(dates = plan.dates.filterNot { it.toEpochDay() in notified })
+        val pending = plan.copy(boardIdsByDate = plan.boardIdsByDate.filterKeys { it.toEpochDay() !in notified })
         val scheduled = state.scheduledDates().intersect(current - notified).toMutableSet()
         state.trackCleanup(previous + current)
         state.setScheduledDates(scheduled)
@@ -98,6 +98,7 @@ class PlatformReminderScheduler internal constructor(
             state.setScheduledDates(scheduled)
         }
         state.trackCleanup(current)
+        return pending
     }
 
     @Synchronized
@@ -221,10 +222,10 @@ class PlatformReminderScheduler internal constructor(
         scheduled: MutableSet<Long>,
         set: (Long, PendingIntent) -> Boolean,
     ): Boolean {
-        for (date in plan.dates) {
+        for ((date, boardId) in plan.boardIdsByDate) {
             val day = date.toEpochDay()
             scheduled.remove(day)
-            if (!setAlarm(date, plan.time, plan.boardId, set)) return false
+            if (!setAlarm(date, plan.time, boardId, set)) return false
             scheduled.add(day)
         }
         return true

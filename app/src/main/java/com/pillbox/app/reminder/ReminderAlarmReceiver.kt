@@ -67,12 +67,12 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
     ): Boolean {
         if (date != app.medicationClock.today()) return false
         val plan = app.pillbox.reminderPlan(date, date) ?: return false
-        if (plan.boardId != boardId || date !in plan.dates) return false
+        if (plan.boardIdsByDate[date] != boardId) return false
         val currentTrigger = date.atTime(plan.time).atZone(app.medicationClock.zone()).toInstant().toEpochMilli()
         if (triggerAt != null && triggerAt != currentTrigger) return false
         if (app.medicationClock.now().toEpochMilli() < currentTrigger) return false
         val state = (app.pillbox.summaryOn(date) as? PillTodaySummary.Configured)?.state ?: return false
-        // 药板已经换掉时，这条闹钟指向的日期不再属于当前板。
+        // 再次核对计划日归属，板末当天仍可能属于上一板。
         if (state.boardId != boardId) return false
         // 已服用的日期不再提醒。
         if (state.record is PillRecordState.Taken) return false

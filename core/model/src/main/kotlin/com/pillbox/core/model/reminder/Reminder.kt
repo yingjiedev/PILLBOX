@@ -3,6 +3,7 @@ package com.pillbox.core.model.reminder
 import com.pillbox.core.model.contract.WriteResult
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.StateFlow
 
@@ -30,17 +31,20 @@ fun dailyReminderLabel(savedTime: LocalTime?, enabled: Boolean): String {
  *
  * @param enabled 关闭时 [schedule] 用于取消。
  * @param time 用户设置的时间。
- * @param boardId 所属药板。
- * @param dates 需要提醒的服药日期，已跳过已完成日期。包含今天：
+ * @param boardIdsByDate 按计划日升序保存各日所属药板，跳过已完成日期。包含今天：
  *   今天的触发时刻可能已过，平台层跳过排闹钟，但仍把它算在计划内，
  *   这样已经发出的当天通知不会被当成「计划被移除」而撤销。
  */
 data class ReminderPlan(
     val enabled: Boolean,
     val time: LocalTime,
-    val boardId: String,
-    val dates: List<LocalDate>,
-)
+    val boardIdsByDate: Map<LocalDate, String>,
+) {
+    val dates: List<LocalDate> get() = boardIdsByDate.keys.toList()
+
+    fun nextDate(now: ZonedDateTime): LocalDate? =
+        boardIdsByDate.keys.firstOrNull { it.atTime(time).atZone(now.zone).isAfter(now) }
+}
 
 /**
  * 通知负载。
@@ -95,8 +99,8 @@ interface ReminderChannelControl {
  */
 interface ReminderScheduler : ReminderChannelControl {
 
-    /** 排期或取消。 */
-    fun schedule(plan: ReminderPlan)
+    /** 返回平台接受的排期，排除已投递的日期。 */
+    fun schedule(plan: ReminderPlan): ReminderPlan
 
     /** 取消全部已排期通知。 */
     fun cancelAll()
@@ -136,6 +140,7 @@ interface ReminderScheduler : ReminderChannelControl {
 interface ReminderControl : ReminderChannelControl {
 
     val scheduleStatus: StateFlow<ReminderScheduleStatus>
+    val scheduledPlan: StateFlow<ReminderPlan?>
 
     /** 当前提醒设置。 */
     fun settings(): ReminderSettings

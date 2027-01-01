@@ -136,7 +136,7 @@ class PillboxReminderSettingsTest {
 
         val plan = requireNotNull(service.reminderPlan(clock.today(), clock.today().plusDays(3)))
 
-        assertEquals(board.id, plan.boardId)
+        assertEquals(setOf(board.id), plan.boardIdsByDate.values.toSet())
         assertEquals(LocalTime.of(21, 0), plan.time)
         assertEquals(
             listOf(clock.today().plusDays(1), clock.today().plusDays(2), clock.today().plusDays(3)),
@@ -156,11 +156,53 @@ class PillboxReminderSettingsTest {
         assertTrue(clock.today() in requireNotNull(service.reminderPlan(clock.today(), clock.today().plusDays(3))).dates)
     }
 
+    @Test
+    fun boardChangeKeepsTodaysOwnerAcrossRetriesAndMidnight() {
+        clock.instant = Instant.parse("2026-12-31T01:00:00Z")
+        val today = clock.today()
+        val tomorrow = today.plusDays(1)
+        val old = service.createBoard(today, 28).value()
+        service.updateReminder(true, LocalTime.of(21, 0)).value()
+        val next = service.startNextBoard(old.id, tomorrow).value()
+        service.startNextBoard(old.id, tomorrow).value()
+        val both = mapOf(today to old.id, tomorrow to next.id)
+        fun window() = service.reminderPlan(today, tomorrow)!!.boardIdsByDate
+        assertEquals(both, window())
+        assertEquals(old.id, service.reminderPlan(today, today)!!.boardIdsByDate[today])
+        assertEquals(both - today, service.reminderPlan(tomorrow, tomorrow)!!.boardIdsByDate)
+        service.markTaken(today).value()
+        assertEquals(both - today, window())
+        service.undo(today).value()
+        assertEquals(both, window())
+        clock.instant = Instant.parse("2026-12-31T16:00:00Z")
+        assertEquals(both - today, window())
+        clock.zoneId = ZoneId.of("UTC")
+        assertEquals(both, window())
+    }
+
+    @Test
+    fun gapAfterLeapDaySkipsCompletedBoardEndAndUnplannedDays() {
+        clock.instant = Instant.parse("2028-02-29T01:00:00Z")
+        val today = clock.today()
+        val start = today.plusDays(3)
+        val old = service.createBoard(today, 28).value()
+        service.updateReminder(true, LocalTime.NOON).value()
+        service.markTaken(today).value()
+        val next = service.startNextBoard(old.id, start).value()
+        fun window() = service.reminderPlan(today, start)!!.boardIdsByDate
+        assertEquals(mapOf(start to next.id), window())
+        service.undo(today).value()
+        assertEquals(mapOf(today to old.id, start to next.id), window())
+        clock.instant = clock.instant.minusSeconds(86400)
+        assertEquals(mapOf(start to next.id), window())
+    }
+
     private fun <T> WriteResult<T>.value(): T = (this as WriteResult.Ok).value
 }
 
 private class TestClock : Clock {
     var instant: Instant = Instant.parse("2026-12-07T01:30:00Z")
     override fun now(): Instant = instant
-    override fun zone(): ZoneId = ZoneId.of("Asia/Shanghai")
+    var zoneId: ZoneId = ZoneId.of("Asia/Shanghai")
+    override fun zone(): ZoneId = zoneId
 }

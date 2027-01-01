@@ -63,6 +63,7 @@ internal fun MedicationTask(
     onUndo: () -> Unit,
     onOpen: () -> Unit,
     reminderWarning: String?,
+    nextReminder: LocalDate?,
     onOpenReminder: () -> Unit,
 ) {
     val dose = medication as? MedicationOverview.Scheduled
@@ -75,7 +76,7 @@ internal fun MedicationTask(
             EntrySymbol.Medbox, "药盒",
             Modifier.clickable(role = Role.Button, onClickLabel = "打开药盒", onClick = onOpen),
         )
-        if (dose != null && dose.canEdit) ReminderButton(dose, warning, onOpenReminder)
+        if (dose != null && dose.canEdit) ReminderButton(dose, warning, nextReminder, onOpenReminder)
     }
     HorizontalDivider(color = PillboxColor.Divider.copy(alpha = .65f))
     FlowRow(
@@ -149,15 +150,29 @@ private val UndoRecord = ImageVector.Builder("UndoRecord", 20.dp, 20.dp, 24f, 24
 private val ReminderClock = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
 
 @Composable
-private fun ReminderButton(dose: MedicationOverview.Scheduled, warning: String?, onOpen: () -> Unit) {
+private fun ReminderButton(
+    dose: MedicationOverview.Scheduled,
+    warning: String?,
+    nextReminder: LocalDate?,
+    onOpen: () -> Unit,
+) {
     val saved = dose.savedReminderTime?.format(ReminderClock)
     val enabled = dose.reminderTime != null
-    val active = enabled && warning == null
+    val active = enabled && warning == null && nextReminder != null
+    val label = when {
+        saved == null -> "未设置提醒"
+        !enabled -> "提醒已关闭"
+        warning != null -> "提醒异常"
+        nextReminder == null -> "暂无排期"
+        nextReminder == dose.planDate -> saved
+        nextReminder.toEpochDay() - dose.planDate.toEpochDay() == 1L -> "明天"
+        else -> "${nextReminder.monthValue}月${nextReminder.dayOfMonth}日"
+    }
     val state = when {
         saved == null -> "未设置提醒"
         !enabled -> "提醒已关闭，$saved"
         warning != null -> "提醒已开启，$saved，$warning"
-        else -> "提醒已开启，$saved"
+        else -> "提醒已开启，$label"
     }
     Row(
         Modifier.clickable(role = Role.Button, onClick = onOpen)
@@ -173,12 +188,6 @@ private fun ReminderButton(dose: MedicationOverview.Scheduled, warning: String?,
             if (active) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
             contentDescription = null, modifier = Modifier.size(20.dp), tint = tint,
         )
-        val label = when {
-            saved == null -> "未设置提醒"
-            !enabled -> "提醒已关闭"
-            warning != null -> "提醒异常"
-            else -> "提醒 $saved"
-        }
         Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = tint)
         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = tint)
     }
