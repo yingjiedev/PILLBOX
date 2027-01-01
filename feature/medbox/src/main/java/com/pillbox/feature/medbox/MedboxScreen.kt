@@ -138,7 +138,12 @@ fun MedboxScreen(
     var monthKey by rememberSaveable(requestedDate) {
         mutableStateOf(requestedDate?.let { YearMonth.from(it).toString() })
     }
-    val month = monthKey?.let(YearMonth::parse) ?: YearMonth.from(today)
+    // 未手动翻月时，月历里的旧板日期仍需在跨月后留在回顾中，直到关闭编辑器。
+    val boardSlot = view.slots.firstOrNull { it.date.toString() == selectedDate }
+        ?: view.todaySlot?.takeIf { it.date.toString() == selectedDate }
+    val month = monthKey?.let(YearMonth::parse)
+        ?: selectedDate?.takeIf { boardSlot == null }?.let { YearMonth.from(LocalDate.parse(it)) }
+        ?: YearMonth.from(today)
     val review = key(module, month, today) {
         val flow = remember { module.observeMonthReview(month, today) }
         flow.collectAsState(initial = remember { module.monthReview(month, today) }).value
@@ -153,10 +158,7 @@ fun MedboxScreen(
         }
     }
 
-    // 换板当天的最后一粒仍由上一板记录，当前网格外也要能定位。
-    val todaySlot = view.todaySlot
-    val selectedSlot = view.slots.firstOrNull { it.date.toString() == selectedDate }
-        ?: todaySlot?.takeIf { it.date.toString() == selectedDate }
+    val selectedSlot = boardSlot
         ?: review.slots.firstOrNull { it.date.toString() == selectedDate }
 
     // 日期直达弹窗接管触摸前，连点的第二次可能落到下层药板。关闭前锁定原计划日。
@@ -354,6 +356,13 @@ fun MedboxScreen(
     if (selectedSlot != null) {
         PillDetails(
             slot = selectedSlot,
+            historyLabel = when {
+                selectedSlot.date >= today -> null
+                view.history.firstOrNull()?.id == selectedSlot.boardId -> "上一板"
+                view.history.any { it.id == selectedSlot.boardId } -> "历史药板"
+                view.board?.endDate?.isBefore(today) == true -> "已结束"
+                else -> null
+            },
             today = today,
             module = module,
             clock = clock,
@@ -460,6 +469,7 @@ private fun VerticalRule() {
 @Composable
 private fun PillDetails(
     slot: PillSlot,
+    historyLabel: String?,
     today: LocalDate,
     module: PillboxService,
     clock: Clock,
@@ -468,10 +478,42 @@ private fun PillDetails(
     var showRecordEditor by rememberSaveable(slot.date) { mutableStateOf(false) }
     var error by rememberSaveable(slot.date) { mutableStateOf<String?>(null) }
     val log = slot.log
-    // 可写与否由药盒模块给出：刚换板的上一块板在最后一天仍可补记。
     val canEdit = slot.editable && slot.date <= today
     if (showRecordEditor && canEdit) {
         RecordEditor(slot, clock, module, onClose = { showRecordEditor = false })
+        return
+    }
+
+    val recordDetails: @Composable () -> Unit = {
+        // 弹窗打开时页面顶部的提示不可操作。
+        val state by module.storageState.collectAsState()
+        when (state) {
+            StorageState.PENDING -> Text("正在保存记录…")
+            StorageState.SAVE_FAILED, StorageState.CLEAR_FAILED -> {
+                Text(
+                    if (state == StorageState.CLEAR_FAILED) "药盒清除尚未完成。" else "记录尚未保存，退出后可能丢失。",
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = module::retryStorage) { Text("重试保存") }
+            }
+            else -> Unit
+        }
+        if (log != null) {
+            Text("实际服用 ${log.actualTime().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"))}")
+            if (canEdit) {
+                TextButton(onClick = { error = module.undo(slot.date).errorText() }) { Text("撤销记录") }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    if (historyLabel != null && canEdit) {
+        HistoricalPillDialog(
+            slot = slot,
+            boardLabel = historyLabel,
+            onClose = onClose,
+            onEdit = { error = null; showRecordEditor = true },
+            recordDetails = recordDetails,
+        )
         return
     }
 
@@ -485,29 +527,8 @@ private fun PillDetails(
             ) {
                 Text("计划日期 ${slot.date}")
                 Text(slot.status(today))
-                // 弹窗打开时页面顶部的提示不可操作。
-                val state by module.storageState.collectAsState()
-                when (state) {
-                    StorageState.PENDING -> Text("正在保存记录…")
-                    StorageState.SAVE_FAILED, StorageState.CLEAR_FAILED -> {
-                        Text(
-                            if (state == StorageState.CLEAR_FAILED) "药盒清除尚未完成。" else "记录尚未保存，退出后可能丢失。",
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = module::retryStorage) { Text("重试保存") }
-                    }
-                    else -> Unit
-                }
-                if (log != null) {
-                    Text("实际服用 ${log.actualTime().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"))}")
-                }
-                if (canEdit) {
-                    if (log != null) {
-                        TextButton(onClick = { error = module.undo(slot.date).errorText() }) { Text("撤销记录") }
-                    }
-                    Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                recordDetails()
+                if (canEdit) Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

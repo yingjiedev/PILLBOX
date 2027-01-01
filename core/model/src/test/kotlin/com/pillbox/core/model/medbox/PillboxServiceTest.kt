@@ -6,6 +6,7 @@ import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderSettings
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -19,6 +20,17 @@ class PillboxServiceTest {
     private val clock = TestClock()
     private val store = InMemoryPillboxStore()
     private val service = PillboxService(clock, store)
+
+    @Test
+    fun editingOverlapsPreservesTheOriginalOffsetAndGapsRejectNewTimes() {
+        val zone = ZoneId.of("America/New_York")
+        val second = OffsetDateTime.parse("2026-11-01T01:30:00-05:00")
+        assertEquals(second.plusMinutes(1), resolveMedicationTime(second.toLocalDateTime().plusMinutes(1), zone, second))
+        val gap = LocalDateTime.parse("2026-03-08T02:30:00")
+        assertNull(resolveMedicationTime(gap, zone, null))
+        val original = OffsetDateTime.parse("2026-03-08T02:30:00.123+08:00")
+        assertEquals(original, resolveMedicationTime(gap, zone, original))
+    }
 
     @Test
     fun opensAtCurrentPillAndShowsEveryPlannedDateAndKind() {
@@ -115,16 +127,16 @@ class PillboxServiceTest {
 
         val history = service.boardView(log.date)
         assertEquals(old, history.board)
-        assertFalse(history.slots.single { it.date == log.date }.editable)
+        assertTrue(history.slots.single { it.date == log.date }.editable)
         assertEquals(log, history.slots.single { it.date == log.date }.log)
-        assertEquals(WriteResult.Error(Reason.CLOSED_BOARD), service.undo(log.date))
+        assertEquals(WriteResult.Ok(Unit), service.undo(log.date))
         assertEquals(next, service.boardView(LocalDate.parse("2026-11-01")).board)
         assertFalse(service.boardView(LocalDate.parse("2026-11-01")).hasRequestedDate)
 
-        // 第二天起上一块板完全只读。
+        // 上一板可以更正，但不可用当前时刻一键覆盖。
         clock.instant = Instant.parse("2026-12-23T13:00:00Z")
         assertEquals(WriteResult.Error(Reason.CLOSED_BOARD), service.markTaken(old.endDate))
-        assertFalse(service.boardView(old.endDate).slots.single { it.date == old.endDate }.editable)
+        assertTrue(service.boardView(old.endDate).slots.single { it.date == old.endDate }.editable)
 
         clock.instant = Instant.parse("2027-01-01T00:00:00Z")
         assertEquals(9, next.indexOf(LocalDate.parse("2026-12-31")))
@@ -134,11 +146,75 @@ class PillboxServiceTest {
     }
 
     @Test
-    fun undoWithoutRecordIsIdempotentEvenOnAReadOnlyBoard() {
+    fun undoWithoutRecordIsIdempotentEvenAfterBoardEnds() {
         service.createBoard(clock.today(), 28).value()
         val date = clock.today()
         clock.instant = Instant.parse("2026-12-08T02:00:00Z")
         assertEquals(WriteResult.Ok(Unit), service.undo(date))
+    }
+
+    @Test
+    fun historicalCorrectionRetriesKeepOwnershipAndCurrentScheduleAcrossNewYear() {
+        clock.instant = Instant.parse("2027-01-01T02:00:00Z")
+        val yesterday = clock.today().minusDays(1)
+        var fail = false
+        val module = PillboxService(clock, object : PillboxStore by store {
+            override fun save(records: PillboxRecords): Boolean = !fail && store.save(records)
+        })
+        val old = module.createBoard(yesterday, 28).value()
+        val current = module.startNextBoard(old.id, clock.today()).value()
+        module.updateReminder(true, LocalTime.of(21, 0)).value()
+        val today = clock.today()
+        fun schedule() = module.reminderPlan(old.startDate, today.plusDays(6))!!
+        val expected = schedule()
+        val initial = store.records.value
+        val actual = OffsetDateTime.parse("2027-01-01T00:04:01.125+08:00")
+        fail = true
+        assertEquals(WriteResult.Error(Reason.WRITE_FAILED), module.recordTaken(yesterday, actual))
+        assertEquals(initial, store.records.value)
+        fail = false
+        val first = module.recordTaken(yesterday, actual).value()
+        assertEquals(first, module.recordTaken(yesterday, actual).value())
+        assertEquals(old.id, first.boardId)
+        assertEquals(yesterday, first.date)
+        assertEquals(actual.toInstant(), first.takenAt)
+        assertEquals(actual.offset.totalSeconds / 60, first.offsetMinutes)
+        assertEquals(expected, schedule())
+        assertEquals(setOf(current.id), schedule().boardIdsByDate.values.toSet())
+        assertEquals(current.id, store.records.value.currentBoardId)
+        assertEquals(1, module.monthReview(java.time.YearMonth.from(yesterday)).recordedDays)
+        assertEquals(0, module.monthReview(java.time.YearMonth.from(today)).recordedDays)
+        val correction = actual.minusHours(2)
+        val edited = module.recordTaken(yesterday, correction).value()
+        assertEquals(first.id, edited.id)
+        assertEquals(edited, store.records.value.logs.single())
+        assertEquals(correction.toInstant(), edited.takenAt)
+        assertEquals(correction.offset.totalSeconds / 60, edited.offsetMinutes)
+        assertEquals(expected, schedule())
+        repeat(2) { module.undo(yesterday).value() }
+        assertEquals(initial, store.records.value)
+        assertEquals(expected, schedule())
+    }
+
+    @Test
+    fun leapDayOnAnOlderBoardRetainsItsTimeOffsetAndSkipsGapsAndFutureDates() {
+        clock.instant = Instant.parse("2028-05-01T01:30:00Z")
+        val leap = LocalDate.of(2028, 2, 29)
+        val old = service.createBoard(leap, 28).value()
+        val middle = service.startNextBoard(old.id, leap.plusDays(2)).value()
+        val current = service.startNextBoard(middle.id, clock.today()).value()
+        val actual = OffsetDateTime.parse("2028-03-01T00:12:00+08:00")
+        val entry = service.recordTaken(leap, actual).value()
+        clock.zone = ZoneId.of("America/Los_Angeles")
+        assertEquals(entry, service.boardView(leap).slots.last().log)
+        assertEquals(old.id, entry.boardId)
+        assertEquals(actual.toInstant(), entry.takenAt)
+        assertEquals(actual.offset.totalSeconds / 60, entry.offsetMinutes)
+        assertEquals(WriteResult.Error(Reason.NO_BOARD_FOR_DATE), service.recordTaken(leap.plusDays(1), actual))
+        assertEquals(WriteResult.Error(Reason.FUTURE_MEDICATION), service.recordTaken(current.startDate, actual))
+        assertEquals(WriteResult.Error(Reason.FUTURE_MEDICATION), service.recordTaken(leap, actual.plusYears(1)))
+        assertEquals(entry, store.records.value.logs.single())
+        assertEquals(current.id, store.records.value.currentBoardId)
     }
 
     @Test

@@ -184,7 +184,7 @@ class PillboxService(
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
         val localNow = now.atZone(clock.zone())
-        return saveLog(date, localNow.toOffsetDateTime(), localNow.toLocalDate(), now)
+        return saveLog(date, localNow.toOffsetDateTime(), localNow.toLocalDate(), now, explicitTime = false)
     }
 
     /** 补记或更正实际时点，保留原有归属日与记录 ID。 */
@@ -192,7 +192,7 @@ class PillboxService(
     fun recordTaken(date: LocalDate, actual: OffsetDateTime): WriteResult<MedicationLog> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val now = clock.now()
-        return saveLog(date, actual, now.atZone(clock.zone()).toLocalDate(), now)
+        return saveLog(date, actual, now.atZone(clock.zone()).toLocalDate(), now, explicitTime = true)
     }
 
     @Synchronized
@@ -279,11 +279,14 @@ class PillboxService(
         actual: OffsetDateTime,
         today: LocalDate,
         now: Instant,
+        explicitTime: Boolean,
     ): WriteResult<MedicationLog> {
         val data = records
         val board = data.boardOn(date) ?: return WriteResult.Error(Reason.NO_BOARD_FOR_DATE)
         if (date > today || actual.toInstant() > now) return WriteResult.Error(Reason.FUTURE_MEDICATION)
-        if (!data.isWritable(board, date, today)) return WriteResult.Error(Reason.CLOSED_BOARD)
+        if (!data.isWritable(board, date, today, allowHistory = explicitTime)) {
+            return WriteResult.Error(Reason.CLOSED_BOARD)
+        }
         val existing = data.logOn(board.id, date)
         val log = MedicationLog(
             id = existing?.id ?: RecordId.newId(),
@@ -384,16 +387,16 @@ class PillboxService(
         )
     }
 
-    /**
-     * 该日期的记录是否还能写入。
-     *
-     * - 当前板：今天不超过该板最后一个计划日时可写，包含对过去日期的补记。
-     * - 刚换下的上一块板：只有它最后一个计划日当天仍可写，
-     *   避免用户在板末换板后，当天那一粒再也补不上。
-     * - 其余情况按只读回看处理。
-     */
-    private fun PillboxRecords.isWritable(board: PillBoard, date: LocalDate, today: LocalDate): Boolean {
+    // 历史记录只能通过明确填写实际时间的编辑器更改，过期的一键打卡不能写入旧板。
+    // 时间回拨后，今天仍只允许当前板或刚换下的板末日参与打卡和排期。
+    private fun PillboxRecords.isWritable(
+        board: PillBoard,
+        date: LocalDate,
+        today: LocalDate,
+        allowHistory: Boolean = true,
+    ): Boolean {
         if (date > today) return false
+        if (allowHistory && date < today) return true
         if (board.id == currentBoardId) return today <= board.endDate
         val previous = previousBoard()
         return previous?.id == board.id && date == board.endDate && today == board.endDate

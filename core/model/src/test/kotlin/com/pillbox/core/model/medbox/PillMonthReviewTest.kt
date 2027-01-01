@@ -31,7 +31,7 @@ class PillMonthReviewTest {
         assertEquals(6, result.futureDays)
         assertFalse(result.slots.any { it.date == december.atDay(23) })
         assertEquals(PillKind.PLACEBO, result.slots[21].kind)
-        assertFalse(result.slots[21].editable)
+        assertTrue(result.slots[21].editable)
         assertTrue(result.slots[22].editable)
         assertEquals(1, result.slots[22].index)
         assertEquals(20, service.monthReview(december.plusMonths(1)).futureDays)

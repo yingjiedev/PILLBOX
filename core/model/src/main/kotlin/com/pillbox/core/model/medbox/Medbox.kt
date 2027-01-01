@@ -3,7 +3,10 @@ package com.pillbox.core.model.medbox
 import com.pillbox.core.model.OffsetMinutes
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
  * 漏服、补服与调整用药的引导文案。
@@ -104,6 +107,14 @@ data class MedicationLog(
     val takenAt: Instant,
     val offsetMinutes: OffsetMinutes,
 )
+
+/** 编辑器只显示到秒。原样保存时保留原始精度，回拨当天更正时优先使用原偏移。 */
+fun resolveMedicationTime(local: LocalDateTime, zone: ZoneId, original: OffsetDateTime?): OffsetDateTime? {
+    if (original?.toLocalDateTime()?.withNano(0) == local) return original
+    val offsets = zone.rules.getValidOffsets(local)
+    val offset = original?.offset?.takeIf { it in offsets } ?: offsets.firstOrNull() ?: return null
+    return OffsetDateTime.of(local, offset)
+}
 
 /**
  * 药盒模块给今日页的摘要。

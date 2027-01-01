@@ -84,21 +84,21 @@ class PillboxThumbnailTest {
     }
 
     @Test
-    fun afterSwitchingBoardsOnlyTheLastDayOfThePreviousBoardStaysWritable() {
+    fun previousBoardSupportsHistoricalEditsAfterSwitching() {
         val first = service.createBoard(clock.today(), 13).value()
-        // 第一块板的最后一天是 2026-12-22；当天换板后旧板转为只读。
+        // 第一块板的最后一天是 2026-12-22。
         clock.instant = Instant.parse("2026-12-22T02:00:00Z")
         service.startNextBoard(first.id, LocalDate.parse("2026-12-23")).value()
 
         val thumbnail = checkNotNull(service.thumbnail(clock.today()))
         assertEquals(first.id, thumbnail.boardId)
-        // 12-21 已经不能写入，12-22 当天仍可补记。
-        assertFalse(thumbnail.slots[26].writable)
+        // 12-21 可补记，12-22 当天仍可打卡。
+        assertTrue(thumbnail.slots[26].writable)
         assertTrue(thumbnail.slots[27].writable)
     }
 
     @Test
-    fun thePreviousBoardOffersNoBackfillCandidateAfterSwitching() {
+    fun thePreviousBoardOffersTheLatestBackfillCandidateAfterSwitching() {
         val first = service.createBoard(clock.today(), 13).value()
         clock.instant = Instant.parse("2026-12-22T02:00:00Z")
         service.startNextBoard(first.id, LocalDate.parse("2026-12-23")).value()
@@ -118,8 +118,7 @@ class PillboxThumbnailTest {
         )
 
         val medication = overview.medication as MedicationOverview.Scheduled
-        // 旧板上更早的漏记日已经不能写入，不给出补记提示。
-        assertNull(medication.backfillDate)
+        assertEquals(today.minusDays(1), medication.backfillDate)
     }
 
     @Test
