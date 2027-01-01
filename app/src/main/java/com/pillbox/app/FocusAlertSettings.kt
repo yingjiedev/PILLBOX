@@ -51,6 +51,7 @@ internal fun FocusAlertSettings(
     ReminderBell(
         description = "结束提醒",
         status = label,
+        active = state.enabled,
         onClick = { show = true },
     )
     if (!show) return

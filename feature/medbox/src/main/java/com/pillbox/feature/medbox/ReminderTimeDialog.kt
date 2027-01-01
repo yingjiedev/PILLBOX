@@ -26,8 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +61,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
 import com.pillbox.core.designsystem.theme.PillboxColor
 import java.time.LocalTime
 import kotlin.math.abs
@@ -153,23 +153,15 @@ internal fun ReminderTimeDialog(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                    Text("取消", style = MaterialTheme.typography.bodyLarge)
-                }
-                Button(
+                PillboxButton("取消", onDismiss, Modifier.weight(1f), style = PillboxButtonStyle.Text)
+                PillboxButton(
+                    text = if (enableAfter) "保存并开启" else "保存时间",
                     onClick = {
                         if (hourValue != null && minuteValue != null) onConfirm(LocalTime.of(hourValue, minuteValue))
                     },
                     enabled = valid,
-                    modifier = Modifier.weight(2f).heightIn(min = 52.dp),
-                    contentPadding = PaddingValues(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PillboxColor.Action,
-                        contentColor = PillboxColor.OnAction,
-                    ),
-                ) {
-                    Text(if (enableAfter) "保存并开启" else "保存时间", style = MaterialTheme.typography.titleMedium)
-                }
+                    modifier = Modifier.weight(2f),
+                )
             }
         }
     }

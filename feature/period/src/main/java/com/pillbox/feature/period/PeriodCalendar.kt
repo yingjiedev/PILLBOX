@@ -55,11 +55,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -68,6 +66,9 @@ import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.R as DesignR
 import com.pillbox.core.designsystem.component.FirstPickerMonth
 import com.pillbox.core.designsystem.component.LastPickerMonth
+import com.pillbox.core.designsystem.component.PillboxButton
+import com.pillbox.core.designsystem.component.PillboxButtonStyle
+import com.pillbox.core.designsystem.component.PillboxPageTitle
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.YearMonthPickerDialog
 import com.pillbox.core.designsystem.component.weekdayRangeLabel
@@ -99,17 +100,13 @@ internal fun PeriodCalendar(
     FlowRow(
         Modifier.fillMaxWidth().padding(start = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.Top,
     ) {
-        Text("经期", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
-            fontSize = 26.sp, color = PillboxColor.OnSurface)
-        Row(
-            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onReview),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("月度回顾", style = MaterialTheme.typography.bodyLarge, color = PillboxColor.JournalRose)
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = PillboxColor.JournalRose)
-        }
+        PillboxPageTitle("经期")
+        PillboxButton(
+            "月度回顾", onReview, style = PillboxButtonStyle.Text,
+            trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        )
     }
     MonthControls(month, onMonth)
     CalendarDays(month, today, selected, bleedingDates, estimatedDates, weekOnly = !expanded, onSelect = onSelect)
@@ -137,8 +134,8 @@ private fun MonthControls(month: YearMonth, onMonth: (YearMonth) -> Unit) {
                 }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${month.year}年${month.monthValue}月", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif, color = PillboxColor.OnSurface)
+            Text("${month.year}年${month.monthValue}月", style = MaterialTheme.typography.bodyLarge,
+                color = PillboxColor.OnSurfaceVariant)
             Icon(Icons.Outlined.KeyboardArrowDown, null)
         }
         Row {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,11 +29,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.theme.PillboxColor
 
-/** 标题铃铛是设置入口。图案保持一致，实际状态由面板和读屏描述提供。 */
+/** 标题铃铛是设置入口。通过铃铛形状和读屏描述同步传达开关状态。 */
 @Composable
 fun ReminderBell(
     description: String,
     status: String,
+    active: Boolean,
     onClick: () -> Unit,
 ) {
     IconButton(
@@ -40,10 +42,10 @@ fun ReminderBell(
         modifier = Modifier.size(48.dp).semantics { stateDescription = status },
     ) {
         Icon(
-            imageVector = Icons.Outlined.NotificationsActive,
+            imageVector = if (active) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
             contentDescription = description,
             modifier = Modifier.size(24.dp),
-            tint = PillboxColor.JournalAction,
+            tint = if (active) PillboxColor.Accent else PillboxColor.OnSurfaceMuted,
         )
     }
 }

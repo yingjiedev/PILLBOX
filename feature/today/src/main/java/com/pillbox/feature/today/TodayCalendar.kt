@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.LastPickerMonth
 import com.pillbox.core.designsystem.component.LocalDayPicker
+import com.pillbox.core.designsystem.component.PillboxButton
 import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
@@ -132,19 +131,10 @@ internal fun ChooseDate(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onSelect(draft) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PillboxColor.Action,
-                    contentColor = PillboxColor.OnAction,
-                ),
-            ) {
-                val recorded = backfill && board?.slots?.any {
-                    it.date == draft && it.writable && it.state == PillboxThumbnailState.TAKEN
-                } == true
-                Text(if (recorded) "查看或更正" else "查看药盒")
-            }
+            val recorded = backfill && board?.slots?.any {
+                it.date == draft && it.writable && it.state == PillboxThumbnailState.TAKEN
+            } == true
+            PillboxButton(if (recorded) "查看或更正" else "查看药盒", onClick = { onSelect(draft) })
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }

@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.component.pillboxPageScroll
+import com.pillbox.core.designsystem.component.PageHeaderTopInset
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.PillboxPageHeader
@@ -98,6 +99,7 @@ fun MedboxScreen(
             val warning = reminder.warning?.takeIf { active }
             ReminderBell(
                 description = "设置服药提醒",
+                active = active,
                 status = when {
                     board == null -> "请先建立药板"
                     time == null -> "未设置提醒"
@@ -168,11 +170,14 @@ fun MedboxScreen(
             .fillMaxSize()
             .pillboxPageScroll(scrollState)
             .padding(horizontal = calendarPageInset())
-            .padding(top = if (board == null) 12.dp else 4.dp, bottom = 12.dp),
+            .padding(top = PageHeaderTopInset, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (board == null) {
-            PillboxPageHeader(title = "药盒", subtitle = "先建立药板，再逐日记录服药", titleAction = reminderBell)
+            PillboxPageHeader(
+                title = "药盒", modifier = Modifier.padding(start = 8.dp),
+                subtitle = "先建立药板，再逐日记录服药", titleAction = reminderBell,
+            )
         } else {
             MedboxHeader(
                 today = today,
@@ -198,7 +203,7 @@ fun MedboxScreen(
                 ) {
                     Text(
                         text = "还没有设置药板",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = PillboxColor.OnSurface,
                     )
                     Text(
