@@ -117,4 +117,5 @@ data class PeriodDayReview(
     val amount: BleedingAmount?,
     val symptoms: SymptomDay?,
     val hasNote: Boolean,
+    val commonSymptoms: Set<CommonSymptom>,
 )

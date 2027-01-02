@@ -17,6 +17,7 @@ data class DayReview(
     val medication: PillTodaySummary?,
     val period: PeriodDayReview?,
     val focus: FocusDayStat?,
+    val isFuture: Boolean,
 )
 
 private val StorageState.readable get() = isLoaded && this != StorageState.CLEAR_FAILED
@@ -27,6 +28,7 @@ fun reviewDay(
     pillbox: PillboxModule,
     period: PeriodService,
     focus: FocusService,
+    today: LocalDate,
 ): DayReview {
     val medication = if (pillbox.storageState.value.readable) pillbox.summaryOn(date) else null
     val daily = if (period.storageState.value.readable) period.reviewOn(date) else null
@@ -34,5 +36,5 @@ fun reviewDay(
         FocusStorageState.LOADING, FocusStorageState.LOAD_FAILED, FocusStorageState.CLEAR_FAILED -> null
         else -> completedDayStats(focus.sessionsOn(date), date, 1).single()
     }
-    return DayReview(date, medication, daily, focusDay)
+    return DayReview(date, medication, daily, focusDay, isFuture = date > today)
 }

@@ -87,7 +87,7 @@ internal fun TodayHeader(
         Row(
             Modifier.align(Alignment.CenterStart)
                 .clickable(role = Role.Button, onClick = onChooseDate)
-                .semantics { contentDescription = "选择服药日期，${today.year}年$month${day}日，$weekday" }
+                .semantics { contentDescription = "选择日期，${today.year}年$month${day}日，$weekday" }
                 .heightIn(min = 48.dp)
                 .padding(start = 5.dp, top = if (largeText) 0.dp else minOf(42.dp, artworkHeight * .22f)),
             verticalAlignment = Alignment.CenterVertically,

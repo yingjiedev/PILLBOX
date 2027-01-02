@@ -60,7 +60,7 @@ internal fun WeekDates(today: LocalDate, board: PillboxThumbnail?, onOpenDate: (
                 val current = day == today
                 Column(
                     Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-                        .clickable(role = Role.Button, onClickLabel = "查看当日药盒") { onOpenDate(day) }
+                        .clickable(role = Role.Button, onClickLabel = "查看当天记录") { onOpenDate(day) }
                         .semantics {
                             selected = current
                             board?.doseDescription(day)?.let { stateDescription = it }
@@ -109,12 +109,12 @@ internal fun ChooseDate(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PillboxColor.Surface,
-        title = { Text(if (backfill) "选择补记日期" else "选择服药日期", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(if (backfill) "选择补记日期" else "选择日期", style = MaterialTheme.typography.titleLarge) },
         text = {
             LocalDayPicker(
                 selected = draft,
                 lastDate = lastDate,
-                actionLabel = "选择服药年月",
+                actionLabel = if (backfill) "选择服药年月" else "选择年月",
                 onSelect = { draft = it },
                 describe = { board?.doseDescription(it) },
             ) {
@@ -135,7 +135,12 @@ internal fun ChooseDate(
                 it.date == draft && it.writable &&
                     (it.state == PillboxThumbnailState.TAKEN || it.state == PillboxThumbnailState.NOT_TAKEN)
             } == true
-            PillboxButton(if (recorded) "查看或更正" else "查看药盒", onClick = { onSelect(draft) })
+            val label = when {
+                !backfill -> "查看当天"
+                recorded -> "查看或更正"
+                else -> "查看药盒"
+            }
+            PillboxButton(label, onClick = { onSelect(draft) })
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }

@@ -83,6 +83,7 @@ class PeriodService(
             amount = snapshot.amounts[date],
             symptoms = snapshot.symptoms.firstOrNull { it.date == date },
             hasNote = date in snapshot.notes,
+            commonSymptoms = snapshot.commonSymptoms[date].orEmpty(),
         )
     }
 

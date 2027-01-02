@@ -31,11 +31,13 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -63,9 +65,15 @@ import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.MedicationGuidance
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.BleedingAmount
+import com.pillbox.core.model.period.CommonSymptom
 import com.pillbox.core.model.period.InMemoryPeriodStore
+import com.pillbox.core.model.period.MoodLevel
+import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.period.PrivateNote
+import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.testing.FakeReminderScheduler
@@ -151,7 +159,7 @@ class TodayFlowTest {
         val clock = FixedClock(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
         launch(clock, startingIndex = 14, setup = {}, modifier = Modifier.sizeIn(maxWidth = 360.dp, maxHeight = 640.dp))
         fun checkToday(status: String) {
-            compose.onNodeWithContentDescription("选择服药日期，2026年12月7日，周一").assertIsDisplayed()
+            compose.onNodeWithContentDescription("选择日期，2026年12月7日，周一").assertIsDisplayed()
             compose.onNodeWithContentDescription("2026年12月7日，周一，今天")
                 .assertIsSelected().assertIsDisplayed()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "第 14 粒，$status"))
@@ -712,10 +720,18 @@ class TodayFlowTest {
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
         yesterday.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         yesterday.performClick()
+        assertSummaryDate("2026年", "12月31日")
+        summaryText("medication", "第 12 粒 · 活性片")
+        compose.onNodeWithText("计划日期 2026-12-31").assertDoesNotExist()
+        captureDay("cross-year")
+        summaryAction("pill").performClick()
         compose.onNodeWithText("计划日期 2026-12-31").assertIsDisplayed()
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
         tap("关闭")
-        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         compose.pressSystemBack()
+        assertSummaryDate("2026年", "12月31日")
+        closeDaySummary()
         compose.onNodeWithText("第 13 粒 · 活性片").performScrollTo().assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
     }
@@ -723,18 +739,249 @@ class TodayFlowTest {
     @Test
     fun datePickerCanBeCancelledAndOpensTheLocalCalendarDay() {
         launchAt("2026-12-06T16:01:00Z", startingIndex = 13)
-        val title = compose.onNodeWithContentDescription("选择服药日期，2026年12月7日，周一")
+        val title = compose.onNodeWithContentDescription("选择日期，2026年12月7日，周一")
         title.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
         compose.onNodeWithContentDescription("2026年12月6日，星期日")
             .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         tap("取消")
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
         compose.onNodeWithContentDescription("2026年12月7日，周一，今天").assertIsSelected()
         title.performClick()
         compose.onNodeWithContentDescription("2026年12月7日，星期一").assertIsSelected()
-        tap("查看药盒")
+        tap("查看当天")
+        assertSummaryDate("2026年", "12月7日")
+        summaryText("medication", "第 13 粒 · 活性片")
+        summaryAction("pill").performClick()
         compose.onNodeWithText("计划日期 2026-12-07").assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    @Test
+    fun daySummaryShowsOnlyTheSelectedDateAndHidesPrivateText() {
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val date = clock.today()
+        val privateText = "仅供测试的私密正文"
+        val initial = PeriodRecords(
+            periods = listOf(SampleData.ongoingBleedingSince(date)),
+            amounts = mapOf(date to BleedingAmount.LIGHT),
+            symptoms = listOf(SymptomDay(date, pain = PainLevel.MILD, mood = MoodLevel.CALM)),
+            notes = mapOf(date to PrivateNote(privateText)),
+        )
+        val periodStore = InMemoryPeriodStore(initial)
+        launch(clock, startingIndex = 25, setup = {}, periodStore = periodStore)
+        val before = store.records.value
+        captureDay("entry")
+        compose.onNodeWithContentDescription("2027年1月25日，周一，今天").performScrollTo().performClick()
+        assertSummaryDate("2027年", "1月25日")
+        summaryText("medication", "药盒 · 未记录")
+        summaryText("medication", "第 25 粒 · 安慰剂")
+        summaryText("period", "出血第 2 天 · 少量")
+        summaryText("symptoms", "轻度痛经 · 心情平稳")
+        summaryText("note", "有私密备注")
+        summaryText("focus", "25 分钟 · 1 段")
+        compose.onNodeWithTag("day-summary-note").assertHasNoClickAction()
+        compose.onNodeWithTag("day-summary-focus").assertHasNoClickAction()
+        compose.onNodeWithText(privateText, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription(privateText, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        captureDay("summary")
+        closeDaySummary()
+
+        compose.onNodeWithContentDescription("选择日期，2027年1月25日，周一").performClick()
+        compose.onNodeWithContentDescription("2027年1月24日，星期日").performClick()
+        tap("查看当天")
+        assertSummaryDate("2027年", "1月24日")
+        summaryText("medication", "第 24 粒 · 活性片")
+        summaryText("period", "出血第 1 天")
+        summaryText("symptoms", "未填写")
+        summaryText("note", "无私密备注")
+        summaryText("focus", "暂无已完成的专注")
+        captureDay("previous")
+        compose.pressSystemBack()
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
+        compose.onNodeWithContentDescription("2027年1月25日，周一，今天").assertIsSelected()
+        assertEquals(before, store.records.value)
+        assertEquals(initial, periodStore.records.value)
+    }
+
+    @Test
+    fun daySummaryWithoutBoardShowsEmptyRowsWithoutCreatingRecords() {
+        val clock = FixedClock(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val periodStore = InMemoryPeriodStore()
+        val focusStore = InMemoryFocusStore()
+        launch(clock, startingIndex = null, setup = {}, periodStore = periodStore, focusStore = focusStore)
+        compose.onNodeWithContentDescription("2026年12月7日，周一，今天").performScrollTo().performClick()
+        assertSummaryDate("2026年", "12月7日")
+        summaryText("medication", "未建立药板")
+        compose.onNodeWithTag("day-summary-pill").assertDoesNotExist()
+        summaryText("period", "暂无出血记录")
+        summaryText("symptoms", "未填写")
+        summaryText("note", "无私密备注")
+        summaryText("focus", "暂无已完成的专注")
+        captureDay("empty")
+        closeDaySummary()
+        compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
+        assertTrue(store.records.value.boards.isEmpty())
+        assertEquals(PeriodRecords(), periodStore.records.value)
+        assertTrue(focusStore.sessions.value.isEmpty())
+    }
+
+    @Test
+    fun daySummaryOutsideBoardHasNoPillAction() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 1)
+        val before = store.records.value
+        compose.onNodeWithContentDescription("选择日期，2026年12月7日，周一").performClick()
+        compose.onNodeWithContentDescription("2026年12月6日，星期日").performClick()
+        tap("查看当天")
+        assertSummaryDate("2026年", "12月6日")
+        summaryText("medication", "当天没有服药计划")
+        compose.onNodeWithTag("day-summary-pill").assertDoesNotExist()
+        summaryText("period", "出血第 1 天")
+        captureDay("no-plan")
+        summaryAction("period").performClick()
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
+        compose.onNodeWithContentDescription("编辑出血记录").performScrollTo().assertIsDisplayed()
+        compose.pressSystemBack()
+        assertSummaryDate("2026年", "12月6日")
+        compose.onNodeWithTag("day-summary-pill").assertDoesNotExist()
+        closeDaySummary()
+        assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun daySummaryFutureShowsPlannedDoseWithoutPeriodOrSymptomEditing() {
+        launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
+        val before = store.records.value
+        compose.onNodeWithContentDescription("2026年12月8日，周二").performScrollTo().performClick()
+        assertSummaryDate("2026年", "12月8日")
+        summaryText("medication", "药盒 · 计划中")
+        summaryText("medication", "第 14 粒 · 活性片")
+        compose.onNodeWithTag("day-summary-period").assertHasNoClickAction()
+        compose.onNodeWithTag("day-summary-symptoms").assertHasNoClickAction()
+        closeDaySummary()
+        assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun daySummaryEditsPastSymptomsAndCountsOnlyCompletedSessions() {
+        val clock = FixedClock(Instant.parse("2026-12-08T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val date = clock.today().minusDays(1)
+        val periodStore = InMemoryPeriodStore(
+            PeriodRecords(commonSymptoms = mapOf(date to setOf(CommonSymptom.HEADACHE))),
+        )
+        val focusStore = InMemoryFocusStore(
+            listOf(
+                SampleData.baseFocusSession(),
+                SampleData.cancelledFocusSession(),
+                // 第二段以开始日归属，结束在次日，不并入今天。
+                SampleData.baseFocusSession().copy(
+                    id = "overnight", startedAt = SampleData.at(2026, 12, 7, 23, 55),
+                    endedAt = SampleData.at(2026, 12, 8, 0, 10), activeSeconds = 15 * 60,
+                ),
+                SampleData.completedFocusSessionOn(clock.today(), clock).copy(id = "today"),
+            ),
+        )
+        launch(clock, startingIndex = 14, setup = {}, periodStore = periodStore, focusStore = focusStore)
+        val before = store.records.value
+        compose.onNodeWithContentDescription("2026年12月7日，周一").performScrollTo().performClick()
+        assertSummaryDate("2026年", "12月7日")
+        summaryText("focus", "40 分钟 · 2 段")
+        summaryText("symptoms", "头痛")
+        summaryAction("symptoms").performClick()
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
+        compose.onNodeWithContentDescription("关闭状态快记").assertIsDisplayed()
+        compose.onNodeWithText("轻度").performScrollTo().performClick()
+        compose.pressSystemBack()
+        assertSummaryDate("2026年", "12月7日")
+        summaryText("symptoms", "轻度痛经")
+        summaryText("symptoms", "头痛")
+        summaryText("focus", "40 分钟 · 2 段")
+        captureDay("edited")
+        closeDaySummary()
+        assertEquals(listOf(SymptomDay(date, pain = PainLevel.MILD)), periodStore.records.value.symptoms)
+        assertEquals(before, store.records.value)
+        compose.onNodeWithContentDescription("2026年12月8日，周二，今天").performScrollTo().performClick()
+        assertSummaryDate("2026年", "12月8日")
+        summaryText("symptoms", "未填写")
+        summaryText("focus", "25 分钟 · 1 段")
+        closeDaySummary()
+    }
+
+    @Test
+    fun daySummaryNarrowLargeTextKeepsActionsReachable() {
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val date = clock.today()
+        val periodStore = InMemoryPeriodStore(
+            PeriodRecords(
+                periods = listOf(SampleData.ongoingBleedingSince(date)),
+                amounts = mapOf(date to BleedingAmount.LIGHT),
+                symptoms = listOf(SymptomDay(date, pain = PainLevel.MILD, mood = MoodLevel.CALM)),
+                commonSymptoms = mapOf(date to setOf(CommonSymptom.HEADACHE, CommonSymptom.BACKACHE)),
+                notes = mapOf(date to PrivateNote("仅供测试的私密正文")),
+            ),
+        )
+        launch(clock, startingIndex = 25, setup = {}, periodStore = periodStore) { content ->
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f),
+            ) { content() }
+        }
+        compose.onNodeWithContentDescription("2027年1月25日，周一，今天").performScrollTo()
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        assertSummaryDate("2027年", "1月25日")
+        summaryAction("pill")
+        captureDay("narrow")
+        summaryAction("period")
+        summaryAction("symptoms")
+        compose.onNodeWithTag("day-summary-focus").performScrollTo().assertIsDisplayed()
+        summaryText("focus", "25 分钟 · 1 段")
+        compose.onNodeWithTag("day-summary-close").assertIsDisplayed()
+        captureDay("narrow-bottom")
+        closeDaySummary()
+        assertTrue(store.records.value.logs.isEmpty())
+    }
+
+    private fun summaryText(part: String, text: String) {
+        compose.onNode(
+            hasAnyAncestor(hasTestTag("day-summary-$part")) and hasText(text, substring = true),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
+
+    private fun assertSummaryDate(year: String, day: String) {
+        compose.onNodeWithTag("day-summary").assertIsDisplayed()
+        summaryText("date", year)
+        summaryText("date", day)
+        compose.onNodeWithTag("day-summary-close").assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    private fun summaryAction(part: String) =
+        compose.onNodeWithTag("day-summary-$part").performScrollTo()
+            .assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+
+    private fun closeDaySummary() {
+        compose.onNodeWithTag("day-summary-close").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("day-summary")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun captureDay(name: String) {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureDay") != "true") return
+        val source = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        source.waitForIdleSync()
+        android.os.SystemClock.sleep(450)
+        val bitmap = checkNotNull(source.uiAutomation.takeScreenshot())
+        try {
+            val dir = java.io.File(source.targetContext.filesDir, "day-qa").apply { mkdirs() }
+            java.io.File(dir, "day-$name.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     @Test
@@ -754,6 +1001,7 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("2026年12月5日，星期六").performClick()
         compose.onNodeWithText("12 月 5 日 · 第 11 粒，未记录").assertIsDisplayed()
         tap("查看药盒")
+        compose.onNodeWithTag("day-summary").assertDoesNotExist()
         compose.onNodeWithText("计划日期 2026-12-05").assertIsDisplayed()
         assertTrue(store.records.value.logs.isEmpty())
     }
@@ -885,6 +1133,12 @@ class TodayFlowTest {
         setup: (PillboxService) -> Unit,
         modifier: Modifier = Modifier,
         fontScale: Float? = null,
+        periodStore: InMemoryPeriodStore = InMemoryPeriodStore(
+            PeriodRecords(periods = listOf(SampleData.ongoingBleedingSince(clock.today()))),
+        ),
+        focusStore: InMemoryFocusStore = InMemoryFocusStore(
+            listOf(SampleData.completedFocusSessionOn(clock.today(), clock)),
+        ),
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): PillboxService {
         var control: ReminderCoordinator? = null
@@ -894,18 +1148,8 @@ class TodayFlowTest {
         val reminder = ReminderCoordinator(clock, FakeReminderScheduler(), pillbox)
         control = reminder
         reminder.refresh()
-        // 经期用内存模块，喂入「昨天开始出血」，与今日页的期望摘要一致。
-        val period = PeriodService(
-            clock = clock,
-            store = InMemoryPeriodStore(
-                PeriodRecords(periods = listOf(SampleData.ongoingBleedingSince(clock.today()))),
-            ),
-        )
-        // 专注同样喂入当日已完成的一段会话，供「今日累计」摘要断言。
-        val focus = FocusService(
-            clock,
-            InMemoryFocusStore(listOf(SampleData.completedFocusSessionOn(clock.today(), clock))),
-        )
+        val period = PeriodService(clock, periodStore)
+        val focus = FocusService(clock, focusStore)
         compose.setContent {
             inputMode = LocalInputModeManager.current
             val density = LocalDensity.current

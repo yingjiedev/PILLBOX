@@ -45,7 +45,7 @@ class DayReviewTest {
     private val period = PeriodService(clock, store)
     private val sessions = FakeFocusStore()
     private val focus = FocusService(clock, sessions)
-    private fun read() = reviewDay(previous, pillbox, period, focus)
+    private fun read() = reviewDay(previous, pillbox, period, focus, today)
 
     @Test
     fun looksUpTheOriginalBoardAcrossNewYearAndRereadsCorrections() {
@@ -55,7 +55,7 @@ class DayReviewTest {
         assertEquals(PillRecordState.NotRecorded, prior.record)
         pillbox.markNotTaken("old", previous)
         assertEquals(PillRecordState.NotTaken, (read().medication as PillTodaySummary.Configured).state.record)
-        val next = reviewDay(today, pillbox, period, focus).medication as PillTodaySummary.Configured
+        val next = reviewDay(today, pillbox, period, focus, today).medication as PillTodaySummary.Configured
         assertEquals("new", next.state.boardId)
         assertEquals(PillRecordState.NotRecorded, next.state.record)
     }
@@ -68,7 +68,7 @@ class DayReviewTest {
         sessions.save(session.copy(id = "b", status = FocusStatus.CANCELLED))
         assertEquals(1500, read().focus?.totalSeconds)
         assertEquals(1, read().focus?.sessionCount)
-        assertEquals(0, reviewDay(today, pillbox, period, focus).focus?.sessionCount)
+        assertEquals(0, reviewDay(today, pillbox, period, focus, today).focus?.sessionCount)
         sessions.delete(session.id)
         assertEquals(0, read().focus?.totalSeconds)
     }
@@ -92,7 +92,7 @@ class DayReviewTest {
         store.save(input.copy(periods = emptyList()))
         assertNull(read().period?.bleedingDay)
         assertEquals(BleedingAmount.LIGHT, read().period?.amount)
-        assertFalse(checkNotNull(reviewDay(today.plusDays(1), pillbox, period, focus).period).hasNote)
+        assertFalse(checkNotNull(reviewDay(today.plusDays(1), pillbox, period, focus, today).period).hasNote)
     }
 
     @Test
@@ -101,11 +101,11 @@ class DayReviewTest {
         val recovered = PeriodService(clock, object : PeriodStore by store {
             override val storageState = state
         })
-        val partial = reviewDay(previous, pillbox, recovered, focus)
+        val partial = reviewDay(previous, pillbox, recovered, focus, today)
         assertNull(partial.period)
         assertNotNull(partial.medication)
         assertNotNull(partial.focus)
         state.value = StorageState.SAVED
-        assertNotNull(reviewDay(previous, pillbox, recovered, focus).period)
+        assertNotNull(reviewDay(previous, pillbox, recovered, focus, today).period)
     }
 }
