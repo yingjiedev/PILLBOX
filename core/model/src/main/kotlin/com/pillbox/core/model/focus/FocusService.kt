@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 
+/** 手动补记与更正表单共用的整分钟范围，先校验再换算为秒。 */
+val MANUAL_FOCUS_MINUTES = 1..(24 * 60)
+
 /**
  * 专注模块实现。
  *
@@ -51,6 +54,9 @@ class FocusService(
     /** 最近一次结算的会话标识；用于重复提交结束时返回同一段。 */
     private var lastSettledId: String? = null
 
+    // 同一进程内晚到的表单回调不能重建刚删除的记录。只保留请求标识，清除数据时一并丢弃。
+    private val deletedManualIds = mutableSetOf<String>()
+
     private val sessions: List<FocusSession> get() = store.sessions.value
 
     /** 操作成功只表示快照已更新。持久化进度和待重试操作由存储层独占。 */
@@ -66,15 +72,15 @@ class FocusService(
     fun observeTodaySummary(today: LocalDate): Flow<FocusTodaySummary> =
         store.sessions.map { summaryOf(it, today) }
 
-    /** 指定日期的会话流，按开始时间升序。 */
+    /** 指定日期的会话流，按计时开始或手动补记提交的时点升序排列。 */
     fun observeSessionsOn(date: LocalDate): Flow<List<FocusSession>> =
         store.sessions.map { all -> all.filter { it.date == date }.sortedBy { it.startedAt } }
 
     /**
      * 指定日期所在周的统计流。
      *
-     * 周从周一开始（[FocusWeek.FIRST_DAY_OF_WEEK]）；会话按开始日整段归属，
-     * 跨午夜会话不会被拆到相邻周。
+     * 周从周一开始（[FocusWeek.FIRST_DAY_OF_WEEK]）。计时按开始日整段归属，
+     * 手动补记按用户指定日期归属。
      */
     fun observeWeekSummary(date: LocalDate): Flow<FocusWeekSummary> =
         store.sessions.map { all -> FocusWeeklyStats.summarize(all, date) }
@@ -87,7 +93,7 @@ class FocusService(
     fun monthSummary(month: YearMonth): FocusMonthSummary =
         FocusMonthlyStats.summarize(sessions, month)
 
-    /** 闭区间内的会话，按开始时间升序；只读。 */
+    /** 闭区间内的会话，按计时开始或手动补记提交的时点升序排列。 */
     override fun sessionsIn(from: LocalDate, to: LocalDate): List<FocusSession> =
         sessions.filter { it.date >= from && it.date <= to }.sortedBy { it.startedAt }
 
@@ -183,6 +189,39 @@ class FocusService(
     @Synchronized
     override fun sessionsOn(date: LocalDate): List<FocusSession> =
         sessions.filter { it.date == date }.sortedBy { it.startedAt }
+
+    /**
+     * 手动补记已完成的专注。打开表单时生成一次 [requestId]，重复提交沿用同一个标识。
+     * 已接收的写入由 [retryStorage] 重试落库。补记不恢复、结算或改动正在计时的会话。
+     */
+    @Synchronized
+    fun addManual(requestId: String, date: LocalDate, minutes: Int): WriteResult<FocusSession> {
+        if (!store.isLoaded || storageState.value == FocusStorageState.CLEAR_FAILED || requestId.isBlank()) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
+        if (minutes !in MANUAL_FOCUS_MINUTES) return WriteResult.Error(Reason.INVALID_DURATION)
+        val seconds = minutes * 60
+        if (requestId in deletedManualIds) return WriteResult.Error(Reason.SESSION_NOT_FOUND)
+        sessions.firstOrNull { it.id == requestId }?.let { prior ->
+            // 已保存的原请求即使在切换时区后重试，也不重算归属日或覆盖后续更正。
+            val sameRequest = prior.manual && prior.status == FocusStatus.COMPLETED &&
+                prior.date == date && prior.activeSeconds == seconds
+            return if (sameRequest) WriteResult.Ok(prior) else WriteResult.Error(Reason.WRITE_FAILED)
+        }
+        val submitted = clock.now().atZone(clock.zone())
+        if (date > submitted.toLocalDate()) return WriteResult.Error(Reason.FUTURE_SESSION)
+        val entry = FocusSession(
+            id = requestId,
+            date = date,
+            startedAt = submitted.toInstant(),
+            offsetMinutes = submitted.offset.totalSeconds / 60,
+            activeSeconds = seconds,
+            status = FocusStatus.COMPLETED,
+            manual = true,
+        )
+        store.save(entry)
+        return WriteResult.Ok(entry)
+    }
 
     override fun start(presetSeconds: Int): WriteResult<FocusSession> = startSession(presetSeconds)
 
@@ -327,18 +366,19 @@ class FocusService(
      * 更正一段已结束的会话。
      *
      * 只开放归属日与累计时长两项：
-     * - 改归属日时整段会话平移到该日期，开始钟点保持不变，
+     * - 计时会话改归属日时整段平移到该日期，开始钟点保持不变，
      *   因此「归属日 = 开始时刻所在的本地日期」仍然成立。
-     * - 改累计时长时，结束时刻按「开始 + 新时长」重算；暂停时间不单独还原。
+     * - 计时会话改累计时长时，结束时刻按「开始 + 新时长」重算，暂停时间不单独还原。
+     * - 手动补记不含起止钟点，只更新归属日和整分钟时长。
      *
      * 运行中与已取消的会话不能更正：前者由计时流程持有，后者本就不计入合计。
      */
     @Synchronized
     override fun updateSession(edit: FocusSessionEdit): WriteResult<FocusSession> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        ensureRestored()
         val existing = sessions.firstOrNull { it.id == edit.id }
             ?: return WriteResult.Error(Reason.SESSION_NOT_FOUND)
+        if (!existing.manual) ensureRestored()
         if (existing.status == FocusStatus.RUNNING) {
             return WriteResult.Error(Reason.SESSION_RUNNING)
         }
@@ -350,6 +390,15 @@ class FocusService(
         }
         if (edit.date > clock.today()) {
             return WriteResult.Error(Reason.FUTURE_SESSION)
+        }
+        if (existing.manual) {
+            if (edit.activeSeconds % 60 != 0 || edit.activeSeconds / 60 !in MANUAL_FOCUS_MINUTES) {
+                return WriteResult.Error(Reason.INVALID_DURATION)
+            }
+            if (storageState.value == FocusStorageState.CLEAR_FAILED) return WriteResult.Error(Reason.WRITE_FAILED)
+            val updated = existing.copy(date = edit.date, activeSeconds = edit.activeSeconds)
+            if (updated != existing) store.save(updated)
+            return WriteResult.Ok(updated)
         }
         // 换日期时按天数平移整段会话，保持开始钟点与墙钟跨度不变。
         val shiftDays = ChronoUnit.DAYS.between(existing.date, edit.date)
@@ -385,13 +434,17 @@ class FocusService(
     @Synchronized
     override fun deleteSession(id: String): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        ensureRestored()
         val existing = sessions.firstOrNull { it.id == id }
             ?: return WriteResult.Ok(Unit)
+        if (!existing.manual) ensureRestored()
         if (existing.status == FocusStatus.RUNNING) {
             return WriteResult.Error(Reason.SESSION_RUNNING)
         }
+        if (existing.manual && storageState.value == FocusStorageState.CLEAR_FAILED) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
         store.delete(id)
+        if (existing.manual) deletedManualIds += id
         // 刚结算完就被删掉时，不要再让「重复结束」返回它。
         if (lastSettledId == id) lastSettledId = null
         return WriteResult.Ok(Unit)
@@ -404,6 +457,7 @@ class FocusService(
         runningSinceNanos = null
         lastSettledId = null
         restored = true
+        deletedManualIds.clear()
         try {
             alerts?.reset()
         } finally {

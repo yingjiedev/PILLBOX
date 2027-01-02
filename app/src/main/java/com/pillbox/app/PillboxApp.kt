@@ -550,6 +550,11 @@ private fun FocusDestination(
         onResume = { handle(focus.resume(it)) },
         onFinish = { handle(focus.finish(it)) },
         onCancel = { handle(focus.cancel(it)) },
+        onAddManual = { requestId, date, minutes ->
+            val result = focus.addManual(requestId, date, minutes)
+            errorMessage = null
+            (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
+        },
         onEditSession = { editing = it },
         onDeleteSession = { deleting = it },
         errorMessage = errorMessage,

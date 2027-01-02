@@ -33,13 +33,13 @@ enum class FocusStatus {
 /**
  * 专注会话。
  *
- * 归属日 [date] 是会话**开始**时刻所在的本地日期，整段归属，不拆分。
+ * 计时会话按开始日整段归属，手动补记以用户指定的 [date] 为准。
  *
  * @param id 客户端生成的标识。
  * @param date 归属的本地日历日期。
- * @param startedAt 开始时点。
+ * @param startedAt 计时开始时点。手动补记使用实际提交时点排序，不能用作专注开始时点。
  * @param offsetMinutes 写入时的本地偏移，用于按当时钟点展示历史。
- * @param endedAt 结束时点；运行中为 null。
+ * @param endedAt 结束时点。运行中和手动补记为 null。
  * @param activeSeconds 累计活跃秒数，以单调累计为准，暂停时间不计入。
  * @param status 会话状态。
  * @param paused 是否处于暂停中。暂停不改变 [status]，恢复时从 [activeSeconds] 继续；
@@ -60,7 +60,13 @@ data class FocusSession(
     /** 单调时间只能在同一次开机内比较。 */
     val bootCount: Int? = null,
     val deadlineNanos: Long? = null,
+    /** 手动补记只有归属日和时长，历史计时会话默认为 false。 */
+    val manual: Boolean = false,
 ) {
+    /** 手动补记不提供起止钟点，避免把提交时点当成专注时间展示。 */
+    val displayStartedAt: Instant?
+        get() = if (manual) null else startedAt
+
     /**
      * 展示用的结束点。
      *
@@ -68,7 +74,7 @@ data class FocusSession(
      * 此时按 [startedAt] + [activeSeconds] 兜底；运行中为 null。
      */
     val displayEndedAt: Instant?
-        get() = endedAt?.let {
+        get() = if (manual) null else endedAt?.let {
             if (it.isBefore(startedAt)) {
                 startedAt.plusSeconds(activeSeconds.toLong())
             } else {

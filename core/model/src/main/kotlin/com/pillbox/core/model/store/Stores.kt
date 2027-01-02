@@ -133,7 +133,7 @@ interface FocusSessionStore {
      */
     suspend fun runningSession(): FocusSession?
 
-    /** 按 `id` upsert；结算依赖 `endedAt: null → 非 null`。 */
+    /** 按 id 写入。计时结束时记录 endedAt，手动补记以完成状态写入，不生成起止钟点。 */
     suspend fun upsertSession(session: FocusSession)
 
     suspend fun deleteSession(id: String)

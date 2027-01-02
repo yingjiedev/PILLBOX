@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -95,9 +96,9 @@ private fun ReviewSession(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val start = formatClock(session.startedAt, session.offsetMinutes)
+    val start = session.displayStartedAt?.let { formatClock(it, session.offsetMinutes) }
     val end = session.displayEndedAt?.let { formatClock(it, session.offsetMinutes) }
-    val range = "$start – ${end ?: "—"}"
+    val range = if (start == null) "手动补记" else "$start – ${end ?: "—"}"
     val duration = formatElapsed(seconds)
     val targetSeconds = session.targetSeconds
     val target = targetSeconds?.let { "目标 ${formatDuration(it)}" }
@@ -114,9 +115,11 @@ private fun ReviewSession(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            Modifier.weight(1f).padding(vertical = 6.dp).semantics(mergeDescendants = true) {
-                contentDescription = listOfNotNull(range, duration, target, status ?: "已完成").joinToString("，")
-            },
+            Modifier.weight(1f).padding(vertical = 6.dp)
+                .then(if (session.manual) Modifier.testTag("manual-review-record") else Modifier)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = listOfNotNull(range, duration, target, status ?: "已完成").joinToString("，")
+                },
         ) {
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -124,17 +127,14 @@ private fun ReviewSession(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (monthly) {
+                    if (monthly && !session.manual) {
                         Icon(
                             Icons.Outlined.Timer, null,
                             Modifier.padding(end = 8.dp).size(18.dp), tint = PillboxColor.JournalAction,
                         )
                     }
                     Text(
-                        when (end) {
-                            null, start -> "$start 开始"
-                            else -> range
-                        },
+                        if (start != null && (end == null || end == start)) "$start 开始" else range,
                         style = style, color = PillboxColor.JournalInk,
                     )
                 }
@@ -155,20 +155,28 @@ private fun ReviewSession(
             var open by remember { mutableStateOf(false) }
             Box {
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true },
+                    Modifier.size(48.dp).clip(CircleShape)
+                        .then(if (session.manual) Modifier.testTag("manual-menu") else Modifier)
+                        .clickable(role = Role.Button) { open = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Default.MoreHoriz, "更多操作，$range", tint = PillboxColor.OnSurfaceVariant)
+                    val label = if (session.manual) "更多操作，$range，$duration" else "更多操作，$range"
+                    Icon(Icons.Default.MoreHoriz, label, tint = PillboxColor.OnSurfaceVariant)
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     if (completed) {
-                        DropdownMenuItem(text = { Text("更正") }, onClick = {
-                            open = false
-                            onEdit()
-                        })
+                        DropdownMenuItem(
+                            text = { Text(if (session.manual) "更正手动补记" else "更正") },
+                            onClick = {
+                                open = false
+                                onEdit()
+                            },
+                        )
                     }
                     DropdownMenuItem(
-                        text = { Text("删除", color = MaterialTheme.colorScheme.error) },
+                        text = {
+                            Text(if (session.manual) "删除手动补记" else "删除", color = MaterialTheme.colorScheme.error)
+                        },
                         onClick = {
                             open = false
                             onDelete()
@@ -204,7 +212,7 @@ fun SessionEditorDialog(
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("更正会话") },
+        title = { Text(if (session.manual) "更正手动补记" else "更正会话") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -277,9 +285,14 @@ fun DeleteSessionDialog(
 ) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("删除这段会话") },
+        title = { Text(if (session.manual) "删除这条手动补记" else "删除这段会话") },
         text = {
-            Text("删除后这段会话不再计入日、周和月统计，且无法撤销。")
+            val message = if (session.manual) {
+                "${session.date} · 手动补记 ${formatDuration(session.activeSeconds)}。删除后将从日、周和月统计中扣除，且无法撤销。"
+            } else {
+                "删除后这段会话不再计入日、周和月统计，且无法撤销。"
+            }
+            Text(message, Modifier.verticalScroll(rememberScrollState()))
         },
         confirmButton = {
             // 确认按钮与列表里的「删除」入口用不同文案，避免读屏与点击时混淆。
