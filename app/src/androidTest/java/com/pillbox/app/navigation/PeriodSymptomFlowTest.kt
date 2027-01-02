@@ -18,12 +18,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -50,6 +53,8 @@ import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.CommonSymptomPreferences
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.MoodLevel
@@ -60,13 +65,16 @@ import com.pillbox.core.model.period.PeriodStore
 import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SleepLevel
 import com.pillbox.core.model.period.SymptomDay
+import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.testing.InMemoryFocusStore
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -358,6 +366,176 @@ class PeriodSymptomFlowTest {
             ).assertCountEquals(0)
         }
     }
+
+    private val commonPair = setOf(CommonSymptom.HEADACHE, CommonSymptom.BLOATING)
+    private val commonSample = noteSample.copy(commonSymptoms = mapOf(amountDay to commonPair))
+
+    @Test
+    fun commonSymptomsStartCollapsedAndUndoOnlyLastChange() {
+        openCommonPanel(noteSample)
+        commonControl("toggle").assert(hasStateDescription("已折叠"))
+        captureCommon("collapsed")
+        expandCommon()
+        val headache = commonOption(CommonSymptom.HEADACHE)
+        headache.assertIsOff().performClick().assertIsOn()
+        commonOption(CommonSymptom.BLOATING).assertIsOff().performClick().assertIsOn()
+        assertEquals(commonSample, periodStore.records.value)
+        captureCommon("selected")
+        val close = compose.onNodeWithContentDescription("关闭状态快记")
+        val position = close.fetchSemanticsNode().boundsInRoot
+        headache.performClick().assertIsOff()
+        compose.onNodeWithText("头痛已清除").assertIsDisplayed()
+        assertEquals(setOf(CommonSymptom.BLOATING), periodStore.records.value.commonSymptoms[amountDay])
+        compose.onNodeWithText("撤销").assertHeightIsAtLeast(48.dp).performClick()
+        headache.assertIsOn()
+        assertEquals(position, close.fetchSemanticsNode().boundsInRoot)
+        assertEquals(commonSample, periodStore.records.value)
+        closeSheet()
+        tap("记症状")
+        expandCommon()
+        commonOption(CommonSymptom.HEADACHE).assertIsOn()
+        commonOption(CommonSymptom.BLOATING).assertIsOn()
+        compose.onNodeWithText("撤销").assertDoesNotExist()
+    }
+
+    @Test
+    fun commonPreferencesReorderAndHideWithoutDeletingHistory() {
+        openCommonPanel(commonSample)
+        expandCommon()
+        commonControl("manage").performClick()
+        commonControl("up-BACKACHE").performClick()
+        commonControl("visible-HEADACHE").assertIsOn().performClick().assertIsOff()
+        commonControl("visible-FATIGUE").assertIsOff().performClick().assertIsOn()
+        captureCommon("preferences")
+        commonControl("done").performClick()
+        val defaults = CommonSymptomPreferences()
+        val updated = defaults.copy(
+            order = listOf(CommonSymptom.BACKACHE, CommonSymptom.HEADACHE) + defaults.order.drop(2),
+            visible = defaults.visible - CommonSymptom.HEADACHE + CommonSymptom.FATIGUE,
+        )
+        assertEquals(commonSample.copy(commonPreferences = updated), periodStore.records.value)
+        compose.onNodeWithTag("common-HEADACHE").assertDoesNotExist()
+        commonOption(CommonSymptom.FATIGUE).assertIsOff()
+        commonOption(CommonSymptom.BLOATING).assertIsOn()
+        compose.onNodeWithText("头痛已记录，已隐藏", substring = true).performScrollTo().assertIsDisplayed()
+        captureCommon("hidden")
+        closeSheet()
+        // 从快记隐藏后，仍可以按这个症状找回历史日期。
+        commonControl("filter-HEADACHE").performClick()
+        commonControl("day-$amountDay").performClick()
+        expandCommon()
+        commonControl("manage").performClick()
+        commonControl("visible-HEADACHE").assertIsOff().performClick()
+        commonControl("done").performClick()
+        val first = commonOption(CommonSymptom.BACKACHE).fetchSemanticsNode().positionInRoot
+        val second = commonOption(CommonSymptom.HEADACHE).assertIsOn().fetchSemanticsNode().positionInRoot
+        assertTrue(first.y < second.y || first.y == second.y && first.x < second.x)
+        assertEquals(commonSample.commonSymptoms, periodStore.records.value.commonSymptoms)
+    }
+
+    @Test
+    fun commonFailureRetriesWithoutTogglingAgain() {
+        // 第一次在写入前拒绝，第二次接受快照后模拟后台保存失败。
+        val failing = object : PeriodStore by periodStore {
+            override val storageState = MutableStateFlow(StorageState.SAVED)
+            var writes = 0
+            var retries = 0
+            override fun save(records: PeriodRecords): Boolean {
+                if (++writes == 1) return false
+                periodStore.save(records)
+                storageState.value = StorageState.SAVE_FAILED
+                return true
+            }
+            override fun retry() {
+                retries++
+                storageState.value = StorageState.SAVED
+            }
+        }
+        openCommonPanel(noteSample, store = failing)
+        expandCommon()
+        val headache = commonOption(CommonSymptom.HEADACHE)
+        headache.performClick().assertIsOff()
+        compose.onNodeWithText("保存失败，请重试。").assertIsDisplayed()
+        assertEquals(noteSample, periodStore.records.value)
+        headache.performClick().assertIsOn()
+        val retry = compose.onNodeWithText("重试保存").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureCommon("failure")
+        retry.performClick().assertDoesNotExist()
+        headache.assertIsOn()
+        assertEquals(2, failing.writes)
+        assertEquals(1, failing.retries)
+        assertEquals(noteSample.copy(commonSymptoms = mapOf(amountDay to setOf(CommonSymptom.HEADACHE))),
+            periodStore.records.value)
+    }
+
+    @Test
+    fun commonReviewFiltersAndReopensOriginalDay() {
+        val sample = noteSample.copy(
+            commonSymptoms = mapOf(previousDay to commonPair, amountDay to setOf(CommonSymptom.BACKACHE)),
+        )
+        periodStore.save(sample)
+        launchAt("2027-01-25T02:00:00Z")
+        openTab(PillboxTab.PERIOD)
+        // 24 日只有常用项，25 日同时写了四项快记与常用项，按日期去重。
+        compose.onNodeWithText("有快记 2 天").performScrollTo().assertIsDisplayed()
+        commonControl("filter-HEADACHE").assert(hasText("头痛 · 1 天")).performClick()
+        compose.onNodeWithTag("common-day-$amountDay").assertDoesNotExist()
+        val previous = commonControl("day-$previousDay").assertTextEquals("1 月 24 日 · 头痛、腹胀")
+        captureCommon("review")
+        previous.performClick()
+        expandCommon()
+        commonOption(CommonSymptom.HEADACHE).assertIsOn()
+        commonOption(CommonSymptom.BACKACHE).assertIsOff()
+        commonOption(CommonSymptom.NAUSEA).performClick().assertIsOn()
+        closeSheet()
+        compose.onNodeWithContentDescription("2027 年 1 月 24 日，周日，已记录出血", substring = true)
+            .assertIsSelected()
+        val expected = sample.commonSymptoms + (previousDay to (commonPair + CommonSymptom.NAUSEA))
+        assertEquals(sample.copy(commonSymptoms = expected), periodStore.records.value)
+    }
+
+    @Test
+    fun commonLargeTextKeepsActionsReachable() {
+        openCommonPanel(commonSample, narrow = true)
+        expandCommon()
+        for (option in CommonSymptom.entries.take(4)) {
+            val item = commonOption(option)
+            if (option in commonPair) item.assertIsOn() else item.assertIsOff()
+        }
+        captureCommon("narrow")
+        commonControl("manage").performClick()
+        commonControl("visible-DIARRHEA").assertIsOff().performClick().assertIsOn()
+        commonControl("up-DIARRHEA").performClick()
+        commonControl("cancel").performClick()
+        compose.onNodeWithTag("common-DIARRHEA").assertDoesNotExist()
+        closeSheet()
+        assertEquals(commonSample, periodStore.records.value)
+    }
+
+    private fun openCommonPanel(sample: PeriodRecords, narrow: Boolean = false, store: PeriodStore = periodStore) {
+        periodStore.save(sample)
+        launchAt("2027-01-25T02:00:00Z", narrow, store)
+        openTab(PillboxTab.PERIOD)
+        tap("记症状")
+    }
+
+    private fun expandCommon() {
+        compose.onNodeWithTag("common-HEADACHE").assertDoesNotExist()
+        commonControl("toggle").assert(hasStateDescription("已折叠")).performClick()
+        commonControl("toggle").assert(hasStateDescription("已展开"))
+    }
+
+    private fun commonControl(name: String): SemanticsNodeInteraction {
+        val node = compose.onNodeWithTag("common-$name")
+        if ((name != "done" && name != "cancel") || !node.isDisplayed()) node.performScrollTo()
+        return node.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    private fun commonOption(symptom: CommonSymptom) = commonControl(symptom.name)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+        .assert(hasContentDescription("常用症状，${symptom.label}"))
+
+    private fun captureCommon(name: String) = capturePeriodFixture("captureCommon", "common", name)
 
     private fun captureAmount(name: String) = capturePeriodFixture("captureAmount", "amount", name)
 

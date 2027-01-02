@@ -4,17 +4,19 @@ import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodStore
 import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.CommonSymptomStore
 import com.pillbox.core.model.store.PrivateNoteStore
 import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 
-/** 出血区间、每日出血量、快记和私密备注共用一个快照、一个写入队列和一次 Room 事务。 */
+/** 全部经期记录和常用症状偏好共用一个快照、一个写入队列和一次 Room 事务。 */
 class RoomPeriodStore(
     private val periods: BleedingPeriodStore,
     private val symptoms: SymptomDayStore,
     private val amounts: BleedingAmountStore,
     private val notes: PrivateNoteStore,
+    private val commonSymptoms: CommonSymptomStore,
     clearAll: suspend () -> Unit,
     scope: CoroutineScope? = null,
     onWriteError: (Throwable) -> Unit = {},
@@ -43,6 +45,8 @@ class RoomPeriodStore(
         symptoms = symptoms.symptomsIn(MIN_DATE, MAX_DATE).sortedBy { it.date },
         amounts = amounts.amountsIn(MIN_DATE, MAX_DATE),
         notes = notes.notesIn(MIN_DATE, MAX_DATE),
+        commonSymptoms = commonSymptoms.commonSymptoms(),
+        commonPreferences = commonSymptoms.commonPreferences(),
     )
 
     private suspend fun persist(records: PeriodRecords) {
@@ -51,6 +55,8 @@ class RoomPeriodStore(
         val oldSymptoms = symptoms.symptomsIn(MIN_DATE, MAX_DATE).associateBy { it.date }
         val oldAmounts = amounts.amountsIn(MIN_DATE, MAX_DATE)
         val oldNotes = notes.notesIn(MIN_DATE, MAX_DATE)
+        val oldCommon = commonSymptoms.commonSymptoms()
+        val oldPreferences = commonSymptoms.commonPreferences()
 
         val targetPeriods = records.periods.associateBy { it.id }
         for ((id, period) in targetPeriods) {
@@ -74,6 +80,14 @@ class RoomPeriodStore(
             if (note != oldNotes[date]) notes.upsertNote(date, note)
         }
         (oldNotes.keys - records.notes.keys).forEach { notes.deleteNote(it) }
+
+        for (date in oldCommon.keys + records.commonSymptoms.keys) {
+            val selected = records.commonSymptoms[date].orEmpty()
+            if (selected != oldCommon[date].orEmpty()) commonSymptoms.setCommonSymptoms(date, selected)
+        }
+        if (records.commonPreferences != oldPreferences) {
+            commonSymptoms.setCommonPreferences(records.commonPreferences)
+        }
     }
 
     private companion object {

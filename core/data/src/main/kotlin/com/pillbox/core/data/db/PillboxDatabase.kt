@@ -23,6 +23,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BleedingPeriodEntity::class,
         BleedingAmountEntity::class,
         PrivateNoteEntity::class,
+        CommonSymptomEntity::class,
+        CommonSymptomPreferenceEntity::class,
         SymptomDayEntity::class,
         FocusSessionEntity::class,
         AppSettingsEntity::class,
@@ -43,6 +45,8 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     abstract fun privateNoteDao(): PrivateNoteDao
 
+    abstract fun commonSymptomDao(): CommonSymptomDao
+
     abstract fun symptomDayDao(): SymptomDayDao
 
     abstract fun focusSessionDao(): FocusSessionDao
@@ -53,7 +57,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 7
+        const val VERSION: Int = 8
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -125,8 +129,28 @@ object PillboxMigrations {
         }
     }
 
+    /** 旧库不从快记或备注推断症状。空偏好表使用默认排序与可见项，仅回退到兼容 v8 的构建。 */
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """CREATE TABLE common_symptoms (
+                    date TEXT NOT NULL,
+                    symptom TEXT NOT NULL,
+                    PRIMARY KEY(date, symptom)
+                )""",
+            )
+            db.execSQL(
+                """CREATE TABLE common_symptom_preferences (
+                    symptom TEXT NOT NULL PRIMARY KEY,
+                    position INTEGER NOT NULL,
+                    visible INTEGER NOT NULL
+                )""",
+            )
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
     val ALL: Array<Migration> = arrayOf(
-        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     )
 }

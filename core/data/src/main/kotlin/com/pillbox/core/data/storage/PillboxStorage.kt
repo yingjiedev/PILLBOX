@@ -7,6 +7,7 @@ import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PillboxMigrations
 import com.pillbox.core.data.store.RoomBleedingAmountStore
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
+import com.pillbox.core.data.store.RoomCommonSymptomStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomMedicationLogStore
 import com.pillbox.core.data.store.RoomPillBoardStore
@@ -17,6 +18,7 @@ import com.pillbox.core.data.store.RoomSymptomDayStore
 import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.CommonSymptomStore
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
 import com.pillbox.core.model.store.PillBoardStore
@@ -44,6 +46,8 @@ class PillboxStorage private constructor(
     val bleedingAmounts: BleedingAmountStore,
     /** 按本地日期保存的私密备注。 */
     val privateNotes: PrivateNoteStore,
+    /** 常用症状多选记录及显示偏好。 */
+    val commonSymptoms: CommonSymptomStore,
     /** 每日症状。 */
     val symptomDays: SymptomDayStore,
     /** 专注会话与运行中恢复。 */
@@ -71,7 +75,7 @@ class PillboxStorage private constructor(
     }
 
     /**
-     * 仅清空经期相关记录（出血区间、出血量、私密备注与每日快记）。
+     * 仅清空经期记录和常用症状的显示偏好。
      *
      * 与 [clearBusinessData] 分开：经期模块的写队列独立于其他模块，
      * 清除自己的数据时不应波及其他模块的记录。
@@ -107,6 +111,7 @@ class PillboxStorage private constructor(
                 bleedingPeriods = RoomBleedingPeriodStore(database),
                 bleedingAmounts = RoomBleedingAmountStore(database),
                 privateNotes = RoomPrivateNoteStore(database),
+                commonSymptoms = RoomCommonSymptomStore(database),
                 symptomDays = RoomSymptomDayStore(database),
                 focusSessions = RoomFocusSessionStore(database),
                 reminderSettings = RoomReminderSettingsStore(database),

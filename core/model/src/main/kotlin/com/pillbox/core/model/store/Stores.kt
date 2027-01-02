@@ -6,6 +6,8 @@ import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.CommonSymptomPreferences
 import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -87,6 +89,13 @@ interface BleedingAmountStore {
     suspend fun upsertAmount(date: LocalDate, amount: BleedingAmount)
 
     suspend fun deleteAmount(date: LocalDate)
+}
+
+interface CommonSymptomStore {
+    suspend fun commonSymptoms(): Map<LocalDate, Set<CommonSymptom>>
+    suspend fun setCommonSymptoms(date: LocalDate, symptoms: Set<CommonSymptom>)
+    suspend fun commonPreferences(): CommonSymptomPreferences
+    suspend fun setCommonPreferences(preferences: CommonSymptomPreferences)
 }
 
 interface PrivateNoteStore {

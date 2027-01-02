@@ -16,6 +16,8 @@ data class PeriodRecords(
     val symptoms: List<SymptomDay> = emptyList(),
     val amounts: Map<LocalDate, BleedingAmount> = emptyMap(),
     val notes: Map<LocalDate, PrivateNote> = emptyMap(),
+    val commonSymptoms: Map<LocalDate, Set<CommonSymptom>> = emptyMap(),
+    val commonPreferences: CommonSymptomPreferences = CommonSymptomPreferences(),
 )
 
 /** 避免调试输出或包含快照的异常信息带出正文。 */

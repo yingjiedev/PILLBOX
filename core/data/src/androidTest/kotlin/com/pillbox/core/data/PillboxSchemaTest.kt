@@ -151,6 +151,40 @@ class PillboxSchemaTest {
     }
 
     @Test
+    fun v1ThroughV7KeepAllDomainsWithoutInventingCommonSymptomsOrPreferences() {
+        for (from in 1..7) verifyAllDomainsMigration(from, to = 8)
+    }
+
+    @Test
+    fun interruptedCommonSymptomMigrationRollsBackBothTablesAndRetries() {
+        helper.createDatabase(TEST_DB, 7).use { db ->
+            db.execSQL("INSERT INTO private_notes VALUES ('2028-02-29', 'synthetic')")
+            db.execSQL("INSERT INTO symptom_days VALUES ('2028-02-29', 'MILD', NULL, NULL, NULL)")
+        }
+        var inserted = false
+        val interrupted = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_7_8.migrate(db)
+                db.execSQL("INSERT INTO common_symptoms VALUES ('2028-02-29', 'HEADACHE')")
+                db.execSQL("INSERT INTO common_symptom_preferences VALUES ('HEADACHE', 0, 0)")
+                inserted = true
+                error("模拟常用症状迁移中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 8, true, interrupted) }.isFailure)
+        assertTrue(inserted)
+        helper.runMigrationsAndValidate(TEST_DB, 8, true, *PillboxMigrations.ALL).use { db ->
+            assertTrue(snapshot(db, "common_symptoms", "date, symptom").rows.isEmpty())
+            assertTrue(snapshot(db, "common_symptom_preferences", "position").rows.isEmpty())
+            assertEquals(listOf("2028-02-29", "synthetic"), snapshot(db, "private_notes", "date").rows.single())
+            assertEquals(
+                listOf("2028-02-29", "MILD", null, null, null),
+                snapshot(db, "symptom_days", "date").rows.single(),
+            )
+        }
+    }
+
+    @Test
     fun interruptedNoteMigrationRollsBackAndPreservesPeriodHistoryOnRetry() {
         helper.createDatabase(TEST_DB, 6).use { db ->
             db.execSQL("INSERT INTO bleeding_periods VALUES ('open', '2028-02-29', NULL)")
@@ -319,6 +353,7 @@ class PillboxSchemaTest {
         )
         if (from >= 5) tables["not_taken_marks"] = "board_id, date"
         if (from >= 6) tables["bleeding_amounts"] = "date"
+        if (from >= 7) tables["private_notes"] = "date"
         val before = helper.createDatabase(dbName, from).use { db ->
             db.execSQL(
                 """INSERT INTO boards (id, start_date, pill_count, active_count, created_at)
@@ -329,6 +364,7 @@ class PillboxSchemaTest {
             db.execSQL("INSERT INTO medication_logs VALUES ('dose_old', 'board_old', '2026-12-31', 1798723200000, 480)")
             db.execSQL("INSERT INTO bleeding_periods VALUES ('bleed_old', '2026-12-29', '2027-01-02')")
             if (from >= 6) db.execSQL("INSERT INTO bleeding_amounts VALUES ('2026-12-31', 'MODERATE')")
+            if (from >= 7) db.execSQL("INSERT INTO private_notes VALUES ('2026-12-31', 'synthetic')")
             db.execSQL("INSERT INTO symptom_days VALUES ('2026-12-31', 'NONE', NULL, 'MEDIUM', 'GOOD')")
             db.execSQL("INSERT INTO app_settings VALUES (0, 'board_old', 1, '21:00', 0)")
             db.execSQL(
@@ -344,6 +380,7 @@ class PillboxSchemaTest {
             tables.mapValues { (table, order) -> snapshot(db, table, order) }
         }
         val expectedTables = when {
+            from >= 7 -> 9
             from >= 6 -> 8
             from >= 5 -> 7
             else -> 6
@@ -379,7 +416,11 @@ class PillboxSchemaTest {
             }
             if (to >= 5 && from < 5) assertTrue(snapshot(db, "not_taken_marks", "board_id, date").rows.isEmpty())
             if (to >= 6 && from < 6) assertTrue(snapshot(db, "bleeding_amounts", "date").rows.isEmpty())
-            if (to >= 7) assertTrue(snapshot(db, "private_notes", "date").rows.isEmpty())
+            if (to >= 7 && from < 7) assertTrue(snapshot(db, "private_notes", "date").rows.isEmpty())
+            if (to >= 8) {
+                assertTrue(snapshot(db, "common_symptoms", "date, symptom").rows.isEmpty())
+                assertTrue(snapshot(db, "common_symptom_preferences", "position").rows.isEmpty())
+            }
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }
     }

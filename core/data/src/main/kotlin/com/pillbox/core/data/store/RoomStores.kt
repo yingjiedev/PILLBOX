@@ -2,6 +2,8 @@ package com.pillbox.core.data.store
 
 import androidx.room.withTransaction
 import com.pillbox.core.data.db.BleedingAmountEntity
+import com.pillbox.core.data.db.CommonSymptomEntity
+import com.pillbox.core.data.db.CommonSymptomPreferenceEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PrivateNoteEntity
@@ -14,12 +16,15 @@ import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.CommonSymptomPreferences
 import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
+import com.pillbox.core.model.store.CommonSymptomStore
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
 import com.pillbox.core.model.store.PillBoardStore
@@ -124,6 +129,43 @@ class RoomPrivateNoteStore(private val db: PillboxDatabase) : PrivateNoteStore {
 
     override suspend fun deleteNote(date: LocalDate) {
         db.privateNoteDao().delete(date)
+    }
+}
+
+class RoomCommonSymptomStore(private val db: PillboxDatabase) : CommonSymptomStore {
+
+    override suspend fun commonSymptoms(): Map<LocalDate, Set<CommonSymptom>> =
+        db.commonSymptomDao().all()
+            .groupBy({ it.date }, { CommonSymptom.valueOf(it.symptom) })
+            .mapValues { it.value.toSet() }
+
+    override suspend fun setCommonSymptoms(date: LocalDate, symptoms: Set<CommonSymptom>) {
+        val dao = db.commonSymptomDao()
+        db.withTransaction {
+            dao.deleteDay(date)
+            if (symptoms.isNotEmpty()) {
+                dao.insertDay(symptoms.map { CommonSymptomEntity(date, it.name) })
+            }
+        }
+    }
+
+    override suspend fun commonPreferences(): CommonSymptomPreferences {
+        val rows = db.commonSymptomDao().preferences()
+        if (rows.isEmpty()) return CommonSymptomPreferences()
+        // 避免把损坏或不完整的偏好当作首次启动，再用默认值覆盖。
+        check(rows.size == CommonSymptom.entries.size && rows.indices.all { rows[it].position == it })
+        val order = rows.map { CommonSymptom.valueOf(it.symptom) }
+        val visible = order.filterIndexed { index, _ -> rows[index].visible }.toSet()
+        return CommonSymptomPreferences(order = order, visible = visible)
+    }
+
+    override suspend fun setCommonPreferences(preferences: CommonSymptomPreferences) {
+        val order = preferences.order
+        require(order.size == CommonSymptom.entries.size && order.containsAll(CommonSymptom.entries))
+        // 一次批量写入完整顺序。即使全部隐藏也保留每一行，不改动任何记录日。
+        db.commonSymptomDao().putPreferences(order.mapIndexed { index, symptom ->
+            CommonSymptomPreferenceEntity(symptom.name, index, symptom in preferences.visible)
+        })
     }
 }
 
