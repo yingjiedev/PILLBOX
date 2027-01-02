@@ -192,7 +192,9 @@ class PlatformReminderScheduler internal constructor(
         runCatching { appContext.startActivity(appSettings) }
     }
 
-    override fun exactAlarmAllowed(): Boolean = !lastScheduleUsedFallback && alarms.canScheduleExact()
+    override fun exactAlarmAllowed(): Boolean = !lastScheduleUsedFallback && exactAlarmPermissionGranted()
+
+    override fun exactAlarmPermissionGranted(): Boolean = alarms.canScheduleExact()
 
     override fun requestExactAlarmPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return

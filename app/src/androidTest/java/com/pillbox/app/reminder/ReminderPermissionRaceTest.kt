@@ -110,6 +110,8 @@ class ReminderPermissionRaceTest {
         clock.instant = tomorrow.atTime(22, 0).toInstant(ZoneOffset.UTC)
         pillbox.markTaken(today)
         alarms.exactAllowed = true
+        assertTrue(coordinator.exactAlarmPermissionGranted())
+        assertFalse(coordinator.exactAlarmAllowed())
         coordinator.refresh()
 
         assertAlarms((2L..7L).map(today::plusDays), time, exact = true)

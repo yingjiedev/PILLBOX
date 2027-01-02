@@ -64,6 +64,8 @@ class ReminderCoordinator(
 
     override fun exactAlarmAllowed(): Boolean = scheduler.exactAlarmAllowed()
 
+    override fun exactAlarmPermissionGranted(): Boolean = scheduler.exactAlarmPermissionGranted()
+
     override fun requestExactAlarmPermission() = scheduler.requestExactAlarmPermission()
 
     /**

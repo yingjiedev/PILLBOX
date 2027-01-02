@@ -127,6 +127,9 @@ interface ReminderScheduler : ReminderChannelControl {
      */
     fun exactAlarmAllowed(): Boolean = true
 
+    /** 系统精确闹钟授权，不受上一次降级排期结果影响。 */
+    fun exactAlarmPermissionGranted(): Boolean = exactAlarmAllowed()
+
     /** 打开系统设置让用户允许精确闹钟；平台不支持时为空操作。 */
     fun requestExactAlarmPermission() = Unit
 }
@@ -165,6 +168,9 @@ interface ReminderControl : ReminderChannelControl {
      * 平台不支持或用户未授权精确闹钟时为 false，提醒可能被系统延迟。
      */
     fun exactAlarmAllowed(): Boolean = true
+
+    /** 系统精确闹钟授权，不受上一次降级排期结果影响。 */
+    fun exactAlarmPermissionGranted(): Boolean = exactAlarmAllowed()
 
     /** 打开系统设置让用户允许精确闹钟；平台不支持时为空操作。 */
     fun requestExactAlarmPermission() = Unit

@@ -356,6 +356,38 @@ class ReminderRetryFlowTest {
     }
 
     @Test
+    fun exactPermissionGrantWithoutBroadcastReplacesFallbackOnResume() {
+        scheduler.failing = false
+        scheduler.exactPermission = false
+        launchApp()
+        val initial = store.records.value
+        assertWarning("提醒可能延迟，查看设置")
+        compose.runOnIdle { assertFalse(scheduler.exactAlarmAllowed()) }
+        val before = scheduler.scheduleCount
+
+        // 仅改变系统授权，模拟授权广播未到达；上一轮仍是非精确排期。
+        returnFromSettings {
+            scheduler.exactPermission = true
+            assertFalse(scheduler.exactAlarmAllowed())
+        }
+        compose.onNodeWithText("提醒可能延迟，查看设置").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(before + 1, scheduler.scheduleCount)
+            assertEquals(true, scheduler.exactAlarmAllowed())
+            assertEquals(initial, store.records.value)
+        }
+        returnFromSettings { }
+        compose.runOnIdle { assertEquals(before + 1, scheduler.scheduleCount) }
+
+        returnFromSettings { scheduler.exactPermission = false }
+        assertWarning("提醒可能延迟，查看设置")
+        compose.runOnIdle {
+            assertEquals(before + 2, scheduler.scheduleCount)
+            assertEquals(initial, store.records.value)
+        }
+    }
+
+    @Test
     fun savedTimeRemainsVisibleAndRetryOnlySchedulesTheSavedPlan() {
         launchApp()
         val saved = store.records.value
@@ -385,10 +417,19 @@ class ReminderRetryFlowTest {
         var channelEnabled = true
         var failing = true
         var latest: ReminderPlan? = null
+        var exactPermission = true
+        private var scheduledExact = true
+        var scheduleCount = 0
+            private set
+
+        override fun exactAlarmPermissionGranted() = exactPermission
+        override fun exactAlarmAllowed() = scheduledExact && exactPermission
 
         override fun schedule(plan: ReminderPlan): ReminderPlan {
             check(!failing) { "synthetic scheduling failure" }
             latest = plan
+            scheduledExact = exactPermission
+            scheduleCount++
             return plan
         }
 
