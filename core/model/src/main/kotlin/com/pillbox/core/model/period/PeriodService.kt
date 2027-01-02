@@ -165,8 +165,43 @@ class PeriodService(
     fun previewPeriodChange(id: String, replacement: BleedingPeriod?): BleedingAmountPreview? =
         if (store.isLoaded) records.previewPeriodChange(id, replacement, clock.today()) else null
 
+    /** 按全部有效进行中区间返回，界面仅在 due 为 true 时展示询问。 */
+    fun endChecks(today: LocalDate = clock.today()): List<EndCheck> =
+        if (canCheckEnd()) records.endChecks(today) else emptyList()
+
+    fun setEndCheckThreshold(days: Int): WriteResult<Unit> =
+        updateEndCheck { it.withEndCheckThreshold(days) }
+
+    fun deferEndCheck(check: EndCheck, action: EndCheckAction): WriteResult<Unit> =
+        updateEndCheck { it.changeEndCheck(check, action, clock.today(), undo = false) }
+
+    fun undoEndCheck(check: EndCheck, action: EndCheckAction): WriteResult<Unit> =
+        updateEndCheck { it.changeEndCheck(check, action, clock.today(), undo = true) }
+
+    /** 不写入。由用户核对结束日及相关量值后，再调用 confirmPeriodChange。 */
+    fun previewEndCheck(check: EndCheck, endDate: LocalDate): BleedingAmountPreview? {
+        if (!canCheckEnd()) return null
+        val today = clock.today()
+        val current = records
+        if (check !in current.endChecks(today)) return null
+        return current.previewPeriodChange(check.period.id, check.period.copy(endDate = endDate), today)
+            ?.copy(endCheck = check)
+    }
+
+    private fun canCheckEnd(): Boolean = store.isLoaded && storageState.value != StorageState.CLEAR_FAILED
+
+    private fun updateEndCheck(change: (PeriodRecords) -> PeriodRecords?): WriteResult<Unit> {
+        if (!canCheckEnd()) return WriteResult.Error(Reason.WRITE_FAILED)
+        val current = records
+        val next = change(current) ?: return WriteResult.Error(Reason.INVALID_RANGE)
+        if (next !== current && !store.save(next)) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
     fun confirmPeriodChange(preview: BleedingAmountPreview, removeUncovered: Boolean): WriteResult<Unit> {
-        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        if (!store.isLoaded || (preview.endCheck != null && !canCheckEnd())) {
+            return WriteResult.Error(Reason.WRITE_FAILED)
+        }
         val current = records
         val next = current.confirmPeriodChange(preview, clock.today(), removeUncovered)
             ?: return WriteResult.Error(Reason.INVALID_RANGE)
@@ -228,8 +263,7 @@ class PeriodService(
     override fun deletePeriod(id: String): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (previewPeriodChange(id, null)?.requiresConfirmation == true) return WriteResult.Error(Reason.INVALID_RANGE)
-        val periods = records.periods.filterNot { it.id == id }
-        if (!store.save(records.copy(periods = periods))) {
+        if (!store.save(records.replacePeriod(id, null))) {
             return WriteResult.Error(Reason.WRITE_FAILED)
         }
         return WriteResult.Ok(Unit)
@@ -307,8 +341,7 @@ class PeriodService(
         if (previewPeriodChange(period.id, period)?.requiresConfirmation == true) {
             return WriteResult.Error(Reason.INVALID_RANGE)
         }
-        val periods = records.periods.filterNot { it.id == period.id } + period
-        if (!store.save(records.copy(periods = periods))) {
+        if (!store.save(records.replacePeriod(period.id, period))) {
             return WriteResult.Error(Reason.WRITE_FAILED)
         }
         return WriteResult.Ok(period)

@@ -69,6 +69,9 @@ import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.period.BleedingAmountPreview
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.EndCheck as EndCheckState
+import com.pillbox.core.model.period.EndCheckAction
+import com.pillbox.core.model.period.endChecks
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.reviewMonth
 import com.pillbox.core.model.store.StorageState
@@ -109,6 +112,8 @@ fun PeriodScreen(
 
     // 记录变化后从同一份持久化记录重算界面，不再依赖本地修订号。
     val records by period.observeRecords().collectAsState()
+    val checks = remember(records, today) { records.endChecks(today).associateBy { it.period.id } }
+    var pickingEnd by remember(period, today, selected) { mutableStateOf<EndCheckState?>(null) }
 
     val review = remember(records, month, today) {
         records.reviewMonth(month, today)
@@ -228,6 +233,38 @@ fun PeriodScreen(
                 message = message,
                 onEdit = { editingId = it.id },
                 onEnd = { requestChange(it, it.copy(endDate = selected)) },
+                openInterval = { interval ->
+                    checks[interval.id]?.let { check ->
+                        var last by remember(interval, today, check.threshold) {
+                            mutableStateOf<Pair<EndCheckState, EndCheckAction>?>(null)
+                        }
+                        fun defer(action: EndCheckAction) {
+                            val result = period.deferEndCheck(check, action)
+                            message = result.errorMessage()
+                            if (result is WriteResult.Ok) last = check to action
+                        }
+                        EndCheck(
+                            start = interval.startDate,
+                            today = today,
+                            due = check.due,
+                            threshold = check.threshold,
+                            onThreshold = { message = period.setEndCheckThreshold(it).errorMessage() },
+                            onSelect = { pickingEnd = check },
+                            onOngoing = { defer(EndCheckAction.ONGOING) },
+                            onLater = { defer(EndCheckAction.LATER) },
+                        )
+                        val next = check.deferredUntil
+                        if (next != null && next > today && check.threshold != 0) {
+                            EndCheckResult(next, last?.let { (previous, action) ->
+                                {
+                                    val result = period.undoEndCheck(previous, action)
+                                    message = result.errorMessage()
+                                    if (result is WriteResult.Ok) last = null
+                                }
+                            })
+                        }
+                    }
+                },
                 onStart = { message = period.startBleeding(selected).errorMessage() },
                 onSymptoms = { openSymptom(selected) },
                 modifier = Modifier.focusRequester(bleedingFocus).bringIntoViewRequester(bleedingRequester),
@@ -321,6 +358,32 @@ fun PeriodScreen(
             onDismiss = {
                 showSymptoms = false
                 if (initialSection == PeriodSection.SYMPTOMS) onCloseSymptomEntry()
+            },
+        )
+    }
+
+    pickingEnd?.takeIf { checks[it.period.id] == it }?.let { check ->
+        EndDatePicker(
+            start = check.period.startDate,
+            today = today,
+            onDismiss = { pickingEnd = null },
+            onConfirm = { end ->
+                val preview = period.previewEndCheck(check, end)
+                when {
+                    preview == null -> false
+                    preview.requiresConfirmation -> {
+                        pendingChange = preview
+                        pickingEnd = null
+                        true
+                    }
+                    period.confirmPeriodChange(preview, removeUncovered = false) is WriteResult.Ok -> {
+                        pickingEnd = null
+                        selected = end
+                        message = null
+                        true
+                    }
+                    else -> false
+                }
             },
         )
     }

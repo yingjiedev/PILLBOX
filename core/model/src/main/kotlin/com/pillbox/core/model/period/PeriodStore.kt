@@ -18,6 +18,10 @@ data class PeriodRecords(
     val notes: Map<LocalDate, PrivateNote> = emptyMap(),
     val commonSymptoms: Map<LocalDate, Set<CommonSymptom>> = emptyMap(),
     val commonPreferences: CommonSymptomPreferences = CommonSymptomPreferences(),
+    /** 从第几天起询问结束日，0 关闭。旧记录默认第 8 天。 */
+    val endCheckThreshold: Int = 8,
+    /** 每段记录下次可提示的本地日期。时区变化不重写已保存的日期。 */
+    val endCheckDeferrals: Map<String, LocalDate> = emptyMap(),
 )
 
 /** 避免调试输出或包含快照的异常信息带出正文。 */

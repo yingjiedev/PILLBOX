@@ -180,6 +180,24 @@ interface CommonSymptomDao {
 }
 
 @Dao
+interface EndCheckDao {
+    @Query("SELECT threshold FROM end_check_settings WHERE id = 0")
+    suspend fun threshold(): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSettings(settings: EndCheckSettingsEntity)
+
+    @Query("SELECT * FROM end_check_deferrals")
+    suspend fun deferrals(): List<EndCheckDeferralEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putDeferral(entry: EndCheckDeferralEntity)
+
+    @Query("DELETE FROM end_check_deferrals WHERE period_id = :periodId")
+    suspend fun deleteDeferral(periodId: String)
+}
+
+@Dao
 interface SymptomDayDao {
 
     @Query("SELECT * FROM symptom_days WHERE date = :date LIMIT 1")
@@ -288,6 +306,12 @@ interface MaintenanceDao {
     @Query("DELETE FROM common_symptom_preferences")
     suspend fun deleteCommonPreferences()
 
+    @Query("DELETE FROM end_check_settings")
+    suspend fun deleteEndCheckSettings()
+
+    @Query("DELETE FROM end_check_deferrals")
+    suspend fun deleteEndCheckDeferrals()
+
     @Query("DELETE FROM boards")
     suspend fun deleteBoards()
 
@@ -323,6 +347,8 @@ interface MaintenanceDao {
      */
     @Transaction
     suspend fun clearPeriodData() {
+        deleteEndCheckDeferrals()
+        deleteEndCheckSettings()
         deleteCommonSymptoms()
         deleteCommonPreferences()
         deletePrivateNotes()

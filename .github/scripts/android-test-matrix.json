@@ -44,8 +44,8 @@
     },
     {
       "group": "focus-period-estimate",
-      "expected": 10,
-      "classes": "com.pillbox.app.navigation.PeriodEstimateFlowTest"
+      "expected": 15,
+      "classes": "com.pillbox.app.navigation.PeriodEstimateFlowTest,com.pillbox.app.navigation.EndCheckFlowTest"
     },
     {
       "group": "focus-navigation",
@@ -89,6 +89,7 @@
     }
   ],
   "narrow": {
+    "focus-period-estimate": "com.pillbox.app.navigation.EndCheckFlowTest#narrowLargeTextKeepsSettingsAndManualEndReachable",
     "health": "com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible",
     "health-focus": "com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp",
     "settings-update": "com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest",

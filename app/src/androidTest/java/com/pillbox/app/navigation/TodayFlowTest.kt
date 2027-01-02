@@ -781,7 +781,7 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("关闭状态快记").assertDoesNotExist()
         compose.onNodeWithContentDescription("快速记录").performClick()
         tap("记录经期")
-        compose.onNodeWithText("记录结束日").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("选择结束日").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("编辑出血记录").assertIsDisplayed()
         compose.pressSystemBack()
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()

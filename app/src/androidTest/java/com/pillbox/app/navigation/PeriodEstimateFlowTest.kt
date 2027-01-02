@@ -135,7 +135,7 @@ class PeriodEstimateFlowTest {
         openTab(PillboxTab.PERIOD)
         compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("12月6日开始").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("记录结束日").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("选择结束日").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("2026 年 12 月 7 日，周一，今天，已记录出血").assertExists()
         repeat(14) {
             compose.onNodeWithContentDescription("下个月").performScrollTo().performClick()
