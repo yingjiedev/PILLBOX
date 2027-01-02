@@ -73,6 +73,7 @@ import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
 import com.pillbox.core.model.medbox.PillBoard
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
@@ -153,20 +154,20 @@ fun PillboxApp(
     val cardPreferences = remember(appContext) { TodayCardPreferences(appContext) }
     var cards by remember(cardPreferences) { mutableStateOf(cardPreferences.read()) }
     DisposableEffect(storage, pillbox, period, focus, reminder) {
+        val owner = storage.dataOwner
+        val refresh = DataClearTarget { dataGeneration.intValue++ }
         val targets = listOf(
-            DataClearTarget { pillbox.onDataCleared() },
-            DataClearTarget { period.onDataCleared() },
-            DataClearTarget { focus.onDataCleared() },
-            // 清除后重新排期：没有药板时应当取消全部提醒。
-            DataClearTarget { reminder?.refresh() },
-            // 所有模块复位完成后统一触发一次重组。
-            DataClearTarget {
-                cards = TodayCard.entries
-                dataGeneration.intValue++
-            },
+            DataClearScope.MEDBOX to DataClearTarget { pillbox.onDataCleared() },
+            DataClearScope.PERIOD to DataClearTarget { period.onDataCleared() },
+            DataClearScope.FOCUS to DataClearTarget { focus.onDataCleared() },
+            DataClearScope.MEDBOX to DataClearTarget { reminder?.refresh() },
+            DataClearScope.ALL to DataClearTarget { cards = TodayCard.entries },
+            DataClearScope.MEDBOX to refresh,
+            DataClearScope.PERIOD to refresh,
+            DataClearScope.FOCUS to refresh,
         )
-        targets.forEach(storage.dataOwner::register)
-        onDispose { targets.forEach(storage.dataOwner::unregister) }
+        targets.forEach { (scope, target) -> owner.register(scope, target) }
+        onDispose { targets.forEach { (_, target) -> owner.unregister(target) } }
     }
 
     // 通知点击：打开对应日期的服药页面。
@@ -452,9 +453,15 @@ fun PillboxApp(
                             privacySettings = storage.privacySettings,
                             onCheckUpdates = updates?.let { it::checkManually },
                             dataOwner = storage.dataOwner,
-                            focusStorageState = storageState,
-                            pillStorageState = pillState,
-                            periodStorageState = periodState,
+                            awaitClear = { scope ->
+                                val pillsSaved = !scope.includes(DataClearScope.MEDBOX) ||
+                                    pillbox.storageState.first { it != StorageState.PENDING } == StorageState.SAVED
+                                val periodSaved = !scope.includes(DataClearScope.PERIOD) ||
+                                    period.storageState.first { it != StorageState.PENDING } == StorageState.SAVED
+                                val focusSaved = !scope.includes(DataClearScope.FOCUS) ||
+                                    focus.storageState.first { it != FocusStorageState.PENDING } == FocusStorageState.SAVED
+                                pillsSaved && periodSaved && focusSaved
+                            },
                             onBack = { navController.popBackStack() },
                         )
                         if (editingCards) {

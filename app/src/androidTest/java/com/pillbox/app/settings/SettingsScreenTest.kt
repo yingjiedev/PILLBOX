@@ -1,6 +1,5 @@
 package com.pillbox.app.settings
 
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -18,7 +17,9 @@ import com.pillbox.app.update.captureUpdateScreen
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.store.DataOwner
-import com.pillbox.core.model.store.StorageState
+import androidx.compose.ui.test.onNodeWithTag
+import kotlinx.coroutines.CompletableDeferred
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.model.store.PrivacySettingsStore
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -107,15 +108,16 @@ class SettingsScreenTest {
     @Test
     fun clearRequiresConfirmation() {
         val owner = FakeDataOwner()
-        val pills = mutableStateOf(StorageState.PENDING)
-        val period = mutableStateOf(StorageState.PENDING)
+        val saved = CompletableDeferred<Boolean>()
         composeRule.setContent {
             PillboxTheme {
                 SettingsScreen(
                     privacySettings = FakePrivacySettingsStore(),
                     dataOwner = owner,
-                    pillStorageState = pills.value,
-                    periodStorageState = period.value,
+                    awaitClear = { target ->
+                        assertEquals(DataClearScope.ALL, target)
+                        saved.await()
+                    },
                     onBack = {},
                 )
             }
@@ -124,22 +126,19 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("清除本机数据").assertDoesNotExist()
         composeRule.onNodeWithText("关于有时").performScrollTo().performClick()
         composeRule.onNodeWithText("清除本机数据").performScrollTo().performClick()
-        composeRule.onNodeWithText("清除本机数据？").assertIsDisplayed()
-        composeRule.onNodeWithText("取消").performClick()
-        composeRule.onNodeWithText("清除本机数据？").assertDoesNotExist()
-        composeRule.onNodeWithText("清除本机数据").performScrollTo().performClick()
+        fun action(id: String) = composeRule.onNodeWithTag("clear-$id")
+        action("all").performScrollTo().performClick()
+        action("dialog").assertIsDisplayed()
+        action("dismiss").performScrollTo().performClick()
+        action("dialog").assertDoesNotExist()
+        action("all").performScrollTo().performClick()
         assertEquals("未确认前不应清除数据", 0, owner.calls)
-
-        composeRule.onNodeWithText("清除").performClick()
+        action("confirm").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { owner.calls == 1 }
-        composeRule.onNodeWithText("正在清除本机记录…").performScrollTo().assertIsDisplayed()
-        composeRule.runOnIdle {
-            pills.value = StorageState.SAVED
-            period.value = StorageState.CLEAR_FAILED
-        }
-        composeRule.onNodeWithText("已清除本机数据。").assertDoesNotExist()
-        composeRule.runOnIdle { period.value = StorageState.SAVED }
-        composeRule.onNodeWithText("已清除本机数据。").performScrollTo().assertIsDisplayed()
+        action("done").assertDoesNotExist()
+        saved.complete(true)
+        action("done").performScrollTo().assertIsDisplayed()
+        assertEquals(1, owner.calls)
     }
 }
 

@@ -109,8 +109,9 @@ class ReminderCoordinator(
             clear()
         } finally {
             synchronized(this) { clearing = false }
+            // 数据库事务回滚时旧计划仍有效，也要恢复刚刚撤销的排期。
+            refresh()
         }
-        refresh()
     }
 
     companion object {

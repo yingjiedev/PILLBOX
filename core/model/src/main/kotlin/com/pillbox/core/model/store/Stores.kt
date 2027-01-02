@@ -171,6 +171,13 @@ fun interface DataClearTarget {
     fun onDataCleared()
 }
 
+/** 单模块清除保留其他模块和全局偏好，全部清除才复位全局设置。 */
+enum class DataClearScope {
+    MEDBOX, PERIOD, FOCUS, ALL;
+
+    fun includes(module: DataClearScope): Boolean = this == ALL || this == module
+}
+
 /**
  * 清除本机数据的入口。
  *
@@ -178,6 +185,12 @@ fun interface DataClearTarget {
  * 由界面层确认后调用。
  */
 interface DataOwner {
+
+    /** 只支持全量清除的旧实现不能把模块请求降级为清空全部。 */
+    suspend fun clear(scope: DataClearScope) {
+        require(scope == DataClearScope.ALL) { "此实现不支持按模块清除" }
+        clearAll()
+    }
 
     /** 清除全部本机健康记录、设置与已排期通知。失败时抛出，可直接重试。 */
     suspend fun clearAll()

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,13 +63,12 @@ import com.pillbox.core.designsystem.component.EntrySymbol
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.theme.PillboxColor
-import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.privacy.ReminderNotificationText
 import com.pillbox.core.model.store.DataOwner
 import com.pillbox.core.model.store.PrivacySettingsStore
-import com.pillbox.core.model.store.StorageState
+import com.pillbox.core.model.store.DataClearScope
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,9 +89,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onCheckUpdates: (() -> Unit)? = null,
-    focusStorageState: FocusStorageState = FocusStorageState.SAVED,
-    pillStorageState: StorageState = StorageState.SAVED,
-    periodStorageState: StorageState = StorageState.SAVED,
+    awaitClear: suspend (DataClearScope) -> Boolean = { true },
     onOrganizeCards: (() -> Unit)? = null,
     onPrivacy: (() -> Unit)? = null,
 ) {
@@ -105,7 +101,6 @@ fun SettingsScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var cleared by remember { mutableStateOf(false) }
 
     LaunchedEffect(privacySettings) {
         settings = try {
@@ -116,6 +111,24 @@ fun SettingsScreen(
             Log.e(TAG, "读取隐私设置失败")
             PrivacySettings()
         }
+    }
+
+    if (showClearDialog) {
+        ClearDataScreen(
+            onBack = { showClearDialog = false },
+            onClear = { target ->
+                try {
+                    dataOwner.clear(target)
+                } catch (failure: DataResetFailedException) {
+                    if (target == DataClearScope.ALL) settings = PrivacySettings()
+                    throw failure
+                }
+                if (target == DataClearScope.ALL) settings = PrivacySettings()
+                message = null
+                if (awaitClear(target)) ClearResult.CLEARED else ClearResult.RESET_FAILED
+            },
+        )
+        return
     }
 
     BackHandler(enabled = showAbout) { showAbout = false }
@@ -154,7 +167,6 @@ fun SettingsScreen(
                     val updated = previous.copy(showReminderDetailsOnLockScreen = enabled)
                     busy = true
                     settings = updated
-                    cleared = false
                     message = null
                     scope.launch {
                         try {
@@ -202,15 +214,7 @@ fun SettingsScreen(
             )
         }
 
-        val clearMessage = when {
-            !cleared -> null
-            focusStorageState == FocusStorageState.SAVED && pillStorageState == StorageState.SAVED &&
-                periodStorageState == StorageState.SAVED -> "已清除本机数据。"
-            focusStorageState == FocusStorageState.PENDING || pillStorageState == StorageState.PENDING ||
-                periodStorageState == StorageState.PENDING -> "正在清除本机记录…"
-            else -> null // 失败时显示对应模块的重试入口。
-        }
-        (message ?: clearMessage)?.let {
+        message?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodyMedium,
@@ -220,77 +224,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!busy) showClearDialog = false },
-            title = { Text("清除本机数据？") },
-            text = {
-                Text(
-                    "药板、服药记录、出血与症状记录、专注会话和提醒设置都会被删除，" +
-                        "且无法恢复。应用锁与私密显示设置会保留。",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            cleared = false
-                            message = null
-                            // 清除是短事务：用户中途离开页面时也要跑完，避免半清状态。
-                            val outcome = try {
-                                withContext(NonCancellable) { dataOwner.clearAll() }
-                                ClearOutcome.CLEARED
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: DataResetFailedException) {
-                                Log.e(TAG, "数据已清除，但模块摘要复位失败")
-                                ClearOutcome.RESET_FAILED
-                            } catch (e: Exception) {
-                                Log.e(TAG, "清除本机数据失败")
-                                ClearOutcome.FAILED
-                            }
-                            busy = false
-                            showClearDialog = false
-                            when (outcome) {
-                                ClearOutcome.CLEARED -> {
-                                    settings = PrivacySettings()
-                                    cleared = true
-                                }
-
-                                ClearOutcome.RESET_FAILED -> {
-                                    settings = PrivacySettings()
-                                    message = "数据已清除，但页面摘要复位失败，请重试或重启应用。"
-                                }
-
-                                ClearOutcome.FAILED -> {
-                                    message = "清除失败，请重试。"
-                                }
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (busy) "正在清除" else "清除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = { showClearDialog = false },
-                ) {
-                    Text("取消")
-                }
-            },
-        )
-    }
-}
-
-/** 清除结果：成功、已清除但复位失败、数据未动。 */
-private enum class ClearOutcome {
-    CLEARED,
-    RESET_FAILED,
-    FAILED,
 }
 
 private const val TAG = "PillboxSettings"
