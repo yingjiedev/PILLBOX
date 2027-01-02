@@ -54,8 +54,8 @@
     },
     {
       "group": "storage-backup",
-      "expected": 6,
-      "classes": "com.pillbox.app.navigation.HealthStorageFlowTest,com.pillbox.app.BackupPolicyTest"
+      "expected": 9,
+      "classes": "com.pillbox.app.navigation.HealthStorageFlowTest,com.pillbox.app.BackupPolicyTest,com.pillbox.app.widget.TodayWidgetTest"
     },
     {
       "group": "focus-notifications-granted",
