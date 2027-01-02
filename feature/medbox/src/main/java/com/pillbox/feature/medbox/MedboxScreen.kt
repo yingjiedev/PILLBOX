@@ -85,6 +85,7 @@ fun MedboxScreen(
     reminder: ReminderUiState? = null,
     openReminder: Boolean = false,
     onReminderOpened: () -> Unit = {},
+    onOpenRefill: ((String) -> Unit)? = null,
 ) {
     val board = view.board
     var selectedDate by rememberSaveable(requestedDate) {
@@ -271,6 +272,12 @@ fun MedboxScreen(
                 onShowGuidance = { showGuidance = true },
             )
             if (view.isCurrent && board.lastPlannedDate == null && board.endDate >= today) {
+                if (onOpenRefill != null) {
+                    TextButton(
+                        onClick = { onOpenRefill(board.id) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("备药提醒") }
+                }
                 TextButton(
                     onClick = { endingBoard = board.id },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

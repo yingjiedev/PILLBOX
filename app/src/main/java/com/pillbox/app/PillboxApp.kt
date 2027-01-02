@@ -73,6 +73,7 @@ import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.navigation.PillboxRoute
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderControl
+import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
@@ -114,6 +115,9 @@ fun PillboxApp(
     onFocusHandled: () -> Unit = {},
     onCountdownStarted: () -> Unit = {},
     alertSettings: @Composable () -> Unit = {},
+    pendingRefill: Boolean = false,
+    onRefillHandled: () -> Unit = {},
+    refillPanel: (@Composable (PillBoard, () -> Unit) -> Unit)? = null,
 ) {
     val navController = rememberNavController()
     val reminderState = reminder?.let { rememberReminderUiState(it) }
@@ -171,10 +175,30 @@ fun PillboxApp(
     }
 
     val updates = updateViewModel()
+    var refillId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingRefill) {
+        if (!pendingRefill) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        pillbox.awaitLoaded()
+        navController.navigate(PillboxRoute.PILLBOX) { launchSingleTop = true }
+        refillId = pillbox.boardView(null).board?.id
+        onRefillHandled()
+    }
+    if (refillId != null && refillPanel != null) {
+        val current by remember(pillbox, today) { pillbox.observeBoard(null, today) }
+            .collectAsState(initial = pillbox.boardView(null, today))
+        val board = current.board
+        if (board != null && board.id == refillId && board.lastPlannedDate == null && board.endDate >= today) {
+            refillPanel(board) { refillId = null }
+        } else {
+            LaunchedEffect(board) { refillId = null }
+        }
+    }
+    val openRefill: ((String) -> Unit)? = if (refillPanel == null) null else { id -> refillId = id }
     if (updates != null) {
         UpdateDialog(
             model = updates,
-            allowPrompt = currentDestination?.route == PillboxRoute.TODAY && pendingDate == null && !pendingFocus,
+            allowPrompt = currentDestination?.route == PillboxRoute.TODAY && pendingDate == null && !pendingFocus && !pendingRefill,
         )
     }
 
@@ -319,6 +343,7 @@ fun PillboxApp(
                         key(dataGeneration.intValue) {
                             if (pillState.isLoaded) MedboxDestination(
                                 pillbox, medicationClock, today, date = null,
+                                onOpenRefill = openRefill,
                                 onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                                 onOpenCurrentBoard = {},
                                 openReminder = openReminder,
@@ -335,6 +360,7 @@ fun PillboxApp(
                         key(dataGeneration.intValue) {
                             if (pillState.isLoaded) MedboxDestination(
                                 pillbox, medicationClock, today, date,
+                                onOpenRefill = openRefill,
                                 onOpenDate = { navController.navigate(PillboxRoute.pillboxDate(it)) },
                                 onOpenCurrentBoard = {
                                     if (!navController.popBackStack(PillboxRoute.PILLBOX, inclusive = false)) {
@@ -597,6 +623,7 @@ private fun MedboxDestination(
     onOpenCurrentBoard: () -> Unit,
     reminder: ReminderUiState?,
     openReminder: Boolean = false,
+    onOpenRefill: ((String) -> Unit)? = null,
     onReminderOpened: () -> Unit = {},
 ) {
     val view by remember(pillbox, date, today) { pillbox.observeBoard(date, today) }
@@ -604,6 +631,7 @@ private fun MedboxDestination(
     MedboxScreen(
         view, pillbox, clock, today, date, onOpenDate, onOpenCurrentBoard,
         reminder = reminder, openReminder = openReminder, onReminderOpened = onReminderOpened,
+        onOpenRefill = onOpenRefill,
     )
 }
 

@@ -52,6 +52,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver android:name=".reminder.FocusAlarmReceiver" android:exported="false" />
+        <receiver android:name=".reminder.RefillAlarmReceiver" android:exported="false" />
 
         <!-- 闹钟到点：投递当天的服药提醒通知。 -->
         <receiver
