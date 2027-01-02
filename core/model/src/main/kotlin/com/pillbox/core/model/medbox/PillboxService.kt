@@ -139,6 +139,23 @@ class PillboxService(
     fun observeSummary(today: LocalDate): Flow<PillTodaySummary> =
         store.records.map { todaySummary(it, today) }
 
+    @Synchronized
+    fun previewBoardCorrection(boardId: String, date: LocalDate, index: Int = 1): WriteResult<BoardCorrection> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        return records.previewBoardCorrection(boardId, date, clock.today(), index)
+    }
+
+    @Synchronized
+    fun confirmBoardCorrection(preview: BoardCorrection): WriteResult<PillBoard> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val data = records
+        return when (val result = data.confirmBoardCorrection(preview, clock.today())) {
+            is WriteResult.Error -> result
+            is WriteResult.Ok -> if (result.value === data) WriteResult.Ok(preview.corrected)
+                else commit(result.value, preview.corrected)
+        }
+    }
+
     /** [date] 对应第 [index] 粒，可从手头已开封的药板开始记录。 */
     @Synchronized
     fun createBoard(date: LocalDate, index: Int): WriteResult<PillBoard> {
