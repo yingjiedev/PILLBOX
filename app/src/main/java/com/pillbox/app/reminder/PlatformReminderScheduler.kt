@@ -143,7 +143,9 @@ class PlatformReminderScheduler internal constructor(
         ReminderNotifier.cancelTest(appContext)
         // 未启用服药提醒时也会走这里，不能撤销专注等其他渠道的通知。
         appContext.getSystemService(NotificationManager::class.java)
-            .activeNotifications.filter { it.notification.channelId == ReminderNotifier.CHANNEL_ID }
+            .activeNotifications.filter {
+                it.notification.channelId == ReminderNotifier.CHANNEL_ID && it.tag != RefillScheduler.NOTIFICATION_TAG
+            }
             .forEach { notifications.cancel(it.tag, it.id) }
         state.clearScheduling()
         lastScheduleUsedFallback = false

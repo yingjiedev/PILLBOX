@@ -5,9 +5,12 @@ import android.provider.Settings
 import android.util.Log
 import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.reminder.PlatformReminderScheduler
+import com.pillbox.app.reminder.RefillBoard
+import com.pillbox.app.reminder.RefillScheduler
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderRescheduleWorker
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
@@ -17,6 +20,10 @@ import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderCoordinator
+import com.pillbox.core.model.store.StorageState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * 应用入口。
@@ -32,6 +39,15 @@ class PillboxApplication : Application() {
         PlatformReminderScheduler(this, medicationClock)
     }
 
+    internal val refillScheduler: RefillScheduler by lazy {
+        RefillScheduler(this, medicationClock) {
+            if (pillbox.storageState.value != StorageState.SAVED) null else {
+                val board = pillbox.boardView(null).board
+                RefillBoard(board, nextBoardConfirmed = false, planEnded = board?.lastPlannedDate != null)
+            }
+        }
+    }
+
     /** 药盒写入与读取；首次访问时打开数据库并在后台加载快照。 */
     val pillbox: PillboxService by lazy {
         PillboxService(
@@ -43,7 +59,10 @@ class PillboxApplication : Application() {
                 clearAll = storage::clearMedicationData,
                 transaction = storage::writeSnapshot,
                 onWriteError = { Log.e(TAG, "药盒存储操作失败") },
-                onSaved = { reminderCoordinator.refresh() },
+                onSaved = {
+                    reminderCoordinator.refresh()
+                    refillScheduler.refresh()
+                },
             ),
             onRemindersChanged = { reminderCoordinator.refresh() },
         )
@@ -74,7 +93,20 @@ class PillboxApplication : Application() {
                 reminderCoordinator.whileClearingData {
                     try {
                         focusNotifications.setClearing(true)
-                        clear()
+                        var deleted = false
+                        try {
+                            withContext(Dispatchers.IO) { refillScheduler.beginClear() }
+                            clear()
+                            deleted = true
+                        } catch (failure: DataResetFailedException) {
+                            deleted = true
+                            throw failure
+                        } finally {
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                refillScheduler.finishClear(deleted)
+                                if (!deleted) refillScheduler.refresh()
+                            }
+                        }
                     } finally {
                         focusNotifications.setClearing(false)
                         focus.refreshAlert()

@@ -38,6 +38,7 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
                     if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
                     app.pillbox.awaitLoaded()
                     app.reminderCoordinator.refresh()
+                    app.refillScheduler.refresh()
                 }
             } finally {
                 pendingResult.finish()

@@ -59,13 +59,13 @@
     },
     {
       "group": "focus-notifications-granted",
-      "expected": 15,
-      "classes": "com.pillbox.app.reminder.FocusNotificationsTest,com.pillbox.app.reminder.ReminderSchedulerTest"
+      "expected": 19,
+      "classes": "com.pillbox.app.reminder.FocusNotificationsTest,com.pillbox.app.reminder.ReminderSchedulerTest,com.pillbox.app.reminder.RefillFlowTest"
     },
     {
       "group": "focus-notifications-denied",
-      "expected": 15,
-      "classes": "com.pillbox.app.reminder.FocusNotificationsTest,com.pillbox.app.reminder.ReminderSchedulerTest"
+      "expected": 19,
+      "classes": "com.pillbox.app.reminder.FocusNotificationsTest,com.pillbox.app.reminder.ReminderSchedulerTest,com.pillbox.app.reminder.RefillFlowTest"
     },
     {
       "group": "reminder-race",

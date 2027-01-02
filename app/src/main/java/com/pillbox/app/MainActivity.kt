@@ -17,10 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.pillbox.app.reminder.FocusNotifications
+import com.pillbox.app.reminder.OPEN_REFILL
+import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderIntents
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.reminder.PermissionState
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val openDate = mutableStateOf<LocalDate?>(null)
 
     private val openFocus = mutableStateOf(false)
+    private val openRefill = mutableStateOf(false)
     private var detachPermissionRequester: (() -> Unit)? = null
     private val app get() = application as PillboxApplication
 
@@ -65,6 +69,10 @@ class MainActivity : ComponentActivity() {
             app.focus.awaitLoaded()
             app.focus.refreshAlert()
         }
+        lifecycleScope.launch(Dispatchers.IO) {
+            app.pillbox.awaitLoaded()
+            app.refillScheduler.refresh()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
         openDate.value = ReminderIntents.extractOpenDate(intent)
         openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
+        openRefill.value = intent.action == OPEN_REFILL
 
         // 应用固定使用浅色背景，系统深色模式下也要保证状态栏图标可读。
         val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
@@ -104,6 +113,20 @@ class MainActivity : ComponentActivity() {
                         reminder = pillboxApplication.reminderCoordinator,
                         pendingDate = openDate.value,
                         pendingFocus = openFocus.value,
+                        pendingRefill = openRefill.value,
+                        onRefillHandled = {
+                            intent.action = null
+                            openRefill.value = false
+                        },
+                        refillPanel = { board, dismiss ->
+                            RefillPanel(board, app.medicationClock, app.refillScheduler, onPermission = {
+                                if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
+                                    app.reminderScheduler.requestPermission { app.reminderCoordinator.refresh() }
+                                } else {
+                                    app.reminderScheduler.openChannel(ReminderNotifier.CHANNEL_ID)
+                                }
+                            }, onDismiss = dismiss)
+                        },
                         onFocusHandled = {
                             intent.action = null
                             openFocus.value = false
@@ -155,5 +178,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openDate.value = ReminderIntents.extractOpenDate(intent)
         openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
+        openRefill.value = intent.action == OPEN_REFILL
     }
 }
