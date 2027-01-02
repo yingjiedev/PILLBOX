@@ -59,6 +59,7 @@ import com.pillbox.app.BuildConfig
 import com.pillbox.app.R
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.core.data.storage.DataResetFailedException
+import com.pillbox.core.data.db.ClearCounts
 import com.pillbox.core.designsystem.component.EntrySymbol
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxEntryIcon
@@ -90,6 +91,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onCheckUpdates: (() -> Unit)? = null,
     awaitClear: suspend (DataClearScope) -> Boolean = { true },
+    loadClearCounts: (suspend () -> ClearCounts)? = null,
     onOrganizeCards: (() -> Unit)? = null,
     onPrivacy: (() -> Unit)? = null,
 ) {
@@ -114,8 +116,28 @@ fun SettingsScreen(
     }
 
     if (showClearDialog) {
+        var counts by remember { mutableStateOf<ClearCounts?>(null) }
+        LaunchedEffect(Unit) {
+            counts = try {
+                loadClearCounts?.invoke()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // 计数不可用时仍逐项列明清除与保留范围。
+            }
+        }
         ClearDataScreen(
             onBack = { showClearDialog = false },
+            summary = { target ->
+                counts?.let {
+                    when (target) {
+                        DataClearScope.MEDBOX -> "${it.boards} 板药 · ${it.medication} 条服药记录"
+                        DataClearScope.PERIOD -> "${it.periods} 段出血 · ${it.symptomDays} 天症状 · ${it.notes} 条备注"
+                        DataClearScope.FOCUS -> "${it.sessions} 段专注"
+                        DataClearScope.ALL -> null
+                    }
+                }
+            },
             onClear = { target ->
                 try {
                     dataOwner.clear(target)

@@ -453,6 +453,7 @@ fun PillboxApp(
                             privacySettings = storage.privacySettings,
                             onCheckUpdates = updates?.let { it::checkManually },
                             dataOwner = storage.dataOwner,
+                            loadClearCounts = storage::clearCounts,
                             awaitClear = { scope ->
                                 val pillsSaved = !scope.includes(DataClearScope.MEDBOX) ||
                                     pillbox.storageState.first { it != StorageState.PENDING } == StorageState.SAVED

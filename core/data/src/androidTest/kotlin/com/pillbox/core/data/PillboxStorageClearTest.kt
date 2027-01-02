@@ -81,6 +81,7 @@ class PillboxStorageClearTest {
         created.commonSymptoms.setCommonPreferences(CommonSymptomPreferences(visible = emptySet()))
         created.symptomDays.upsertSymptom(SampleData.baseSymptom())
         created.focusSessions.upsertSession(SampleData.baseFocusSession())
+        assertEquals(com.pillbox.core.data.db.ClearCounts(1, 2, 1, 1, 1, 1), created.clearCounts())
         created.reminderSettings.upsertSettings(
             ReminderSettings(enabled = true, time = LocalTime.of(21, 0)),
         )

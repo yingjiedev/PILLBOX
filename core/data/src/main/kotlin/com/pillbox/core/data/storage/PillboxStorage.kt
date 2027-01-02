@@ -70,6 +70,8 @@ class PillboxStorage private constructor(
         database.close()
     }
 
+    suspend fun clearCounts() = database.maintenanceDao().clearCounts()
+
     suspend fun writeSnapshot(block: suspend () -> Unit) = database.withTransaction { block() }
 
     suspend fun clearMedicationData() = database.maintenanceDao().clearMedicationData()
