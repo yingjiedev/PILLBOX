@@ -70,6 +70,58 @@ class SnoozeStoreTest {
     }
 
     @Test
+    fun `调度失败保留原按钮且重试只提交一次闹钟`() {
+        val current = store()
+        assertTrue(current.offer(offer, true))
+        assertTrue(current.available(today, offer.token, true))
+        assertFalse(current.available(today, offer.token, false))
+        assertFalse(current.available(today, "old", true))
+        assertThrows(IllegalStateException::class.java) {
+            current.request(today, offer.token, 30, true) { error("模拟系统拒绝排期") }
+        }
+        assertTrue(store().available(today, offer.token, true))
+        val triggers = mutableListOf<Instant?>()
+        repeat(2) {
+            store().request(today, offer.token, 30, true) { triggers.add(it.triggerAt) }
+        }
+        assertEquals(listOf(now.plusSeconds(1800)), triggers)
+        assertFalse(current.available(today, offer.token, true))
+    }
+
+    @Test
+    fun `延后通知换发令牌后仍归原计划日并拒绝上一次按钮和广播`() {
+        accept()
+        clock.advanceSeconds(1800)
+        val fresh = "new-token"
+        assertTrue(store().deliver(today, offer.token, true, fresh) {
+            assertEquals(today, it.localDate)
+            true
+        })
+        assertTrue(store().available(today, fresh, true))
+        assertFalse(store().available(tomorrow, fresh, true))
+        assertNull(store().request(today, offer.token, 10, true))
+        val second = requireNotNull(store().request(today, fresh, 10, true))
+        assertEquals(now.plusSeconds(2400), second.triggerAt)
+        clock.advanceSeconds(600)
+        assertFalse(store().deliver(today, offer.token, true) { error("旧闹钟") })
+        assertTrue(store().deliver(today, fresh, true) { true })
+    }
+
+    @Test
+    fun `到点再次检查打卡和通知权限并清理对应闹钟`() {
+        accept()
+        clock.advanceSeconds(1800)
+        assertFalse(store().deliver(today, offer.token, false) { error("已撤权") })
+        pillbox.recordTaken(today, now.atZone(clock.zone()).toOffsetDateTime())
+        assertFalse(store().deliver(today, offer.token, true) { error("已记录") })
+        val cancelled = mutableListOf<LocalDate>()
+        assertTrue(store().reconcile(true) { cancelled.add(it) }.isEmpty())
+        assertEquals(listOf(today), cancelled)
+        pillbox.undo(today)
+        assertFalse(store().deliver(today, offer.token, true) { error("撤销打卡后不重放旧闹钟") })
+    }
+
+    @Test
     fun `跨午夜重启保留触发时点和原计划日且失败重试只消费一次`() {
         val pending = accept()
         clock.advanceToNextMidnight()

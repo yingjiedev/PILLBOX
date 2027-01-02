@@ -75,7 +75,7 @@
     {
       "group": "reminder-flow",
       "expected": 9,
-      "classes": "com.pillbox.app.reminder.ReminderRetryFlowTest"
+      "classes": "com.pillbox.app.reminder.ReminderRetryFlowTest,com.pillbox.app.reminder.SnoozeSheetTest"
     },
     {
       "group": "settings-update",
@@ -92,7 +92,7 @@
     "health": "com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible",
     "health-focus": "com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp",
     "settings-update": "com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest",
-    "reminder-flow": "com.pillbox.app.reminder.ReminderRetryFlowTest",
+    "reminder-flow": "com.pillbox.app.reminder.ReminderRetryFlowTest,com.pillbox.app.reminder.SnoozeSheetTest",
     "focus-storage": "com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens",
     "today": "com.pillbox.app.navigation.TodayFlowTest#narrowLargeTextStacksTheCardsAndKeepsPillTypeVisible,com.pillbox.app.navigation.TodayFlowTest#quickBackfillAcrossBoardsOpensTheOriginalPlanAndKeepsCurrentBoard",
     "period-medbox": "com.pillbox.app.navigation.PeriodSymptomFlowTest#fillsAndClearsOneSymptomWithoutTouchingTheOthers,com.pillbox.app.navigation.PeriodSymptomFlowTest#originalClosePositionCannotChangeMildPainToSevere,com.pillbox.app.navigation.PeriodSymptomFlowTest#undoRestoresOnlyTheLatestFieldAndRefreshesSummaryAndHistory,com.pillbox.app.navigation.MedboxFlowTest#confirmsNextPackAndOpensPreviousPackOnItsDateRoute",
