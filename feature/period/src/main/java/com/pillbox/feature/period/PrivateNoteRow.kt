@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -156,6 +159,7 @@ private fun NoteEditor(
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val retryFocus = remember { FocusRequester() }
         fun submit() {
             // 使用对话框自己的窗口，失败时给反馈和重试操作留出空间。
@@ -168,8 +172,9 @@ private fun NoteEditor(
             shape = MaterialTheme.shapes.large, color = PillboxColor.Surface,
         ) {
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = if (typing) 8.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (typing) 6.dp else 12.dp),
             ) {
                 val title = when {
                     step == NoteStep.DISCARD -> "放弃未保存的修改？"
@@ -264,7 +269,7 @@ private fun NoteInput(value: String, onChange: (String) -> Unit) {
             }
         }) {
             OutlinedTextField(
-                value = value, onValueChange = onChange, minLines = 3, maxLines = 7,
+                value = value, onValueChange = onChange, minLines = 2, maxLines = 7,
                 modifier = Modifier.fillMaxWidth().testTag("note-input").sensitiveContent(),
                 label = { Text("备注内容") },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),

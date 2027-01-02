@@ -297,7 +297,8 @@ class PeriodSymptomFlowTest {
         input.performTextReplacement("  ")
         compose.onNodeWithTag("note-save").assertIsNotEnabled()
         input.performTextReplacement(currentNote)
-        noteAction("save").performClick()
+        captureNote("typing")
+        noteAction("save").performTouchInput { click() }
         compose.onNodeWithTag("note-error").assertExists()
         input.assert(hasText(currentNote))
         assertEquals(PeriodRecords(), periodStore.records.value)
