@@ -74,6 +74,18 @@ class PeriodService(
         return PeriodTodaySummary.LastEnded(last.startDate, last.endDate!!, daysSinceEnd)
     }
 
+    /** 量值可独立于区间存在，跨模块摘要不暴露备注正文。 */
+    fun reviewOn(date: LocalDate): PeriodDayReview {
+        val snapshot = records
+        val start = snapshot.periods.overlapping(date, date, clock.today()).maxOfOrNull { it.startDate }
+        return PeriodDayReview(
+            bleedingDay = start?.let { ChronoUnit.DAYS.between(it, date).toInt() + 1 },
+            amount = snapshot.amounts[date],
+            symptoms = snapshot.symptoms.firstOrNull { it.date == date },
+            hasNote = date in snapshot.notes,
+        )
+    }
+
     override fun symptoms(date: LocalDate): SymptomDay? =
         records.symptoms.firstOrNull { it.date == date }
 

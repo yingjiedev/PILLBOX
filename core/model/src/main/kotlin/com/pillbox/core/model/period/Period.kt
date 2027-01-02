@@ -110,3 +110,11 @@ sealed interface PeriodTodaySummary {
         val durationDays: Long get() = endDate.toEpochDay() - startDate.toEpochDay() + 1
     }
 }
+
+/** 当天的实际记录，不含日期估算。 */
+data class PeriodDayReview(
+    val bleedingDay: Int?,
+    val amount: BleedingAmount?,
+    val symptoms: SymptomDay?,
+    val hasNote: Boolean,
+)
