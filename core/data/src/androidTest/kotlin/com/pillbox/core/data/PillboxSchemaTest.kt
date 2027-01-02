@@ -161,6 +161,44 @@ class PillboxSchemaTest {
     }
 
     @Test
+    fun v1ThroughV9KeepAllDomainsAndDoNotRelabelTimersAsManual() {
+        for (from in 1..9) verifyAllDomainsMigration(from, to = 10)
+    }
+
+    @Test
+    fun interruptedManualFocusMigrationRollsBackFlagAndRetriesWithoutChangingSessions() {
+        val original = helper.createDatabase(TEST_DB, 9).use { db ->
+            db.execSQL(
+                """INSERT INTO focus_sessions
+                   (id, date, started_at, offset_minutes, ended_at, active_seconds, status, paused,
+                    target_seconds, boot_count, deadline_nanos)
+                   VALUES ('timer', '2026-12-31', 1798723200000, 480, 1798724700000, 1500, 'COMPLETED', 0, 1500, NULL, NULL),
+                          ('cancel', '2026-12-31', 1798724800000, 480, 1798724830000, 30, 'CANCELLED', 0, NULL, NULL, NULL),
+                          ('paused', '2027-01-01', 1798790400000, 480, NULL, 17, 'RUNNING', 1, 60, NULL, NULL)""",
+            )
+            snapshot(db, "focus_sessions", "id")
+        }
+        var reachedUpdate = false
+        val interrupted = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_9_10.migrate(db)
+                db.execSQL("UPDATE focus_sessions SET manual=1, active_seconds=0")
+                reachedUpdate = true
+                error("模拟补记字段迁移中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 10, true, interrupted) }.isFailure)
+        assertTrue(reachedUpdate)
+        helper.runMigrationsAndValidate(TEST_DB, 10, true, *PillboxMigrations.ALL).use { db ->
+            assertEquals(original, snapshot(db, "focus_sessions", "id", original.columns))
+            assertEquals(
+                listOf(listOf("0"), listOf("0"), listOf("0")),
+                snapshot(db, "focus_sessions", "id", listOf("manual")).rows,
+            )
+        }
+    }
+
+    @Test
     fun interruptedEndCheckMigrationRollsBackBothTablesAndRetries() {
         helper.createDatabase(TEST_DB, 8).use { db ->
             db.execSQL("INSERT INTO bleeding_periods VALUES ('open', '2028-02-20', NULL)")
@@ -392,6 +430,10 @@ class PillboxSchemaTest {
             tables["common_symptoms"] = "date, symptom"
             tables["common_symptom_preferences"] = "position"
         }
+        if (from >= 9) {
+            tables["end_check_settings"] = "id"
+            tables["end_check_deferrals"] = "period_id"
+        }
         val before = helper.createDatabase(dbName, from).use { db ->
             db.execSQL(
                 """INSERT INTO boards (id, start_date, pill_count, active_count, created_at)
@@ -402,6 +444,10 @@ class PillboxSchemaTest {
             db.execSQL("INSERT INTO medication_logs VALUES ('dose_old', 'board_old', '2026-12-31', 1798723200000, 480)")
             db.execSQL("INSERT INTO bleeding_periods VALUES ('bleed_old', '2026-12-29', '2027-01-02')")
             if (to >= 9) db.execSQL("INSERT INTO bleeding_periods VALUES ('open', '2027-01-03', NULL)")
+            if (from >= 9) {
+                db.execSQL("INSERT INTO end_check_settings VALUES (0, 10)")
+                db.execSQL("INSERT INTO end_check_deferrals VALUES ('open', '2027-01-15')")
+            }
             if (from >= 8) {
                 db.execSQL("INSERT INTO common_symptoms VALUES ('2026-12-31', 'HEADACHE')")
                 db.execSQL(
@@ -427,6 +473,7 @@ class PillboxSchemaTest {
             tables.mapValues { (table, order) -> snapshot(db, table, order) }
         }
         val expectedTables = when {
+            from >= 9 -> 13
             from >= 8 -> 11
             from >= 7 -> 9
             from >= 6 -> 8
@@ -469,9 +516,15 @@ class PillboxSchemaTest {
                 assertTrue(snapshot(db, "common_symptoms", "date, symptom").rows.isEmpty())
                 assertTrue(snapshot(db, "common_symptom_preferences", "position").rows.isEmpty())
             }
-            if (to >= 9) {
+            if (to >= 9 && from < 9) {
                 assertTrue(snapshot(db, "end_check_settings", "id").rows.isEmpty())
                 assertTrue(snapshot(db, "end_check_deferrals", "period_id").rows.isEmpty())
+            }
+            if (to >= 10 && from < 10) {
+                assertEquals(
+                    listOf(listOf("0"), listOf("0")),
+                    snapshot(db, "focus_sessions", "id", listOf("manual")).rows,
+                )
             }
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }

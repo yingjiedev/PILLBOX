@@ -17,12 +17,14 @@ import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.testing.SampleData
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,6 +58,88 @@ class RoomFocusStorePersistenceTest {
             it.awaitLoaded()
             assertEquals(FocusStorageState.SAVED, it.storageState.value)
         }
+    }
+
+    @Test
+    fun manualEntryKeepsChosenDayAcrossZonesAndEditsWithoutInventingClockTimes() = runBlocking {
+        val clock = MutableClock(SampleData.at(2028, 3, 1, 0, 10), ZoneId.of("Asia/Shanghai"))
+        val leapDay = LocalDate.of(2028, 2, 29)
+        val disk = RoomFocusStore(RoomFocusSessionStore(db))
+        val service = FocusService(clock, disk, FakeMonotonicTimer())
+        service.awaitLoaded()
+        val entry = (service.addManual("manual", leapDay, 25) as WriteResult.Ok).value
+        assertEquals(WriteResult.Ok(entry), service.addManual("manual", leapDay, 25))
+        disk.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, disk.storageState.value)
+
+        val reopened = reopen()
+        val west = MutableClock(clock.now(), ZoneId.of("America/Los_Angeles"))
+        val restored = FocusService(west, reopened, FakeMonotonicTimer())
+        assertEquals(entry, reopened.sessions.value.single())
+        assertTrue(entry.manual)
+        assertEquals(480, entry.offsetMinutes)
+        assertEquals(1500, restored.todaySummary().totalSeconds)
+        assertEquals(0, restored.monthSummary(YearMonth.of(2028, 3)).totalSeconds)
+        assertNull(RoomFocusSessionStore(db).runningSession())
+        assertEquals(WriteResult.Ok(entry), restored.addManual("manual", leapDay, 25))
+        val edit = FocusSessionEdit(entry.id, LocalDate.of(2027, 12, 31), 40 * 60)
+        val corrected = (restored.updateSession(edit) as WriteResult.Ok).value
+        reopened.awaitPendingWrites()
+
+        val finalStore = reopen()
+        val afterEdit = FocusService(clock, finalStore, FakeMonotonicTimer())
+        val row = RoomFocusSessionStore(db).sessionsOn(edit.date).single()
+        assertEquals(corrected, row)
+        assertTrue(row.manual)
+        assertEquals(entry.startedAt, row.startedAt)
+        assertNull(row.displayStartedAt)
+        assertNull(row.endedAt)
+        assertNull(row.displayEndedAt)
+        assertEquals(2400, afterEdit.monthSummary(YearMonth.from(edit.date)).totalSeconds)
+        assertTrue(afterEdit.sessionsOn(leapDay).isEmpty())
+        assertEquals(WriteResult.Ok(Unit), afterEdit.deleteSession(entry.id))
+        finalStore.awaitPendingWrites()
+        assertTrue(reopen().sessions.value.isEmpty())
+    }
+
+    @Test
+    fun ambiguousManualCommitRetriesOnceWithoutTouchingTheRunningCountdown() = runBlocking {
+        val clock = MutableClock(SampleData.at(2027, 1, 1, 0, 5), ZoneId.of("Asia/Shanghai"))
+        val disk = RoomFocusSessionStore(db)
+        val store = RoomFocusStore(object : FocusSessionStore by disk {
+            var interrupt = true
+
+            override suspend fun upsertSession(session: FocusSession) {
+                disk.upsertSession(session)
+                if (session.manual && interrupt) {
+                    interrupt = false
+                    error("模拟补记已提交但未收到确认")
+                }
+            }
+        })
+        val focus = FocusService(clock, store, FakeMonotonicTimer(), bootCount = 8)
+        focus.awaitLoaded()
+        val countdown = (focus.start(600) as WriteResult.Ok).value
+        store.awaitPendingWrites()
+        clock.advanceSeconds(1)
+        val day = clock.today().minusDays(1)
+        val manual = (focus.addManual("manual", day, 15) as WriteResult.Ok).value
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(countdown, disk.runningSession())
+        assertEquals(listOf(manual), disk.sessionsOn(day))
+        repeat(2) { focus.retryStorage() }
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, store.storageState.value)
+
+        val restored = reopen()
+        assertEquals(listOf(countdown, manual), restored.sessions.value)
+        assertFalse(restored.sessions.value.first().manual)
+        assertEquals(countdown, RoomFocusSessionStore(db).runningSession())
+        assertEquals(900, FocusService(clock, restored).monthSummary(YearMonth.from(day)).totalSeconds)
+        restored.clear()
+        restored.awaitPendingWrites()
+        assertTrue(reopen().sessions.value.isEmpty())
     }
 
     @Test

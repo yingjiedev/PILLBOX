@@ -61,7 +61,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 9
+        const val VERSION: Int = 10
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -167,9 +167,19 @@ object PillboxMigrations {
         }
     }
 
+    /**
+     * 旧版只有计时会话，保留原始日期、起止时点及运行状态。v9 无法区分补记与计时，
+     * 降级会把补记的提交时点当成专注开始时间。保留原库，仅回退到兼容 v10 的构建。
+     */
+    val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE focus_sessions ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-        MIGRATION_8_9,
+        MIGRATION_8_9, MIGRATION_9_10,
     )
 }

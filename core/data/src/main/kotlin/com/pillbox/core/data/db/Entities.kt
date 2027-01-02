@@ -207,6 +207,9 @@ data class FocusSessionEntity(
     val bootCount: Int? = null,
     @ColumnInfo(name = "deadline_nanos")
     val deadlineNanos: Long? = null,
+    /** 手动补记的 startedAt 是提交时点，归属日由用户选择，不生成计时起止钟点。 */
+    @ColumnInfo(name = "manual", defaultValue = "0")
+    val manual: Boolean = false,
 )
 
 /**
