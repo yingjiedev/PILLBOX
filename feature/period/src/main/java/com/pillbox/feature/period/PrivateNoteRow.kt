@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +84,7 @@ internal fun PrivateNoteRow(date: LocalDate, note: PrivateNote?, onSave: (String
         editing = true
     }
 
-    Column(Modifier.fillMaxWidth().padding(top = 14.dp).testTag("note-example")) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         HorizontalDivider(color = PillboxColor.Divider)
         if (note == null) {
             PillboxButton(
@@ -148,10 +150,15 @@ private fun NoteEditor(
             else -> onClose()
         }
     }
-    fun submit() {
-        if (onSave(if (step == NoteStep.DELETE) null else draft)) onClose() else failed = true
-    }
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        fun submit() {
+            // 使用对话框自己的窗口，失败时给反馈和重试操作留出空间。
+            keyboard?.hide()
+            focus.clearFocus()
+            if (onSave(if (step == NoteStep.DELETE) null else draft)) onClose() else failed = true
+        }
         Surface(
             modifier = Modifier.imePadding().safeDrawingPadding().fillMaxWidth(),
             shape = MaterialTheme.shapes.large, color = PillboxColor.Surface,

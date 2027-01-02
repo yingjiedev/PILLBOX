@@ -16,10 +16,12 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -299,9 +301,15 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithTag("note-error").assertExists()
         input.assert(hasText(currentNote))
         assertEquals(PeriodRecords(), periodStore.records.value)
+        input.assertIsNotFocused()
+        // 不靠语义点击或测试滚动绕过键盘，等重试按钮整个进入可见区域。
+        compose.waitUntil(timeoutMillis = 5_000) {
+            val button = compose.onNodeWithTag("note-retry").fetchSemanticsNode()
+            button.boundsInRoot.height >= button.size.height - 1f
+        }
         val retry = noteAction("retry")
         captureNote("failure")
-        retry.performClick()
+        retry.performTouchInput { click() }
         noteAction("visibility")
         assertNoteHidden()
         assertEquals(PeriodRecords(notes = mapOf(amountDay to PrivateNote(currentNote))), periodStore.records.value)
