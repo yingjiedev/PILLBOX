@@ -235,6 +235,8 @@ class MedboxFlowTest {
         compose.onNodeWithText("2026年12月31日").assertExists()
         save.performScrollTo().performClick()
         tap("确认更正")
+        compose.waitForIdle()
+        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 3 粒，2027-01-02，活性片，已服用", substring = true)
             .performScrollTo().assertIsDisplayed()
         captureCorrection("result", narrow)
