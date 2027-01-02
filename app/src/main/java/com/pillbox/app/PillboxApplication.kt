@@ -1,6 +1,7 @@
 package com.pillbox.app
 
 import android.app.Application
+import com.pillbox.core.model.store.DataClearScope
 import android.provider.Settings
 import android.util.Log
 import com.pillbox.app.reminder.FocusNotifications
@@ -98,13 +99,19 @@ class PillboxApplication : Application() {
         PillboxStorage.create(
             context = this,
             reminderScheduler = reminderScheduler,
-            clearScope = { clear ->
-                reminderCoordinator.whileClearingData {
+            clearScope = { scope, clear ->
+                val medication = scope.includes(DataClearScope.MEDBOX)
+                val timer = scope.includes(DataClearScope.FOCUS)
+                suspend fun clearSelected() {
                     try {
-                        TodayWidget.beginClear(this)
-                        focusNotifications.setClearing(true)
+                        if (timer) focusNotifications.setClearing(true)
+                        if (!medication) {
+                            clear()
+                            return
+                        }
                         var deleted = false
                         try {
+                            TodayWidget.beginClear(this@PillboxApplication)
                             withContext(Dispatchers.IO) { refillScheduler.beginClear() }
                             clear()
                             deleted = true
@@ -112,21 +119,30 @@ class PillboxApplication : Application() {
                             deleted = true
                             throw failure
                         } finally {
-                            withContext(NonCancellable + Dispatchers.IO) {
-                                if (deleted) {
-                                    getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
-                                    TodayCardPreferences(this@PillboxApplication).clear()
+                            try {
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    if (deleted) {
+                                        getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
+                                        if (scope == DataClearScope.ALL) {
+                                            TodayCardPreferences(this@PillboxApplication).clear()
+                                        }
+                                    }
+                                    refillScheduler.finishClear(deleted)
+                                    if (!deleted) refillScheduler.refresh()
                                 }
-                                refillScheduler.finishClear(deleted)
-                                if (!deleted) refillScheduler.refresh()
+                            } finally {
+                                TodayWidget.finishClear(this@PillboxApplication)
                             }
                         }
                     } finally {
-                        TodayWidget.finishClear(this)
-                        focusNotifications.setClearing(false)
-                        focus.refreshAlert()
+                        if (timer) {
+                            focusNotifications.setClearing(false)
+                            focus.refreshAlert()
+                        }
                     }
                 }
+                if (medication) reminderCoordinator.whileClearingData { clearSelected() }
+                else clearSelected()
             },
         )
     }

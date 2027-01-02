@@ -5,7 +5,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.storage.PillboxStorage
+import com.pillbox.core.data.store.RoomFocusStore
 import com.pillbox.core.data.store.RoomPillboxStore
+import com.pillbox.core.model.clock.FakeMonotonicTimer
+import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.period.BleedingAmount
@@ -16,7 +23,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.model.store.DataClearTarget
+import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.testing.FakeReminderScheduler
 import com.pillbox.core.testing.SampleData
 import kotlinx.coroutines.runBlocking
@@ -29,6 +38,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * 清除数据：先取消通知，再清空记录与设置，最后复位模块摘要。
@@ -71,6 +81,7 @@ class PillboxStorageClearTest {
         created.commonSymptoms.setCommonPreferences(CommonSymptomPreferences(visible = emptySet()))
         created.symptomDays.upsertSymptom(SampleData.baseSymptom())
         created.focusSessions.upsertSession(SampleData.baseFocusSession())
+        assertEquals(com.pillbox.core.data.db.ClearCounts(1, 2, 1, 1, 1, 1), created.clearCounts())
         created.reminderSettings.upsertSettings(
             ReminderSettings(enabled = true, time = LocalTime.of(21, 0)),
         )
@@ -111,6 +122,100 @@ class PillboxStorageClearTest {
     }
 
     @Test
+    fun clearingMedicationKeepsPrivacyPeriodAndRunningFocusAfterReopen() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val disk = PillboxStorage.create(context, scheduler)
+        storage = disk
+        val day = SampleData.BASE_DATE
+        val board = SampleData.boardA()
+        disk.boards.upsertBoard(board)
+        disk.boards.setCurrentBoard(board.id)
+        disk.medicationLogs.upsertLog(SampleData.baseDoseLog())
+        disk.medicationLogs.upsertNotTaken(NotTakenMark(board.id, day.minusDays(1)))
+        disk.reminderSettings.upsertSettings(ReminderSettings(true, LocalTime.of(21, 0)))
+        disk.privacySettings.upsertSettings(PrivacySettings(true))
+        val timer = SampleData.baseFocusSession().copy(
+            status = FocusStatus.RUNNING, endedAt = null, paused = true, targetSeconds = 1800,
+        )
+        disk.focusSessions.upsertSession(timer)
+        disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+        disk.endChecks.setThreshold(10)
+        disk.privateNotes.upsertNote(day, PrivateNote("合成备注"))
+        repeat(2) { disk.dataOwner.clear(DataClearScope.MEDBOX) }
+        disk.close()
+
+        val reopened = PillboxStorage.create(context, scheduler)
+        storage = reopened
+        assertNull(reopened.boards.currentBoard())
+        assertTrue(reopened.boards.boards().isEmpty())
+        assertTrue(reopened.medicationLogs.notTakenMarks().isEmpty())
+        assertNull(reopened.medicationLogs.logOn(board.id, day))
+        assertEquals(ReminderSettings(false, null), reopened.reminderSettings.settings())
+        assertEquals(PrivacySettings(true), reopened.privacySettings.settings())
+        assertEquals(timer, reopened.focusSessions.runningSession())
+        assertEquals(listOf(SampleData.ongoingBleeding()), reopened.bleedingPeriods.periodsOverlapping(day, day))
+        assertEquals(10, reopened.endChecks.threshold())
+        assertEquals(mapOf(day to PrivateNote("合成备注")), reopened.privateNotes.notesIn(day, day))
+        assertEquals(2, scheduler.cancelAllCount)
+    }
+
+    @Test
+    fun clearingFocusStopsTimerAndDiscardsLateSaveWithoutCancellingMedication() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val disk = PillboxStorage.create(context, scheduler)
+        storage = disk
+        val board = SampleData.boardA()
+        val reminder = ReminderSettings(true, LocalTime.of(21, 0))
+        val day = SampleData.BASE_DATE
+        disk.boards.upsertBoard(board)
+        disk.boards.setCurrentBoard(board.id)
+        disk.medicationLogs.upsertLog(SampleData.baseDoseLog())
+        disk.reminderSettings.upsertSettings(reminder)
+        disk.privacySettings.upsertSettings(PrivacySettings(true))
+        disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
+        disk.focusSessions.upsertSession(SampleData.baseFocusSession())
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val queue = RoomFocusStore(object : FocusSessionStore by disk.focusSessions {
+            override suspend fun upsertSession(session: FocusSession) {
+                entered.complete(Unit)
+                release.await()
+                disk.focusSessions.upsertSession(session)
+            }
+        })
+        val clock = MutableClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val timer = FakeMonotonicTimer()
+        val focus = FocusService(clock, queue, timer, bootCount = 3)
+        focus.awaitLoaded()
+        disk.dataOwner.register(DataClearScope.FOCUS, focus)
+        focus.start(60)
+        val running = queue.sessions.value.single { it.status == FocusStatus.RUNNING }
+        try {
+            withTimeout(5000) { entered.await() }
+            disk.dataOwner.clear(DataClearScope.FOCUS)
+            assertNull(focus.todaySummary().running)
+            assertTrue(queue.sessions.value.isEmpty())
+            timer.advanceSeconds(90)
+            focus.onAlarm(running.id, requireNotNull(running.deadlineNanos))
+            assertTrue(queue.sessions.value.isEmpty())
+        } finally {
+            release.complete(Unit)
+        }
+        queue.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, queue.storageState.value)
+        disk.close()
+        val restored = PillboxStorage.create(context, scheduler)
+        storage = restored
+        assertTrue(restored.focusSessions.allSessions().isEmpty())
+        assertEquals(board, restored.boards.currentBoard())
+        assertEquals(SampleData.baseDoseLog(), restored.medicationLogs.logOn(board.id, day))
+        assertEquals(SampleData.baseSymptom(), restored.symptomDays.symptomOn(day))
+        assertEquals(reminder, restored.reminderSettings.settings())
+        assertEquals(PrivacySettings(true), restored.privacySettings.settings())
+        assertEquals(0, scheduler.cancelAllCount)
+    }
+
+    @Test
     fun clearingOnlyPeriodDataRemovesAmountsAndKeepsOtherRecordsAfterReopen() = runBlocking {
         val scheduler = FakeReminderScheduler()
         val disk = PillboxStorage.create(context, scheduler)
@@ -131,8 +236,9 @@ class PillboxStorageClearTest {
         disk.commonSymptoms.setCommonSymptoms(date.minusDays(10), setOf(CommonSymptom.BLOATING))
         disk.commonSymptoms.setCommonPreferences(CommonSymptomPreferences(order = CommonSymptom.entries.reversed()))
         disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
-        disk.clearPeriodData()
-        disk.clearPeriodData()
+        disk.reminderSettings.upsertSettings(ReminderSettings(true, LocalTime.NOON))
+        disk.privacySettings.upsertSettings(PrivacySettings(true))
+        repeat(2) { disk.dataOwner.clear(DataClearScope.PERIOD) }
         disk.close()
 
         val reopened = PillboxStorage.create(context, scheduler)
@@ -147,12 +253,23 @@ class PillboxStorageClearTest {
         assertNull(reopened.symptomDays.symptomOn(date))
         assertEquals(board, reopened.boards.currentBoard())
         assertEquals(setOf(mark), reopened.medicationLogs.notTakenMarks())
+        assertEquals(ReminderSettings(true, LocalTime.NOON), reopened.reminderSettings.settings())
+        assertEquals(PrivacySettings(true), reopened.privacySettings.settings())
         assertEquals(listOf(SampleData.baseFocusSession()), reopened.focusSessions.allSessions())
         assertEquals(0, scheduler.cancelAllCount)
     }
 
     @Test
     fun lateMedicationRetryCannotDeleteNewPeriodFocusOrPrivacyAfterGlobalClear() = runBlocking {
+        verifyLateMedicationRetry(DataClearScope.ALL)
+    }
+
+    @Test
+    fun lateMedicationRetryCannotRestoreOldRecordsAfterMedicationOnlyClear() = runBlocking {
+        verifyLateMedicationRetry(DataClearScope.MEDBOX)
+    }
+
+    private suspend fun verifyLateMedicationRetry(scope: DataClearScope) {
         val scheduler = FakeReminderScheduler()
         val disk = PillboxStorage.create(context, scheduler)
         storage = disk
@@ -173,14 +290,14 @@ class PillboxStorageClearTest {
             },
         )
         store.awaitLoaded()
-        disk.dataOwner.register(DataClearTarget { store.clear() })
+        disk.dataOwner.register(DataClearScope.MEDBOX, DataClearTarget { store.clear() })
         val board = SampleData.boardA()
         store.save(PillboxRecords(listOf(board), board.id, listOf(SampleData.baseDoseLog())))
         store.awaitPendingWrites()
         store.retry()
         try {
             withTimeout(5000) { entered.await() }
-            disk.dataOwner.clearAll()
+            disk.dataOwner.clear(scope)
             disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
             disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
             disk.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.LIGHT)

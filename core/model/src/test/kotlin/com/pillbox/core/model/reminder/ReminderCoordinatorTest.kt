@@ -223,6 +223,24 @@ class ReminderCoordinatorTest {
     }
 
     @Test
+    fun failedMedicationClearRestoresTheSavedSchedule() = runBlocking {
+        givenBoard()
+        givenReminderTime(LocalTime.of(21, 0))
+        coordinator.refresh()
+        val before = requireNotNull(scheduler.lastPlan)
+        val failure = runCatching {
+            coordinator.whileClearingData {
+                scheduler.cancelAll()
+                assertNull(scheduler.lastPlan)
+                error("模拟清除事务回滚")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertEquals(before, scheduler.lastPlan)
+        assertEquals(2, scheduler.scheduleCount)
+    }
+
+    @Test
     fun trialRequiresEnabledReminderAndNeverChangesPlanOrRecords() = runBlocking {
         givenBoard()
         assertTrue(!coordinator.sendTest())

@@ -458,8 +458,12 @@ class FocusService(
         lastSettledId = null
         restored = true
         deletedManualIds.clear()
-        alerts?.reset()
-        store.clear()
+        try {
+            alerts?.reset()
+        } finally {
+            // 平台撤回失败也不能跳过清除屏障，否则在途写入可能恢复已删除的会话。
+            store.clear()
+        }
     }
 
     /** 从存储恢复运行态；只执行一次，且必须在首次加载完成后。 */
