@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -26,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -322,26 +322,22 @@ class MedboxFlowTest {
         compose.onNodeWithText("已有记录和补记入口").assertExists()
         captureEndPlan("preview", narrow)
         endPlanButton("修改").performClick()
-        val field = compose.onNode(hasSetTextAction() and hasText("最后记录日"))
-        field.assert(hasText(today.toString())).performTextReplacement("2026-12-31")
-        endPlanButton("选用").assertIsNotEnabled()
-        compose.onNodeWithText("请选择本板范围内的日期").showEndPlanNode()
-        captureEndPlan("invalid", narrow)
-        assertEquals(before, store.records.value)
-        endPlanButton("取消").performClick()
-
-        // 取消无效草稿后仍以今天为准。截止日提前到打卡之前时不能确认。
-        endPlanButton("返回修改").performClick()
-        field.assert(hasText(today.toString())).performTextReplacement(board.startDate.toString())
-        endPlanButton("选用").performClick()
-        compose.onNodeWithText("1月2日已有记录，请调整最后记录日。").showEndPlanNode()
-        endPlanButton("确认结束记录计划").assertIsNotEnabled()
+        compose.onNodeWithText("可选 1月2日 至 1月28日").assertExists()
+        compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        compose.onNodeWithContentDescription(board.startDate.toString()).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(today.toString()).assertIsSelected().assertHeightIsAtLeast(48.dp)
+        captureEndPlan("wheel", narrow)
+        compose.onNodeWithContentDescription("最后记录日滚轮").performScrollToIndex(27)
+        compose.onNodeWithContentDescription(board.endDate.toString()).assertIsSelected()
+        compose.onNodeWithContentDescription("关闭日期选择").showEndPlanNode()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
         assertEquals(before, store.records.value)
 
         // 选用新日期只刷新预览，退出核对页不写入。
         endPlanButton("返回修改").performClick()
-        field.performTextReplacement(today.plusDays(1).toString())
-        endPlanButton("选用").performClick()
+        compose.onNodeWithContentDescription(today.plusDays(1).toString()).performClick()
+        endPlanButton("使用 1月3日").performClick()
         compose.onNodeWithText("1月4日至1月28日的计划").assertExists()
         compose.onNodeWithContentDescription("返回药盒").showEndPlanNode()
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()

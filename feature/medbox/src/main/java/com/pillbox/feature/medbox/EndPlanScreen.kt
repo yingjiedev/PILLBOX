@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -52,7 +51,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import com.pillbox.core.designsystem.component.CalendarDateField
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.medbox.PillBoard
@@ -145,28 +143,12 @@ internal fun EndPlanScreen(
             }
         }
         if (editing) {
-            var draft by rememberSaveable { mutableStateOf(last.toString()) }
-            val date = runCatching { LocalDate.parse(draft.trim()) }.getOrNull()?.takeIf { board.indexOf(it) != null }
-            AlertDialog(
-                onDismissRequest = { editing = false },
-                title = { Text("修改最后记录日") },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        CalendarDateField("最后记录日", draft, last, board.endDate) { draft = it }
-                        if (date == null) Text("请选择本板范围内的日期", color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                confirmButton = {
-                    TextButton(modifier = Modifier.heightIn(min = 48.dp), enabled = date != null, onClick = {
-                        if (date != null) last = date
-                        error = null
-                        editing = false
-                    }) { Text("选用") }
-                },
-                dismissButton = {
-                    TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { editing = false }) { Text("取消") }
-                },
-            )
+            val earliest = module.boardView(null, today).slots.lastOrNull { it.log != null }?.date ?: board.startDate
+            LastDateSheet(board.startDate, board.endDate, earliest, last, today, onDismiss = { editing = false }) {
+                last = it
+                error = null
+                editing = false
+            }
         }
     }
 }
