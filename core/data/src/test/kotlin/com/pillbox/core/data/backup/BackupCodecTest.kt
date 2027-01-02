@@ -100,10 +100,63 @@ class BackupCodecTest {
             putInt(0)
             putInt(0) // 四个 0 字节，分别表示无指针、提醒关闭、无时间、无卡片偏好。
         }.array()
-        assertArrayEquals(fixture, BackupCodec.encode(BackupSnapshot()))
         assertEquals(BackupSnapshot(), BackupCodec.decode(fixture))
+        assertArrayEquals(fixture.withInt(4, 2), BackupCodec.encode(BackupSnapshot()))
         val hidden = BackupSnapshot(cards = "", threshold = 0)
         assertEquals(hidden, BackupCodec.decode(BackupCodec.encode(hidden)))
+    }
+
+    @Test fun v1TimerReadsAsTimerWithUnchangedTimeAndTarget() {
+        // 固定 V1 样本直接写出旧字段，不借用新写入器，也不插入 manual 标志。
+        val fixture = ByteBuffer.allocate(121).apply {
+            put("PBXC".encodeToByteArray())
+            putInt(1)
+            repeat(9) { putInt(0) }
+            putInt(8)
+            putInt(0)
+            putInt(1)
+            putInt(3).put("old".encodeToByteArray())
+            putInt(0) // 1970-01-01
+            putLong(0L).putInt(0)
+            putInt(0)
+            putLong(60L).putInt(0)
+            putInt(60)
+            putInt(9).put("COMPLETED".encodeToByteArray())
+            put(1.toByte()).putInt(60)
+            putInt(0)
+        }.array()
+        val old = FocusSessionEntity(
+            "old", LocalDate.ofEpochDay(0), Instant.EPOCH, 0, Instant.ofEpochSecond(60), 60,
+            FocusStatus.COMPLETED, targetSeconds = 60,
+        )
+        val decoded = BackupCodec.decode(fixture)
+        assertEquals(listOf(old), decoded.sessions)
+        assertFalse(decoded.sessions.single().manual)
+        assertEquals(decoded, BackupCodec.decode(BackupCodec.encode(decoded)))
+    }
+
+    @Test fun v2ManualRowsKeepChosenDatesAndSubmissionMetadataWithoutInventingAnEnd() {
+        val manual = session.copy(
+            id = "manual", date = day.minusDays(1), endedAt = null, activeSeconds = 60, targetSeconds = null, manual = true,
+        )
+        // 更正归属日时，提交时点保持不变。
+        val edited = manual.copy(id = "moved", date = day.plusDays(2), activeSeconds = 86_400)
+        val source = BackupSnapshot(sessions = listOf(manual, session, edited))
+        val bytes = BackupCodec.encode(source)
+        assertEquals(2, ByteBuffer.wrap(bytes).getInt(4))
+        assertEquals(source, BackupCodec.decode(bytes))
+        // 头部及列表长度之后的首字节是第一条专注记录的 manual 标志。
+        invalid { BackupCodec.decode(bytes.clone().also { it[56] = 2 }) }
+        invalid { BackupCodec.decode(bytes.withInt(4, 1)) }
+        val encoded = BackupCodec.encode(BackupSnapshot(sessions = listOf(manual)))
+        val activeSecondsOffset = 56 + 1 + 4 + manual.id.length + 4 + 12 + 4
+        invalid { BackupCodec.decode(encoded.withInt(activeSecondsOffset, 61)) }
+        for (bad in listOf(
+            manual.copy(status = FocusStatus.RUNNING), manual.copy(status = FocusStatus.CANCELLED),
+            manual.copy(endedAt = instant), manual.copy(targetSeconds = 60), manual.copy(paused = true),
+            manual.copy(bootCount = 1), manual.copy(deadlineNanos = 1L), manual.copy(offsetMinutes = -1081),
+            manual.copy(activeSeconds = 0), manual.copy(activeSeconds = 61), manual.copy(activeSeconds = 86_460),
+        )) reject(BackupSnapshot(sessions = listOf(bad)))
     }
 
     @Test fun runningOrPausedFocusNeverTransfersAndForgedRunningStateIsRejected() {
@@ -128,7 +181,7 @@ class BackupCodecTest {
     @Test fun rejectsObsoleteOrUnknownVersionsTruncationTrailingBytesAndIllegalLengths() {
         val bytes = BackupCodec.encode(BackupSnapshot())
         for (length in bytes.indices) invalid { BackupCodec.decode(bytes.copyOf(length)) }
-        for (version in listOf(0, -1, 2, 9)) invalid { BackupCodec.decode(bytes.withInt(4, version)) }
+        for (version in listOf(0, -1, 3, 9)) invalid { BackupCodec.decode(bytes.withInt(4, version)) }
         invalid { BackupCodec.decode(bytes.withInt(0, 0)) }
         invalid { BackupCodec.decode(bytes + byteArrayOf(0)) }
         for (count in listOf(-1, 150_001, Int.MAX_VALUE)) invalid { BackupCodec.decode(bytes.withInt(8, count)) }

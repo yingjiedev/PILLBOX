@@ -26,17 +26,20 @@ import java.time.LocalTime
 /**
  * 只处理内存明文。调用方负责加密和完整性验证，验证通过后才能解码。
  *
- * PBXC 第 1 版独立于 Room 版本。字段按 writeSnapshot 固定顺序写入，大端整数。
+ * PBXC 内容版本独立于 Room 与外层文件版本。字段按 writeSnapshot 固定顺序写入，大端整数。
  * 数组及 UTF-8 文本以有符号 int 标注元素数及字节数，枚举按名称保存。布尔和可空标志
  * 仅接受单字节 0/1。日期用 epoch day，时点用 UTC 秒与纳秒，提醒时间用日内纳秒。
- * 增删字段、改枚举名称或字段含义须新增版本并保留旧读取路径。
+ * 第 2 版在每条专注记录前增加 manual 标志。手动补记存提交时点，不写结束时点。
+ * 第 1 版全为计时会话，没有标志字节，起止时点均必填。
  */
 object BackupCodec {
     const val MAX_PLAINTEXT_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: BackupSnapshot): ByteArray = checked {
         require(snapshot.sessions.size <= MAX_ROWS)
-        val portable = snapshot.copy(sessions = snapshot.sessions.filterNot { it.status == FocusStatus.RUNNING })
+        val portable = snapshot.copy(sessions = snapshot.sessions.filterNot {
+            it.status == FocusStatus.RUNNING && !it.manual
+        })
         val size = checkedSize(portable)
         val output = ByteBuffer.allocate(size)
         Writer(output).writeSnapshot(portable)
@@ -74,7 +77,7 @@ object BackupCodec {
 }
 
 private const val MAGIC = 0x50425843 // PBXC
-private const val VERSION = 1
+private const val VERSION = 2
 private const val MAX_ROWS = 150_000
 private const val MAX_ID_BYTES = 256
 private const val MAX_NAME_BYTES = 32
@@ -143,11 +146,12 @@ private class Writer(private val output: ByteBuffer?) {
             date(it.nextDate)
         }
         rows(s.sessions) {
+            flag(it.manual)
             id(it.id)
             date(it.date)
             instant(it.startedAt)
             int(it.offsetMinutes)
-            instant(requireNotNull(it.endedAt))
+            if (!it.manual) instant(requireNotNull(it.endedAt))
             int(it.activeSeconds)
             name(it.status.name)
             optional(it.targetSeconds, ::int)
@@ -223,7 +227,9 @@ private class Reader(private val input: ByteBuffer) {
     private var remainingRows = MAX_ROWS
 
     fun readSnapshot(): BackupSnapshot {
-        require(int() == MAGIC && int() == VERSION)
+        require(int() == MAGIC)
+        val version = int()
+        require(version == 1 || version == VERSION)
         return BackupSnapshot(
             boards = rows { BoardEntity(id(), date(), int(), int(), instant(), optional(::date)) },
             logs = rows { MedicationLogEntity(id(), id(), date(), instant(), int()) },
@@ -242,10 +248,11 @@ private class Reader(private val input: ByteBuffer) {
             threshold = int(),
             deferrals = rows { EndCheckDeferralEntity(id(), date()) },
             sessions = rows {
+                val manual = version >= 2 && flag()
                 FocusSessionEntity(
                     id = id(), date = date(), startedAt = instant(), offsetMinutes = int(),
-                    endedAt = instant(), activeSeconds = int(), status = FocusStatus.valueOf(name()),
-                    targetSeconds = optional(::int),
+                    endedAt = if (manual) null else instant(), activeSeconds = int(),
+                    status = FocusStatus.valueOf(name()), targetSeconds = optional(::int), manual = manual,
                 )
             },
             settings = AppSettingsEntity(

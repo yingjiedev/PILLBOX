@@ -3,6 +3,7 @@ package com.pillbox.core.data.backup
 import com.pillbox.core.data.db.AppSettingsEntity
 import com.pillbox.core.data.db.toDomain
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.MANUAL_FOCUS_MINUTES
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.CommonSymptom
 import com.pillbox.core.model.period.END_CHECK_THRESHOLDS
@@ -22,11 +23,18 @@ internal fun BackupSnapshot.validateRelations() {
     validatePeriods()
     requireUnique(sessions) { it.id }
     for (session in sessions) {
-        require(session.status == FocusStatus.COMPLETED || session.status == FocusStatus.CANCELLED)
         require(!session.paused && session.bootCount == null && session.deadlineNanos == null)
+        require(session.offsetMinutes in -1080..1080)
+        if (session.manual) {
+            // startedAt 只记录提交时点。跨时区或后续更正归属日时，不以提交日期改写用户选日。
+            require(session.status == FocusStatus.COMPLETED && session.endedAt == null)
+            require(session.targetSeconds == null)
+            require(session.activeSeconds % 60 == 0 && session.activeSeconds / 60 in MANUAL_FOCUS_MINUTES)
+            continue
+        }
+        require(session.status == FocusStatus.COMPLETED || session.status == FocusStatus.CANCELLED)
         require(session.endedAt != null && session.activeSeconds >= 0)
         require(session.targetSeconds == null || session.targetSeconds > 0)
-        require(session.offsetMinutes in -1080..1080)
         val offset = ZoneOffset.ofTotalSeconds(session.offsetMinutes * 60)
         require(session.startedAt.atOffset(offset).toLocalDate() == session.date)
         // 用户可更正时长，墙钟也可回拨。不能以目标秒数或起止差重算实际累计秒数。

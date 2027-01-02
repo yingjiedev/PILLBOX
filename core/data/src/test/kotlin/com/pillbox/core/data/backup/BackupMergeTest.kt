@@ -259,6 +259,32 @@ class BackupMergeTest {
     }
 
     @Test
+    fun manualConflictsShowOnlyChosenDateAndMinutesAndKeepTheOriginalByDefault() {
+        val manual = session.copy(
+            manual = true, date = date.minusDays(5), activeSeconds = 1500, targetSeconds = null, endedAt = null,
+        )
+        val local = BackupSnapshot(sessions = listOf(manual))
+        val incoming = BackupSnapshot(sessions = listOf(manual.copy(date = date, activeSeconds = 1800)))
+        val preview = previewBackup(local, incoming)
+        assertEquals(BackupRange(1, date, date), preview.focus)
+        val conflict = preview.conflicts.single()
+        assertEquals("手动补记 · 2028-02-24 · 25 分钟", conflict.localValue)
+        assertEquals("手动补记 · 2028-02-29 · 30 分钟", conflict.backupValue)
+        assertEquals(local, mergeBackup(local, incoming))
+        val chosen = mergeBackup(local, incoming, setOf(conflict.id))
+        assertEquals(incoming, chosen)
+        assertTrue(previewBackup(chosen, incoming).conflicts.isEmpty())
+        val equivalent = local.copy(sessions = listOf(manual.copy(startedAt = start.plusSeconds(10), offsetMinutes = 0)))
+        assertTrue(previewBackup(local, equivalent).conflicts.isEmpty())
+        assertEquals(local, mergeBackup(local, equivalent))
+        val timer = BackupSnapshot(sessions = listOf(session))
+        val mixed = previewBackup(timer, local).conflicts.single()
+        assertTrue(mixed.localValue.contains("已完成"))
+        assertEquals(conflict.localValue, mixed.backupValue)
+        assertEquals(local, mergeBackup(timer, local, setOf(mixed.id)))
+    }
+
+    @Test
     fun malformedSnapshotIsRejectedBeforeAnyChangesAreOffered() {
         val running = session.copy(endedAt = null, status = FocusStatus.RUNNING)
         val local = BackupSnapshot(boards = listOf(board), settings = active, logs = listOf(log))

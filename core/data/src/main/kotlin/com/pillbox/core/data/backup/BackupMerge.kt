@@ -139,6 +139,10 @@ private class BackupMerge(
             deferrals = deferrals,
             sessions = mergeRows(
                 local.sessions, backup.sessions, { it.id }, { it.date }, "focus", "专注记录",
+                // 同一补记仅提交时点或设备偏移不同，保留本机元数据，不展示两份相同的选择。
+                same = { a, b ->
+                    if (a.manual && b.manual) a.date == b.date && a.activeSeconds == b.activeSeconds else a == b
+                },
             ) { it.description() },
             settings = (if (pristine) backup.settings else local.settings).copy(
                 // 药板指针随药盒内容迁移。锁屏详情始终遵从本机选择。
@@ -280,6 +284,7 @@ private fun Instant.atSavedOffset(minutes: Int): String =
     atOffset(ZoneOffset.ofTotalSeconds(minutes * 60)).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME).replace('T', ' ')
 
 private fun FocusSessionEntity.description(): String {
+    if (manual) return "手动补记 · $date · ${activeSeconds / 60} 分钟"
     val statusLabel = if (status == FocusStatus.COMPLETED) "已完成" else "已取消"
     val goal = targetSeconds?.let { "目标 ${it.duration()}" } ?: "自由计时"
     val start = startedAt.atSavedOffset(offsetMinutes)

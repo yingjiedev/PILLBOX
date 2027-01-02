@@ -17,6 +17,7 @@ import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PrivateNoteEntity
 import com.pillbox.core.data.db.SymptomDayEntity
+import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.CommonSymptom
@@ -97,11 +98,39 @@ class RoomBackupTest {
         assertTrue(before.deferrals.isEmpty())
         val bytes = BackupCodec.encode(before)
         assertEquals(before, BackupCodec.decode(bytes))
-        for (unsupported in listOf(0, 2)) {
+        for (unsupported in listOf(0, 3)) {
             bytes[7] = unsupported.toByte()
             assertTrue(runCatching { BackupCodec.decode(bytes) }.exceptionOrNull() is IllegalArgumentException)
         }
         assertEquals(before, backup.snapshot(null))
+    }
+
+    @Test fun manualFocusRestoresChosenDateAndRoundTripsWithoutCreatingATimer() = runBlocking {
+        val manual = session.copy(
+            id = "manual", date = LocalDate.of(2026, 12, 31), manual = true, endedAt = null,
+        )
+        val source = BackupSnapshot(sessions = listOf(session, manual))
+        val incoming = BackupCodec.decode(BackupCodec.encode(source))
+        backup.restore(backup.snapshot(null), incoming, emptySet(), null)
+        val disk = RoomFocusSessionStore(db)
+        val restored = disk.sessionsOn(manual.date).single()
+        assertTrue(restored.manual)
+        assertEquals(now, restored.startedAt)
+        assertNull(restored.displayStartedAt)
+        assertNull(restored.displayEndedAt)
+        assertNull(restored.endedAt)
+        assertEquals(1500, restored.activeSeconds)
+        assertNull(disk.runningSession())
+        val exported = BackupCodec.decode(BackupCodec.encode(RoomBackup(db).snapshot(null)))
+        assertEquals(source.sessions.toSet(), exported.sessions.toSet())
+        val corrected = manual.copy(date = day.minusDays(1), activeSeconds = 600)
+        val edited = BackupSnapshot(sessions = listOf(corrected))
+        val choice = previewBackup(exported, edited).conflicts.single()
+        val saved = backup.restore(exported, edited, setOf(choice.id), null)
+        assertTrue(disk.sessionsOn(manual.date).isEmpty())
+        assertEquals(600, disk.sessionsOn(corrected.date).single().activeSeconds)
+        assertEquals(setOf(session, corrected), saved.sessions.toSet())
+        assertEquals(saved, backup.restore(saved, edited, emptySet(), null))
     }
 
     @Test fun activeSessionsAreExcludedFromExportsAndBlockAnyRestore() = runBlocking {
