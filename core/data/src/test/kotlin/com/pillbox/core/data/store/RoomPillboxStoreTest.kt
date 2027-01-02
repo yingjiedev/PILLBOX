@@ -1,6 +1,7 @@
 package com.pillbox.core.data.store
 
 import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.reminder.ReminderSettings
@@ -179,6 +180,80 @@ class RoomPillboxStoreTest {
         assertEquals(StorageState.SAVED, store.storageState.value)
         assertEquals(listOf(board, replacement), boards.boards)
         assertEquals(board.id, boards.currentId)
+    }
+
+    @Test
+    fun replacingSnapshotsSwitchesTakenAndNotTakenAndUndoOnlyRemovesTheSelectedDay() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val other = NotTakenMark(board.id, log.date.minusDays(1))
+        val mark = NotTakenMark(board.id, log.date)
+        logs.marks += other
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        val taken = store.records.value
+        assertEquals(setOf(other), taken.notTaken)
+        val skipped = taken.copy(logs = emptyList(), notTaken = setOf(other, mark))
+        repeat(2) { assertTrue(store.save(skipped)) }
+        store.awaitPendingWrites()
+        assertTrue(logs.logs.isEmpty())
+        assertEquals(skipped.notTaken, logs.marks)
+        assertTrue(store.save(taken))
+        store.awaitPendingWrites()
+        assertEquals(log, logs.logs[log.id])
+        assertEquals(setOf(other), logs.marks)
+        assertTrue(store.save(skipped))
+        store.awaitPendingWrites()
+        assertTrue(store.save(skipped.copy(notTaken = setOf(other))))
+        store.awaitPendingWrites()
+        assertTrue(logs.logs.isEmpty())
+        assertEquals(setOf(other), logs.marks)
+        assertEquals(StorageState.SAVED, store.storageState.value)
+    }
+
+    @Test
+    fun conflictingOrOutOfRangeMarksAreNeverPublishedOrSilentlyDropped() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(), {}, backgroundScope)
+        store.awaitLoaded()
+        val before = store.records.value
+        val mark = NotTakenMark(board.id, log.date)
+        assertFalse(store.save(before.copy(notTaken = setOf(mark))))
+        assertFalse(store.save(before.copy(notTaken = setOf(mark.copy(boardId = "missing")))))
+        assertFalse(store.save(before.copy(notTaken = setOf(mark.copy(date = board.startDate.minusDays(1))))))
+        val ended = board.copy(lastPlannedDate = log.date)
+        assertFalse(store.save(before.copy(boards = listOf(ended), notTaken = setOf(mark.copy(date = log.date.plusDays(1))))))
+        assertEquals(before, store.records.value)
+
+        logs.marks += mark
+        val reopened = RoomPillboxStore(boards, logs, FakeSettingsStore(), {}, backgroundScope)
+        reopened.awaitLoaded()
+        assertEquals(StorageState.LOAD_FAILED, reopened.storageState.value)
+        assertFalse(reopened.save(PillboxRecords()))
+        assertEquals(setOf(mark), logs.marks)
+        assertEquals(log, logs.logs[log.id])
+    }
+
+    @Test
+    fun successorWithANotTakenMarkCannotBeDeletedEvenIfTheMarkArrivesAfterLoading() = runTest {
+        val next = board.copy(id = "next", startDate = board.endDate.plusDays(1))
+        val boards = FakeBoardStore(listOf(board, next), board.id)
+        val logs = FakeLogStore()
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(), {}, backgroundScope)
+        store.awaitLoaded()
+        val cancelled = store.records.value.copy(boards = listOf(board))
+        val mark = NotTakenMark(next.id, next.startDate)
+        logs.marks += mark
+        assertTrue(store.save(cancelled))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(listOf(board, next), boards.boards)
+        assertEquals(setOf(mark), logs.marks)
+        val restarted = RoomPillboxStore(boards, logs, FakeSettingsStore(), {}, backgroundScope)
+        restarted.awaitLoaded()
+        assertFalse(restarted.save(cancelled))
+        assertEquals(setOf(mark), restarted.records.value.notTaken)
     }
 
     @Test
@@ -391,6 +466,18 @@ class RoomPillboxStoreTest {
         val logs: MutableMap<String, MedicationLog> = mutableMapOf(),
     ) : MedicationLogStore {
         constructor(logs: List<MedicationLog>) : this(logs.associateBy { it.id }.toMutableMap())
+
+        val marks = mutableSetOf<NotTakenMark>()
+
+        override suspend fun notTakenMarks(): Set<NotTakenMark> = marks.toSet()
+
+        override suspend fun upsertNotTaken(mark: NotTakenMark) {
+            marks += mark
+        }
+
+        override suspend fun deleteNotTaken(mark: NotTakenMark) {
+            marks -= mark
+        }
 
         override suspend fun logOn(boardId: String, date: LocalDate): MedicationLog? =
             logs.values.firstOrNull { it.boardId == boardId && it.date == date }

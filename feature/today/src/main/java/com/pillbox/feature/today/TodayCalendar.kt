@@ -132,7 +132,8 @@ internal fun ChooseDate(
         },
         confirmButton = {
             val recorded = backfill && board?.slots?.any {
-                it.date == draft && it.writable && it.state == PillboxThumbnailState.TAKEN
+                it.date == draft && it.writable &&
+                    (it.state == PillboxThumbnailState.TAKEN || it.state == PillboxThumbnailState.NOT_TAKEN)
             } == true
             PillboxButton(if (recorded) "查看或更正" else "查看药盒", onClick = { onSelect(draft) })
         },
@@ -146,6 +147,7 @@ private fun PillboxThumbnail.doseDescription(date: LocalDate): String? {
     val slot = slots.firstOrNull { it.date == date } ?: return null
     val status = when (slot.state) {
         PillboxThumbnailState.TAKEN -> "已服用"
+        PillboxThumbnailState.NOT_TAKEN -> "未服用"
         PillboxThumbnailState.NOT_RECORDED -> "未记录"
         PillboxThumbnailState.PLANNED -> "计划中"
     }

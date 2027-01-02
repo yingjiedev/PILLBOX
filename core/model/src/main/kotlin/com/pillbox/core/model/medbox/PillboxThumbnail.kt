@@ -20,7 +20,7 @@ data class PillboxThumbnailSlot(
 )
 
 /**
- * 缩略图里区分「计划、未记录与已服用」。
+ * 缩略图里区分「计划、未记录、已服用与未服用」。
  *
  * 与药盒页的显示口径一致：状态由记录派生，不落库为字段（约定 §2.3）。
  */
@@ -28,6 +28,9 @@ enum class PillboxThumbnailState {
 
     /** 已服用。 */
     TAKEN,
+
+    /** 用户明确标记未服用。 */
+    NOT_TAKEN,
 
     /** 计划日期已到，但没有记录。 */
     NOT_RECORDED,
@@ -62,6 +65,8 @@ data class PillboxThumbnail(
 
     /** 只计真实记录，不用今天的粒序代替已经记录的粒数。 */
     val takenCount: Int get() = slots.count { it.state == PillboxThumbnailState.TAKEN }
+
+    val notTakenCount: Int get() = slots.count { it.state == PillboxThumbnailState.NOT_TAKEN }
 
     val unrecordedCount: Int get() = slots.count { it.state == PillboxThumbnailState.NOT_RECORDED }
 

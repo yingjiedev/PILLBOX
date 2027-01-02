@@ -110,7 +110,7 @@ private fun DrawScope.drawTablet(slot: PillSlot, current: Boolean) {
     val placebo = slot.kind == PillKind.PLACEBO
     if (current) drawCircle(Berry, 39.5f, Offset.Zero, style = Stroke(4f))
     val colors = when {
-        taken -> listOf(Color(0xFFECCFCD), Color(0xFFFFF9F7), Color.White)
+        slot.recorded -> listOf(Color(0xFFECCFCD), Color(0xFFFFF9F7), Color.White)
         placebo -> listOf(Color.White, Color(0xFFFFF9E8), Color(0xFFD3AD96))
         current -> listOf(Color(0xFFFFADC1), Color(0xFFFA779B), Color(0xFFBE375D))
         else -> listOf(Color(0xFFFFE8EF), Color(0xFFFFD2DD), Color(0xFFE6A0AB))
@@ -121,7 +121,9 @@ private fun DrawScope.drawTablet(slot: PillSlot, current: Boolean) {
         Brush.radialGradient(listOf(Color(0x33FFFFFF), Color.Transparent), Offset(-9f, -12f), 41f),
         28f, Offset.Zero,
     )
-    if (taken) {
+    if (slot.notTaken) {
+        drawLine(Berry, Offset(-15f, 0f), Offset(15f, 0f), 6f, StrokeCap.Square)
+    } else if (taken) {
         drawLine(Berry, Offset(-15f, 0f), Offset(-4f, 11f), 5f, StrokeCap.Square)
         drawLine(Berry, Offset(-4f, 11f), Offset(16f, -10f), 5f, StrokeCap.Square)
     } else {

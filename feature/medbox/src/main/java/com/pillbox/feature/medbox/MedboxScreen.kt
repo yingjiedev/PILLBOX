@@ -238,9 +238,9 @@ fun MedboxScreen(
                 onShowRecords = ::showCalendar,
                 onReminder = if (reminder == null) null else ({ scope.launch { showReminder() } }),
                 reminderState = reminder,
-                onMark = if (selectedSlot != null) null else { date ->
-                    if (date != clock.today()) "日期已变化，请核对今天的药板后再记录。"
-                    else module.markTaken(date).errorText()
+                onMark = if (selectedSlot != null) null else { slot ->
+                    if (slot.date != clock.today()) "日期已变化，请核对今天的药板后再记录。"
+                    else module.markTaken(slot.boardId, slot.date, slot.dayRecord).recordErrorText()
                 },
             )
 
@@ -415,7 +415,7 @@ fun MedboxScreen(
         )
     }
 
-    if (selectedSlot != null) {
+    if (selectedSlot != null) key(selectedSlot.boardId, selectedSlot.date) {
         PillDetails(
             slot = selectedSlot,
             historyLabel = when {
@@ -539,8 +539,22 @@ private fun PillDetails(
 ) {
     var showRecordEditor by rememberSaveable(slot.date) { mutableStateOf(false) }
     var error by rememberSaveable(slot.date) { mutableStateOf<String?>(null) }
+    // 只确认眼前这条记录。换板、改期或记录发生变化后，需要重新核对。
+    var confirmNotTaken by remember(slot) { mutableStateOf(false) }
     val log = slot.log
     val canEdit = slot.editable && slot.date <= today
+    if (confirmNotTaken && canEdit && !slot.notTaken) {
+        NotTakenDialog(
+            slot = slot,
+            today = today,
+            onDismiss = { confirmNotTaken = false },
+            onConfirm = {
+                error = module.markNotTaken(slot.boardId, slot.date, slot.dayRecord).recordErrorText()
+                confirmNotTaken = false
+            },
+        )
+        return
+    }
     if (showRecordEditor && canEdit) {
         RecordEditor(slot, clock, module, onClose = { showRecordEditor = false })
         return
@@ -562,9 +576,22 @@ private fun PillDetails(
         }
         if (log != null) {
             Text("实际服用 ${log.actualTime().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"))}")
-            if (canEdit) {
-                TextButton(onClick = { error = module.undo(slot.date).errorText() }) { Text("撤销记录") }
-            }
+        }
+        if (slot.notTaken) {
+            Text("这一天不再提醒。撤销后恢复为「未记录」，只安排仍有效的提醒。",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (canEdit && slot.recorded) {
+            TextButton(
+                onClick = { error = module.undo(slot.boardId, slot.date, slot.dayRecord).recordErrorText() },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("撤销记录") }
+        }
+        if (canEdit && !slot.notTaken) {
+            TextButton(
+                onClick = { error = null; confirmNotTaken = true },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("标记未服用") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -603,7 +630,7 @@ private fun PillDetails(
                 TextButton(onClick = {
                     error = null
                     if (log == null && slot.date == clock.today()) {
-                        error = module.markTaken(slot.date).errorText()
+                        error = module.markTaken(slot.boardId, slot.date, slot.dayRecord).recordErrorText()
                     } else {
                         showRecordEditor = true
                     }
@@ -616,6 +643,7 @@ private fun PillDetails(
 
 internal fun PillSlot.status(today: LocalDate): String = when {
     log != null -> "已服用"
+    notTaken -> "未服用"
     date > today -> "计划中"
     else -> "未记录"
 }

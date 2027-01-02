@@ -140,13 +140,16 @@ interface PillboxModule : MedicationStatus {
      */
     fun markTaken(date: LocalDate): WriteResult<MedicationLog>
 
+    /** 仅在用户确认「未服用」后调用。按操作时看到的药板和日期核对归属。 */
+    fun markNotTaken(boardId: String, date: LocalDate): WriteResult<Unit>
+
     /** 撤销该日记录；无记录时幂等成功。 */
     fun undo(date: LocalDate): WriteResult<Unit>
 
     /** 换板或改提醒时间后重排提醒。 */
     fun refreshReminders()
 
-    /** 读取闭区间内当前板的提醒计划，跳过已服用的日期。 */
+    /** 读取闭区间内当前板的提醒计划，跳过已服用和明确标记未服用的日期。 */
     fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan?
 
     /**

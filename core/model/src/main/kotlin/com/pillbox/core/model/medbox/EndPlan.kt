@@ -26,7 +26,7 @@ data class EndPlanPreview(
     val today: LocalDate,
     val cancelledPlanDates: List<LocalDate>,
     val cancelledReminderDates: List<LocalDate>,
-    val conflictingLogs: List<MedicationLog>,
+    val conflictingLogs: List<PillDayRecord>,
 ) {
     val canConfirm: Boolean get() = conflictingLogs.isEmpty()
 }
@@ -56,7 +56,7 @@ fun PillboxRecords.previewEndPlan(
     } else {
         emptyList()
     }
-    val conflicts = logs.filter { it.boardId == boardId && it.date > lastDate }.sortedBy { it.date }
+    val conflicts = dayRecords.filter { it.boardId == boardId && it.date > lastDate }.sortedBy { it.date }.toList()
     return WriteResult.Ok(EndPlanPreview(board, end, now.toLocalDate(), removed, alarms, conflicts))
 }
 
@@ -82,7 +82,7 @@ fun PillboxRecords.confirmEndPlan(
 fun PillboxRecords.canStartBoardAfter(end: PlanEnd, start: LocalDate): Boolean {
     val board = boards.singleOrNull { it.id == end.boardId && it.id == currentBoardId } ?: return false
     if (board.lastPlannedDate != end.lastDate || start <= end.lastDate) return false
-    if (logs.any { it.boardId == board.id && it.date > end.lastDate }) return false
+    if (dayRecords.any { it.boardId == board.id && it.date > end.lastDate }) return false
     val span = (PillBoard.DEFAULT_PILL_COUNT - 1).toLong()
     if (start > LocalDate.MAX.minusDays(span)) return false
     val last = start.plusDays(span)

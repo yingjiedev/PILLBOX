@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -144,10 +145,10 @@ internal fun BoardRecords(
 private fun RecordCell(slot: PillSlot, today: LocalDate, modifier: Modifier, onClick: () -> Unit) {
     val current = slot.date == today
     val actual = slot.log?.actualTime()
-    val unrecorded = slot.date < today && actual == null
+    val unrecorded = slot.date < today && !slot.recorded
     val action = when {
         !slot.editable -> "查看服药记录"
-        actual != null -> "更正服药记录"
+        slot.recorded -> "更正服药记录"
         unrecorded -> "补记服药记录"
         else -> "查看服药记录"
     }
@@ -169,6 +170,7 @@ private fun RecordCell(slot: PillSlot, today: LocalDate, modifier: Modifier, onC
                     drawCircle(PillboxColor.JournalRose.copy(alpha = .45f), r - 3.dp.toPx(), style = Stroke(1.dp.toPx()))
                 }
                 if (actual != null) drawCircle(PillboxColor.Recorded, r * .76f)
+                if (slot.notTaken) drawCircle(PillboxColor.JournalSelection, r * .76f)
                 if (unrecorded) {
                     drawCircle(PillboxColor.OnSurfaceMuted, r * .84f, style = Stroke(
                         1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
@@ -183,6 +185,8 @@ private fun RecordCell(slot: PillSlot, today: LocalDate, modifier: Modifier, onC
     ) {
         if (actual != null) {
             Icon(Icons.Outlined.Check, null, Modifier.size(19.dp), tint = Color.White)
+        } else if (slot.notTaken) {
+            Icon(Icons.Outlined.Remove, null, Modifier.size(22.dp), tint = PillboxColor.Accent)
         } else {
             Text(
                 slot.index.toString(), fontFamily = FontFamily.Serif, fontSize = 20.sp, lineHeight = 25.sp,

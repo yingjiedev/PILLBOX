@@ -65,6 +65,7 @@ internal fun MedicationTask(
     reminderWarning: String?,
     nextReminder: LocalDate?,
     onOpenReminder: () -> Unit,
+    onOpenRecord: () -> Unit,
 ) {
     val dose = medication as? MedicationOverview.Scheduled
     val warning = reminderWarning.takeIf { dose?.reminderTime != null }
@@ -100,10 +101,15 @@ internal fun MedicationTask(
         when {
             dose == null -> Unit
             dose.canUndo -> TaskLink("撤销记录", onUndo, UndoRecord)
-            dose.takenAt == null -> Text(
-                if (dose.canMark) "今日未记录" else "未记录 · 仅可回看",
-                style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant,
-            )
+            dose.canMark -> Row(
+                Modifier.clickable(role = Role.Button, onClickLabel = "查看今天的记录选项", onClick = onOpenRecord)
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("今日未记录", style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
+            }
+            dose.takenAt == null -> Text(if (dose.notTaken) "仅可回看" else "未记录 · 仅可回看", style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant)
         }
     }
     // 结果占用原打卡按钮的位置，撤销放在上方的药片信息行，避免连续点击撤销刚写入的记录。
@@ -120,6 +126,15 @@ internal fun MedicationTask(
             )
         }
         dose.takenAt != null -> TakenDose(dose)
+        dose.notTaken -> Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "查看今日记录", onClick = onOpenRecord)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("未服用", style = MaterialTheme.typography.labelLarge, color = PillboxColor.OnSurface)
+        }
     }
     if (warning != null && dose?.reminderTime != null) {
         Column(
@@ -237,14 +252,19 @@ internal fun Backfill(date: LocalDate, onOpenDate: (LocalDate) -> Unit) {
 @Composable
 internal fun BoardProgress(board: PillboxThumbnail, onOpenMedbox: () -> Unit) {
     val taken = board.takenCount
-    val label = if (board.todayIndex == null) "当前药板已记录" else "本板已记录"
+    val label = when {
+        board.notTakenCount > 0 -> "本板已服用"
+        board.todayIndex == null -> "当前药板已记录"
+        else -> "本板已记录"
+    }
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button, onClickLabel = "查看药板", onClick = onOpenMedbox)
             .semantics {
                 contentDescription = "药板缩略图，${board.startDate} 至 ${board.endDate}，" +
                     "共 ${board.pillCount} 粒，活性片 ${board.activeCount} 粒、安慰剂 ${board.placeboCount} 粒，" +
-                    "已服用 $taken 粒，未记录 ${board.unrecordedCount} 粒，计划中 ${board.plannedCount} 粒"
+                    "已服用 $taken 粒，" + (if (board.notTakenCount > 0) "未服用 ${board.notTakenCount} 粒，" else "") +
+                    "未记录 ${board.unrecordedCount} 粒，计划中 ${board.plannedCount} 粒"
             }.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

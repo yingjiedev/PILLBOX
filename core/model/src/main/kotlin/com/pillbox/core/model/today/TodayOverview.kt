@@ -66,6 +66,9 @@ sealed interface MedicationOverview {
     /** 现在能否标记已服用。 */
     val canMark: Boolean get() = false
 
+    /** 能否发起「未服用」确认。 */
+    val canMarkNotTaken: Boolean get() = false
+
     /** 现在能否撤销今天的记录。 */
     val canUndo: Boolean get() = false
 
@@ -81,6 +84,7 @@ sealed interface MedicationOverview {
     /**
      * 今天有计划。
      *
+     * @param boardId 确认操作时核对的药板标识。
      * @param pillIndex 粒序，1…28。
      * @param pillKind 药片类型。
      * @param planDate 计划日期，等于今天。
@@ -91,6 +95,7 @@ sealed interface MedicationOverview {
      * @param backfillDate 可补记的最近一天；没有时为 null。
      */
     data class Scheduled(
+        val boardId: String,
         val pillIndex: Int,
         val pillKind: PillKind,
         val planDate: LocalDate,
@@ -103,7 +108,11 @@ sealed interface MedicationOverview {
 
         override val canMark: Boolean get() = canEdit && record is PillRecordState.NotRecorded
 
-        override val canUndo: Boolean get() = canEdit && record is PillRecordState.Taken
+        val notTaken: Boolean get() = record == PillRecordState.NotTaken
+
+        override val canMarkNotTaken: Boolean get() = canEdit && !notTaken
+
+        override val canUndo: Boolean get() = canEdit && record != PillRecordState.NotRecorded
 
         /** 今天的实际服用时点；未记录时为 null。 */
         val takenAt: Instant? get() = (record as? PillRecordState.Taken)?.takenAt
@@ -119,6 +128,7 @@ sealed interface MedicationOverview {
                 PillTodaySummary.NotConfigured -> NotConfigured
                 PillTodaySummary.NoPlanForToday -> NoPlanToday
                 is PillTodaySummary.Configured -> Scheduled(
+                    boardId = summary.state.boardId,
                     pillIndex = summary.state.pillIndex,
                     pillKind = summary.state.pillKind,
                     planDate = summary.state.planDate,

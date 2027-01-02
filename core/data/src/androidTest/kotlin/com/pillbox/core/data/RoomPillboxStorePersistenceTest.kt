@@ -13,6 +13,7 @@ import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.data.store.RoomReminderSettingsStore
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.reminder.ReminderCoordinator
@@ -301,6 +302,99 @@ class RoomPillboxStorePersistenceTest {
         assertFalse(boards.deletePlannedBoard(current.id, another.id))
         assertEquals(listOf(another, next, current, old), boards.boards())
         assertEquals(current, boards.currentBoard())
+    }
+
+    @Test
+    fun switchingTakenStatusRollsBackAsOneWriteAndUndoSurvivesReopen() = runBlocking {
+        val db = open()
+        val logs = RoomMedicationLogStore(db)
+        val board = SampleData.boardA()
+        val log = SampleData.baseDoseLog()
+        val mark = NotTakenMark(board.id, log.date)
+        val other = mark.copy(date = log.date.minusDays(1))
+        val taken = PillboxRecords(listOf(board), board.id, listOf(log), notTaken = setOf(other))
+        val notTaken = taken.copy(logs = emptyList(), notTaken = setOf(mark, other))
+        var interrupt = false
+        val writer = RoomPillboxStore(
+            RoomPillBoardStore(db), logs, RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                db.withTransaction {
+                    write()
+                    check(!interrupt)
+                }
+            },
+        )
+        writer.awaitLoaded()
+        assertTrue(writer.save(taken))
+        writer.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, writer.storageState.value)
+
+        suspend fun verifySwitch(before: PillboxRecords, after: PillboxRecords) {
+            interrupt = true
+            assertTrue(writer.save(after))
+            writer.awaitPendingWrites()
+            assertEquals(StorageState.SAVE_FAILED, writer.storageState.value)
+            assertEquals(before.logs, logs.logsIn(board.startDate, board.endDate))
+            assertEquals(before.notTaken, logs.notTakenMarks())
+            interrupt = false
+            writer.retry()
+            writer.awaitPendingWrites()
+            assertEquals(StorageState.SAVED, writer.storageState.value)
+            assertEquals(after.logs, logs.logsIn(board.startDate, board.endDate))
+            assertEquals(after.notTaken, logs.notTakenMarks())
+        }
+        verifySwitch(taken, notTaken)
+        verifySwitch(notTaken, taken)
+        assertTrue(writer.save(notTaken))
+        writer.awaitPendingWrites()
+        db.close()
+
+        val second = open()
+        val reopened = store(second)
+        reopened.awaitLoaded()
+        assertEquals(notTaken, reopened.records.value)
+        val undone = notTaken.copy(notTaken = setOf(other))
+        assertTrue(reopened.save(undone))
+        reopened.awaitPendingWrites()
+        second.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertEquals(undone, restored.records.value)
+        restored.clear()
+        restored.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, restored.storageState.value)
+        database?.close()
+        val cleared = store(open())
+        cleared.awaitLoaded()
+        assertEquals(PillboxRecords(), cleared.records.value)
+    }
+
+    @Test
+    fun notTakenMarksRequireABoardAndProtectTheSuccessorWithoutCreatingTakenTimes() = runBlocking {
+        val db = open()
+        val boards = RoomPillBoardStore(db)
+        val logs = RoomMedicationLogStore(db)
+        val current = SampleData.boardA()
+        val next = SampleData.boardB()
+        val mark = NotTakenMark(next.id, next.startDate)
+        assertTrue(runCatching { logs.upsertNotTaken(mark) }.isFailure)
+        boards.upsertBoard(current)
+        boards.upsertBoard(next)
+        boards.setCurrentBoard(current.id)
+        repeat(2) { logs.upsertNotTaken(mark) }
+        assertEquals(setOf(mark), logs.notTakenMarks())
+        assertTrue(logs.logsIn(current.startDate, next.endDate).isEmpty())
+        assertFalse(boards.deletePlannedBoard(current.id, next.id))
+        val dose = SampleData.baseDoseLog().copy(boardId = next.id, date = mark.date)
+        logs.upsertLog(dose)
+        assertTrue(logs.notTakenMarks().isEmpty())
+        assertEquals(dose, logs.logOn(next.id, mark.date))
+        logs.upsertNotTaken(mark)
+        assertTrue(logs.logsIn(current.startDate, next.endDate).isEmpty())
+        assertEquals(setOf(mark), logs.notTakenMarks())
+        repeat(2) { logs.deleteNotTaken(mark) }
+        assertTrue(boards.deletePlannedBoard(current.id, next.id))
     }
 
     @Test

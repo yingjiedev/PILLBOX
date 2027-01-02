@@ -2,6 +2,7 @@ package com.pillbox.core.model.store
 
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.SymptomDay
@@ -55,6 +56,14 @@ interface MedicationLogStore {
 
     /** 撤销即硬删除；该日随后回到「未记录」。 */
     suspend fun deleteLog(id: String)
+
+    /** 主动确认的未服用日期。旧存储没有此记录，不能根据缺少服用时间反推。 */
+    suspend fun notTakenMarks(): Set<NotTakenMark> = emptySet()
+
+    /** 与同一计划日的已服用记录互斥。未实现写入的兼容存储必须明确失败。 */
+    suspend fun upsertNotTaken(mark: NotTakenMark): Unit = error("当前存储不支持未服用标记")
+
+    suspend fun deleteNotTaken(mark: NotTakenMark): Unit = error("当前存储不支持未服用标记")
 }
 
 interface BleedingPeriodStore {

@@ -11,7 +11,11 @@ data class PillboxRecords(
     val currentBoardId: String? = null,
     val logs: List<MedicationLog> = emptyList(),
     val reminderSettings: ReminderSettings = ReminderSettings(enabled = false, time = null),
-)
+    val notTaken: Set<NotTakenMark> = emptySet(),
+) {
+    /** 计划变更、冲突检查和排期都需要同时考虑两种明确记录。 */
+    internal val dayRecords: Sequence<PillDayRecord> get() = logs.asSequence() + notTaken.asSequence()
+}
 
 /** 药盒是唯一业务写入方。实现可先发布内存快照、再异步落库；读取方只看这份快照。 */
 interface PillboxStore : RecoverableStore {

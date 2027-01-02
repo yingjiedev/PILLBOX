@@ -9,7 +9,9 @@ data class PillMonthReview(
     val today: LocalDate,
     val slots: List<PillSlot>,
 ) {
-    val recordedDays = slots.count { it.date <= today && it.log != null }
-    val unrecordedDays = slots.count { it.date <= today && it.log == null }
+    val takenDays = slots.count { it.date <= today && it.log != null }
+    val notTakenDays = slots.count { it.date <= today && it.notTaken }
+    val recordedDays = takenDays + notTakenDays
+    val unrecordedDays = slots.count { it.date <= today && !it.recorded }
     val futureDays = slots.count { it.date > today }
 }

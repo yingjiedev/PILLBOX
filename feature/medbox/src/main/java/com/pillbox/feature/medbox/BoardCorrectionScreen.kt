@@ -90,7 +90,7 @@ internal fun BoardCorrectionScreen(
     var failure by remember(board.id) { mutableStateOf<String?>(null) }
     val preview = (module.previewBoardCorrection(board.id, anchor, index) as? WriteResult.Ok)?.value
     val corrected = preview?.corrected
-    val count = module.boardView(null, today).slots.count { it.log != null }
+    val count = module.boardView(null, today).slots.count { it.recorded }
 
     fun save(change: BoardCorrection) {
         confirming = null

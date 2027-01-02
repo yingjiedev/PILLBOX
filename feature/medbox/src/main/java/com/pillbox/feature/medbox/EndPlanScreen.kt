@@ -144,7 +144,7 @@ internal fun EndPlanScreen(
             }
         }
         if (editing) {
-            val earliest = module.boardView(null, today).slots.lastOrNull { it.log != null }?.date ?: board.startDate
+            val earliest = module.boardView(null, today).slots.lastOrNull { it.recorded }?.date ?: board.startDate
             LastDateSheet(board.startDate, board.endDate, earliest, last, today, onDismiss = { editing = false }) {
                 last = it
                 error = null
