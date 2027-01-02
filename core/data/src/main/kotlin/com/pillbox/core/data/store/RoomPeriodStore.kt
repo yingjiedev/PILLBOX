@@ -40,6 +40,7 @@ class RoomPeriodStore(
     override fun retry() = queue.retry()
     override suspend fun awaitLoaded() = queue.awaitLoaded()
     suspend fun awaitPendingWrites() = queue.awaitPendingWrites()
+    suspend fun <R> duringRestore(block: suspend () -> R): R = queue.duringRestore(block)
 
     private suspend fun load() = PeriodRecords(
         periods = periods.periodsOverlapping(MIN_DATE, MAX_DATE).sortedBy { it.startDate },

@@ -49,27 +49,45 @@ class PillboxApplication : Application() {
         }
     }
 
+    internal val pillboxStore by lazy {
+        RoomPillboxStore(
+            boards = storage.boards,
+            logs = storage.medicationLogs,
+            reminderSettings = storage.reminderSettings,
+            clearAll = storage::clearMedicationData,
+            transaction = storage::writeSnapshot,
+            onWriteError = {
+                Log.e(TAG, "药盒存储操作失败")
+                TodayWidget.refresh(this)
+            },
+            onSaved = {
+                TodayWidget.refresh(this)
+                reminderCoordinator.refresh()
+                refillScheduler.refresh()
+            },
+        )
+    }
+
     /** 药盒写入与读取；首次访问时打开数据库并在后台加载快照。 */
     val pillbox: PillboxService by lazy {
         PillboxService(
             clock = medicationClock,
-            store = RoomPillboxStore(
-                boards = storage.boards,
-                logs = storage.medicationLogs,
-                reminderSettings = storage.reminderSettings,
-                clearAll = storage::clearMedicationData,
-                transaction = storage::writeSnapshot,
-                onWriteError = {
-                    Log.e(TAG, "药盒存储操作失败")
-                    TodayWidget.refresh(this)
-                },
-                onSaved = {
-                    TodayWidget.refresh(this)
-                    reminderCoordinator.refresh()
-                    refillScheduler.refresh()
-                },
-            ),
+            store = pillboxStore,
             onRemindersChanged = { reminderCoordinator.refresh() },
+        )
+    }
+
+    internal val periodStore by lazy {
+        RoomPeriodStore(
+            periods = storage.bleedingPeriods,
+            symptoms = storage.symptomDays,
+            amounts = storage.bleedingAmounts,
+            notes = storage.privateNotes,
+            commonSymptoms = storage.commonSymptoms,
+            endChecks = storage.endChecks,
+            clearAll = { storage.clearPeriodData() },
+            transaction = storage::writeSnapshot,
+            onWriteError = { Log.e(TAG, "经期存储操作失败") },
         )
     }
 
@@ -77,17 +95,7 @@ class PillboxApplication : Application() {
     val period: PeriodService by lazy {
         PeriodService(
             clock = medicationClock,
-            store = RoomPeriodStore(
-                periods = storage.bleedingPeriods,
-                symptoms = storage.symptomDays,
-                amounts = storage.bleedingAmounts,
-                notes = storage.privateNotes,
-                commonSymptoms = storage.commonSymptoms,
-                endChecks = storage.endChecks,
-                clearAll = { storage.clearPeriodData() },
-                transaction = storage::writeSnapshot,
-                onWriteError = { Log.e(TAG, "经期存储操作失败") },
-            ),
+            store = periodStore,
             // 只读服药状态：服药期间以实际记录为主，估算只作参考。
             medication = pillbox,
         )

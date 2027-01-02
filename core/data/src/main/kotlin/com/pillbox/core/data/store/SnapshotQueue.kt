@@ -39,6 +39,7 @@ internal class SnapshotQueue<T : Any>(
     private var job: Job? = null
     private var barrier: Task<T>? = Task(StorageState.LOAD_FAILED)
     private var latest: Task<T>? = null
+    private var restoring = false
 
     init { submit { } }
 
@@ -48,6 +49,25 @@ internal class SnapshotQueue<T : Any>(
 
     suspend fun awaitPendingWrites() {
         synchronized(lock) { job }?.join()
+    }
+
+    /** 冻结已保存的快照，避免导入期间有旧快照反写。提交后从同一数据库重新加载。 */
+    suspend fun <R> duringRestore(block: suspend () -> R): R {
+        synchronized(lock) {
+            check(!restoring && progress.value == StorageState.SAVED)
+            restoring = true
+            progress.value = StorageState.LOADING
+        }
+        var committed = false
+        try {
+            return block().also { committed = true }
+        } finally {
+            submit {
+                restoring = false
+                if (committed) barrier = Task(StorageState.LOAD_FAILED)
+            }
+            if (committed) awaitLoaded()
+        }
     }
 
     fun save(records: T): Boolean {
@@ -61,6 +81,7 @@ internal class SnapshotQueue<T : Any>(
     }
 
     fun clear() = submit {
+        check(!restoring)
         barrier = Task(StorageState.CLEAR_FAILED)
         latest = null
         publish()
@@ -84,6 +105,7 @@ internal class SnapshotQueue<T : Any>(
     }
 
     private fun publish() {
+        if (restoring) return
         val task = barrier ?: latest
         progress.value = when {
             task == null -> StorageState.SAVED

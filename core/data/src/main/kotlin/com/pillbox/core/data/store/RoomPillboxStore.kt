@@ -40,6 +40,7 @@ class RoomPillboxStore(
     override val storageState get() = queue.storageState
     override suspend fun awaitLoaded() = queue.awaitLoaded()
     suspend fun awaitPendingWrites() = queue.awaitPendingWrites()
+    suspend fun <R> duringRestore(block: suspend () -> R): R = queue.duringRestore(block)
     override fun save(records: PillboxRecords): Boolean {
         val previous = queue.records.value
         val removed = records.removedFrom(previous.boards)
