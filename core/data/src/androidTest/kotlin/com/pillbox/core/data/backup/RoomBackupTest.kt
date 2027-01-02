@@ -12,6 +12,7 @@ import com.pillbox.core.data.db.CommonSymptomEntity
 import com.pillbox.core.data.db.CommonSymptomPreferenceEntity
 import com.pillbox.core.data.db.EndCheckDeferralEntity
 import com.pillbox.core.data.db.FocusSessionEntity
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.MedicationLogEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
@@ -85,6 +86,61 @@ class RoomBackupTest {
 
     @After fun close() = db.close()
 
+    @Test fun restoringTagDirectoryNeverRelabelsAnOrphanAndRollsBackOnFailedSessionWrite() = runBlocking {
+        db.focusSessionDao().put(session.copy(tagId = "reading"))
+        val before = backup.snapshot(null)
+        assertNull(before.sessions.single().tagId)
+        val tag = FocusTagEntity("reading", "合成标签")
+        val imported = session.copy(id = "new", tagId = tag.id)
+        val file = BackupSnapshot(focusTags = listOf(tag), sessions = listOf(imported))
+        val incoming = BackupCodec.decode(BackupCodec.encode(file))
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL(
+            """CREATE TRIGGER abort_import BEFORE INSERT ON focus_sessions WHEN NEW.id = 'new'
+                BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END""",
+        )
+        try {
+            failure(BackupRestoreFailure.STORAGE) {
+                backup.restore(before, incoming, emptySet(), null)
+            }
+            assertTrue(db.focusTagDao().all().isEmpty())
+            assertEquals(listOf(session.copy(tagId = tag.id)), db.focusSessionDao().all())
+        } finally {
+            sqlite.execSQL("DROP TRIGGER abort_import")
+        }
+        val saved = backup.restore(before, incoming, emptySet(), null)
+        assertEquals(listOf(tag), db.focusTagDao().all())
+        assertEquals(setOf(session, imported), db.focusSessionDao().all().toSet())
+        assertEquals(saved, RoomBackup(db).restore(saved, incoming, emptySet(), null))
+        assertEquals(saved, BackupCodec.decode(BackupCodec.encode(saved)))
+    }
+
+    @Test fun directoryChangesInvalidatePreviewAndRestoredTagConflictsStaySeparate() = runBlocking {
+        val local = FocusTagEntity("reading", "合成旧称")
+        db.focusTagDao().replaceAll(listOf(local))
+        db.focusSessionDao().put(session.copy(tagId = local.id))
+        val before = backup.snapshot(null)
+        val incoming = BackupSnapshot(
+            focusTags = listOf(local.copy(name = "合成外部")),
+            sessions = listOf(session.copy(id = "new", tagId = local.id)),
+        )
+        val renamed = local.copy(name = "合成本机")
+        db.focusTagDao().replaceAll(listOf(renamed))
+        failure(BackupRestoreFailure.LOCAL_CHANGED) {
+            backup.restore(before, incoming, emptySet(), null)
+        }
+        val saved = backup.restore(backup.snapshot(null), incoming, emptySet(), null)
+        val tags = saved.focusTags.associateBy { it.id }
+        val records = saved.sessions.associateBy { it.id }
+        assertEquals(2, tags.size)
+        assertEquals(renamed, tags[local.id])
+        assertEquals(local.id, records.getValue(session.id).tagId)
+        val changed = requireNotNull(records.getValue("new").tagId)
+        assertTrue(changed != local.id)
+        assertEquals("合成外部", tags.getValue(changed).name)
+        assertEquals(saved, backup.restore(saved, incoming, emptySet(), null))
+    }
+
     @Test fun legacyRowsUseDefaultsAndUnsupportedPayloadVersionsDoNotChangeData() = runBlocking {
         // 旧记录没有截止日、目标时长、提示设置或今日卡片偏好。
         db.boardDao().insert(board)
@@ -98,7 +154,7 @@ class RoomBackupTest {
         assertTrue(before.deferrals.isEmpty())
         val bytes = BackupCodec.encode(before)
         assertEquals(before, BackupCodec.decode(bytes))
-        for (unsupported in listOf(0, 3)) {
+        for (unsupported in listOf(0, 4)) {
             bytes[7] = unsupported.toByte()
             assertTrue(runCatching { BackupCodec.decode(bytes) }.exceptionOrNull() is IllegalArgumentException)
         }

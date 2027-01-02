@@ -40,12 +40,14 @@ import com.pillbox.core.designsystem.component.PillboxButtonStyle
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusTag
 import com.pillbox.core.model.focus.FocusTodaySummary
 
 @Composable
 internal fun TodaySessionsCard(
     sessions: List<FocusSession>,
     summary: FocusTodaySummary,
+    tags: List<FocusTag>,
     onViewHistory: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
@@ -66,7 +68,7 @@ internal fun TodaySessionsCard(
             val visible = if (expanded) ordered else ordered.takeLast(3)
             visible.forEach { session ->
                 val active = summary.running?.takeIf { it.id == session.id }
-                SessionRow(session, active?.elapsedSeconds ?: session.activeSeconds)
+                SessionRow(session, active?.elapsedSeconds ?: session.activeSeconds, tags.resolveTag(session.tagId))
             }
             if (ordered.size > 3) {
                 TextButton(onClick = { expanded = !expanded }) {
@@ -125,7 +127,7 @@ private fun TodaySessionsHeader(summary: FocusTodaySummary, onViewHistory: () ->
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionRow(session: FocusSession, seconds: Int) {
+private fun SessionRow(session: FocusSession, seconds: Int, tag: FocusTag?) {
     val start = session.displayStartedAt?.let { formatClock(it, session.offsetMinutes) }
     val end = session.displayEndedAt?.let { formatClock(it, session.offsetMinutes) }
     val cancelled = session.status == FocusStatus.CANCELLED
@@ -159,6 +161,7 @@ private fun SessionRow(session: FocusSession, seconds: Int) {
                 )
             }
         }
+        if (tag != null) SessionTagLabel(tag, "tag-today-${session.id}")
         if (session.status != FocusStatus.COMPLETED) {
             Text(statusText(session), style = style, color = color, modifier = Modifier.padding(horizontal = 8.dp))
         }

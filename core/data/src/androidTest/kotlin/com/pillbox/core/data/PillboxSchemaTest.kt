@@ -166,6 +166,46 @@ class PillboxSchemaTest {
     }
 
     @Test
+    fun v1ThroughV10PreserveAllDomainsAndDoNotInventTags() {
+        for (from in 1..10) verifyAllDomainsMigration(from, to = 11)
+    }
+
+    @Test
+    fun interruptedTagMigrationRollsBackAndKeepsManualAndRunningSessionsOnRetry() {
+        val original = helper.createDatabase(TEST_DB, 10).use { db ->
+            db.execSQL(
+                """INSERT INTO focus_sessions
+                   (id, date, started_at, offset_minutes, ended_at, active_seconds, status, paused,
+                    target_seconds, boot_count, deadline_nanos, manual)
+                   VALUES ('timer', '2026-12-31', 1798723200000, 480, 1798724700000, 1500, 'COMPLETED', 0, 1500, NULL, NULL, 0),
+                          ('manual', '2026-12-31', 1798790400000, 480, NULL, 600, 'COMPLETED', 0, NULL, NULL, NULL, 1),
+                          ('running', '2027-01-01', 1798790400000, 480, NULL, 17, 'RUNNING', 0, 60, 5, 67000000000, 0)""",
+            )
+            snapshot(db, "focus_sessions", "id")
+        }
+        var reachedUpdate = false
+        val interrupted = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_10_11.migrate(db)
+                db.execSQL("UPDATE focus_sessions SET tag_id='sample', manual=0, active_seconds=0")
+                db.execSQL("DELETE FROM focus_tags")
+                reachedUpdate = true
+                error("模拟标签迁移中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 11, true, interrupted) }.isFailure)
+        assertTrue(reachedUpdate)
+        helper.runMigrationsAndValidate(TEST_DB, 11, true, *PillboxMigrations.ALL).use { db ->
+            assertEquals(original, snapshot(db, "focus_sessions", "id", original.columns))
+            verifyDefaultFocusTags(db)
+            assertEquals(
+                List(original.rows.size) { listOf(null) },
+                snapshot(db, "focus_sessions", "id", listOf("tag_id")).rows,
+            )
+        }
+    }
+
+    @Test
     fun interruptedManualFocusMigrationRollsBackFlagAndRetriesWithoutChangingSessions() {
         val original = helper.createDatabase(TEST_DB, 9).use { db ->
             db.execSQL(
@@ -400,6 +440,13 @@ class PillboxSchemaTest {
 
     private data class Snapshot(val columns: List<String>, val rows: List<List<String?>>)
 
+    private fun verifyDefaultFocusTags(db: SupportSQLiteDatabase) {
+        assertEquals(
+            listOf(listOf("reading", "阅读"), listOf("study", "学习"), listOf("work", "工作")),
+            snapshot(db, "focus_tags", "id", listOf("id", "name")).rows,
+        )
+    }
+
     private fun snapshot(db: SupportSQLiteDatabase, table: String, order: String, columns: List<String>? = null): Snapshot {
         val projection = columns?.joinToString(", ") { "`$it`" } ?: "*"
         return db.query("SELECT $projection FROM $table ORDER BY $order").use { cursor ->
@@ -524,6 +571,13 @@ class PillboxSchemaTest {
                 assertEquals(
                     listOf(listOf("0"), listOf("0")),
                     snapshot(db, "focus_sessions", "id", listOf("manual")).rows,
+                )
+            }
+            if (to >= 11 && from < 11) {
+                verifyDefaultFocusTags(db)
+                assertEquals(
+                    listOf(listOf(null), listOf(null)),
+                    snapshot(db, "focus_sessions", "id", listOf("tag_id")).rows,
                 )
             }
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }

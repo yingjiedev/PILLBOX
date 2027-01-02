@@ -140,6 +140,9 @@ internal fun BackupReview(
                                 InventoryRow(EntrySymbol.Period, "经期", preview.period, large)
                                 HorizontalDivider(color = PillboxColor.Divider)
                                 InventoryRow(EntrySymbol.Focus, "专注", preview.focus, large)
+                                if (preview.addedFocusTags > 0) {
+                                    Text("将新增 ${preview.addedFocusTags} 个专注标签", style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }

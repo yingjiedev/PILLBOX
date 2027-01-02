@@ -3,6 +3,7 @@ package com.pillbox.core.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomFocusStore
@@ -60,6 +61,52 @@ class PillboxStorageClearTest {
         storage?.close()
         storage = null
         context.deleteDatabase(PillboxDatabase.NAME)
+    }
+
+    @Test
+    fun tagDirectoryCanBeEmptyAndOnlyFocusOrAllClearRestoresPresets() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val presets = listOf(
+            FocusTagEntity("reading", "阅读"),
+            FocusTagEntity("study", "学习"),
+            FocusTagEntity("work", "工作"),
+        )
+        val created = PillboxStorage.create(context, scheduler)
+        storage = created
+        assertEquals(presets, created.focusTags.all())
+        val original = FocusTagEntity("custom", "合成标签")
+        val entry = SampleData.baseFocusSession().copy(tagId = original.id)
+        created.focusTags.replaceAll(listOf(original))
+        created.focusSessions.upsertSession(entry)
+        assertTrue(runCatching {
+            created.focusTags.replaceAll(listOf(presets.first(), presets.first().copy(name = "重复标识")))
+        }.isFailure)
+        assertEquals(listOf(original), created.focusTags.all())
+        val renamed = original.copy(name = "合成新标签")
+        created.focusTags.replaceAll(listOf(renamed))
+        created.dataOwner.clear(DataClearScope.MEDBOX)
+        created.dataOwner.clear(DataClearScope.PERIOD)
+        assertEquals(listOf(renamed), created.focusTags.all())
+        assertEquals(listOf(entry), created.focusSessions.allSessions())
+        created.focusTags.replaceAll(emptyList())
+        created.close()
+
+        val reopened = PillboxStorage.create(context, scheduler)
+        storage = reopened
+        assertTrue(reopened.focusTags.all().isEmpty())
+        assertEquals(listOf(entry), reopened.focusSessions.allSessions())
+        reopened.dataOwner.clear(DataClearScope.FOCUS)
+        assertEquals(presets, reopened.focusTags.all())
+        assertTrue(reopened.focusSessions.allSessions().isEmpty())
+        reopened.focusTags.replaceAll(listOf(original))
+        reopened.focusSessions.upsertSession(entry)
+        reopened.dataOwner.clearAll()
+        reopened.close()
+
+        val clean = PillboxStorage.create(context, scheduler)
+        storage = clean
+        assertEquals(presets, clean.focusTags.all())
+        assertTrue(clean.focusSessions.allSessions().isEmpty())
     }
 
     @Test

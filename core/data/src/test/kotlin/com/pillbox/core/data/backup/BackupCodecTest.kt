@@ -8,6 +8,7 @@ import com.pillbox.core.data.db.CommonSymptomEntity
 import com.pillbox.core.data.db.CommonSymptomPreferenceEntity
 import com.pillbox.core.data.db.EndCheckDeferralEntity
 import com.pillbox.core.data.db.FocusSessionEntity
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.MedicationLogEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PrivateNoteEntity
@@ -101,7 +102,8 @@ class BackupCodecTest {
             putInt(0) // 四个 0 字节，分别表示无指针、提醒关闭、无时间、无卡片偏好。
         }.array()
         assertEquals(BackupSnapshot(), BackupCodec.decode(fixture))
-        assertArrayEquals(fixture.withInt(4, 2), BackupCodec.encode(BackupSnapshot()))
+        assertEquals(BackupSnapshot(), BackupCodec.decode(fixture.withInt(4, 2)))
+        assertArrayEquals(fixture.withInt(4, 3) + ByteArray(4), BackupCodec.encode(BackupSnapshot()))
         val hidden = BackupSnapshot(cards = "", threshold = 0)
         assertEquals(hidden, BackupCodec.decode(BackupCodec.encode(hidden)))
     }
@@ -135,7 +137,56 @@ class BackupCodecTest {
         assertEquals(decoded, BackupCodec.decode(BackupCodec.encode(decoded)))
     }
 
-    @Test fun v2ManualRowsKeepChosenDatesAndSubmissionMetadataWithoutInventingAnEnd() {
+    @Test fun fixedV2ManualFixtureHasNoTagOrDirectoryAndCanBeReexported() {
+        val bytes = ByteBuffer.allocate(106).apply {
+            put("PBXC".encodeToByteArray()).putInt(2)
+            repeat(9) { putInt(0) }
+            putInt(8).putInt(0).putInt(1)
+            put(1.toByte())
+            putInt(3).put("old".encodeToByteArray())
+            putInt(0).putLong(3600).putInt(0).putInt(0)
+            putInt(60).putInt(9).put("COMPLETED".encodeToByteArray())
+            put(0.toByte()).putInt(0)
+        }.array()
+        val manual = FocusSessionEntity(
+            "old", LocalDate.ofEpochDay(0), Instant.ofEpochSecond(3600), 0, null, 60,
+            FocusStatus.COMPLETED, manual = true,
+        )
+        val restored = BackupCodec.decode(bytes)
+        assertEquals(BackupSnapshot(sessions = listOf(manual)), restored)
+        assertEquals(restored, BackupCodec.decode(BackupCodec.encode(restored)))
+    }
+
+    @Test fun v3RoundTripsTagsAndDropsMissingReferencesWithoutDisclosingNames() {
+        val tag = FocusTagEntity("reading", "🌙".repeat(16))
+        val custom = FocusTagEntity("77e79d1d-8e5a-42bd-9f88-803cf5d6b058", "合成标签")
+        val timed = session.copy(tagId = tag.id)
+        val manual = session.copy(id = "m", manual = true, endedAt = null, targetSeconds = null, tagId = custom.id)
+        val source = BackupSnapshot(sessions = listOf(timed, manual), focusTags = listOf(tag, custom))
+        val bytes = BackupCodec.encode(source)
+        assertEquals(3, ByteBuffer.wrap(bytes).getInt(4))
+        assertEquals(source, BackupCodec.decode(bytes))
+        assertFalse(source.toString().contains(custom.name))
+        assertFalse(custom.toString().contains(custom.name))
+        val deleted = source.copy(focusTags = listOf(tag))
+        assertEquals(listOf(timed, manual.copy(tagId = null)), BackupCodec.decode(BackupCodec.encode(deleted)).sessions)
+        val invalidTags = listOf(
+            listOf(tag, tag), listOf(tag, custom.copy(name = tag.name)),
+            listOf(tag.copy(name = "Read"), custom.copy(name = "read")),
+            listOf(tag.copy(id = "unknown")), listOf(tag.copy(name = " 无效")),
+            listOf(tag.copy(name = "全部")), listOf(tag.copy(name = "无标签")),
+            listOf(tag.copy(name = "换\n行")), listOf(tag.copy(name = tag.name + "a")),
+        )
+        for (tags in invalidTags) reject(source.copy(focusTags = tags))
+        val bad = bytes.clone()
+        // 标签目录最后一个名称之后仅有 4 个设置标志。控制符即使是合法 UTF-8 也应拒绝。
+        bad[bad.size - 4 - custom.name.encodeToByteArray().size] = 0
+        val error = invalid { BackupCodec.decode(bad) }
+        assertFalse(error.message.orEmpty().contains(custom.name))
+        assertNull(error.cause)
+    }
+
+    @Test fun manualRowsKeepChosenDatesAndSubmissionMetadataWithoutInventingAnEnd() {
         val manual = session.copy(
             id = "manual", date = day.minusDays(1), endedAt = null, activeSeconds = 60, targetSeconds = null, manual = true,
         )
@@ -143,7 +194,7 @@ class BackupCodecTest {
         val edited = manual.copy(id = "moved", date = day.plusDays(2), activeSeconds = 86_400)
         val source = BackupSnapshot(sessions = listOf(manual, session, edited))
         val bytes = BackupCodec.encode(source)
-        assertEquals(2, ByteBuffer.wrap(bytes).getInt(4))
+        assertEquals(3, ByteBuffer.wrap(bytes).getInt(4))
         assertEquals(source, BackupCodec.decode(bytes))
         // 头部及列表长度之后的首字节是第一条专注记录的 manual 标志。
         invalid { BackupCodec.decode(bytes.clone().also { it[56] = 2 }) }
@@ -166,10 +217,10 @@ class BackupCodecTest {
         assertArrayEquals(BackupCodec.encode(full.copy(sessions = emptyList())), BackupCodec.encode(active))
         invalid { BackupCodec.validate(active) }
         val bytes = BackupCodec.encode(BackupSnapshot(sessions = listOf(session)))
-        // 会话末尾为状态名称、目标存在标志及秒数，再跟四个空设置标志。
-        val status = bytes.size - 9 - "COMPLETED".length
+        // 状态名称后有目标存在标志及秒数、无标签标志、空目录长度与四个设置标志。
+        val status = bytes.size - 14 - "COMPLETED".length
         val forged = bytes.copyOfRange(0, status - 4) +
-            ByteBuffer.allocate(4).putInt(7).array() + "RUNNING".encodeToByteArray() + bytes.takeLast(9).toByteArray()
+            ByteBuffer.allocate(4).putInt(7).array() + "RUNNING".encodeToByteArray() + bytes.takeLast(14).toByteArray()
         invalid { BackupCodec.decode(forged) }
         for (bad in listOf(
             session.copy(endedAt = null), session.copy(activeSeconds = -1), session.copy(targetSeconds = 0),
@@ -181,7 +232,7 @@ class BackupCodecTest {
     @Test fun rejectsObsoleteOrUnknownVersionsTruncationTrailingBytesAndIllegalLengths() {
         val bytes = BackupCodec.encode(BackupSnapshot())
         for (length in bytes.indices) invalid { BackupCodec.decode(bytes.copyOf(length)) }
-        for (version in listOf(0, -1, 3, 9)) invalid { BackupCodec.decode(bytes.withInt(4, version)) }
+        for (version in listOf(0, -1, 4, 9)) invalid { BackupCodec.decode(bytes.withInt(4, version)) }
         invalid { BackupCodec.decode(bytes.withInt(0, 0)) }
         invalid { BackupCodec.decode(bytes + byteArrayOf(0)) }
         for (count in listOf(-1, 150_001, Int.MAX_VALUE)) invalid { BackupCodec.decode(bytes.withInt(8, count)) }
@@ -270,8 +321,8 @@ class BackupCodecTest {
         invalid { BackupCodec.decode(ByteArray(BackupCodec.MAX_PLAINTEXT_BYTES + 1)) }
         val body = "a".repeat(1024 * 1024)
         val notes = List(16) { PrivateNoteEntity(day.plusDays(it.toLong()), body) }
-        // 空结构 60 字节，每条备注另占 8 字节的日期和长度。
-        val exact = notes.dropLast(1) + PrivateNoteEntity(day.plusDays(15), body.dropLast(60 + 8 * 16))
+        // V3 空结构 64 字节，每条备注另占 8 字节的日期和长度。
+        val exact = notes.dropLast(1) + PrivateNoteEntity(day.plusDays(15), body.dropLast(64 + 8 * 16))
         BackupCodec.validate(BackupSnapshot(notes = exact))
         reject(BackupSnapshot(notes = notes))
     }

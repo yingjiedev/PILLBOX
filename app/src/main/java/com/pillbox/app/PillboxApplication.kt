@@ -115,18 +115,22 @@ class PillboxApplication : Application() {
             clearScope = { scope, clear ->
                 val medication = scope.includes(DataClearScope.MEDBOX)
                 val timer = scope.includes(DataClearScope.FOCUS)
+                suspend fun clearRecords() {
+                    if (timer) focusTags.duringReplacement { focusGoals.clearWithRecords(scope, clear) }
+                    else clear()
+                }
                 suspend fun clearSelected() {
                     try {
                         if (timer) focusNotifications.setClearing(true)
                         if (!medication) {
-                            focusGoals.clearWithRecords(scope, clear)
+                            clearRecords()
                             return
                         }
                         var deleted = false
                         try {
                             TodayWidget.beginClear(this@PillboxApplication)
                             withContext(Dispatchers.IO) { refillScheduler.beginClear() }
-                            focusGoals.clearWithRecords(scope, clear)
+                            clearRecords()
                             deleted = true
                         } catch (failure: DataResetFailedException) {
                             deleted = true
@@ -166,6 +170,7 @@ class PillboxApplication : Application() {
         )
     }
 
+    internal val focusTags by lazy { RoomFocusTags(storage.focusTags) }
     internal val focusGoals by lazy { FocusGoalPreferences(this) }
     internal val focusTimer by lazy { FocusTimerNotification(this) }
     val focusNotifications by lazy { FocusNotifications(this) }

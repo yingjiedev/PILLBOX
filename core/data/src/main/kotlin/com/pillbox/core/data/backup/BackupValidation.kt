@@ -3,12 +3,15 @@ package com.pillbox.core.data.backup
 import com.pillbox.core.data.db.AppSettingsEntity
 import com.pillbox.core.data.db.toDomain
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusTag
 import com.pillbox.core.model.focus.MANUAL_FOCUS_MINUTES
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.CommonSymptom
 import com.pillbox.core.model.period.END_CHECK_THRESHOLDS
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.TreeSet
+import java.util.UUID
 
 /** 长度、日期、字符及枚举值已在编解码时验证。这里检查表间关系和产品状态。 */
 internal fun BackupSnapshot.validateRelations() {
@@ -21,6 +24,7 @@ internal fun BackupSnapshot.validateRelations() {
     }
     validateBoards()
     validatePeriods()
+    validateFocusTags()
     requireUnique(sessions) { it.id }
     for (session in sessions) {
         require(!session.paused && session.bootCount == null && session.deadlineNanos == null)
@@ -38,6 +42,18 @@ internal fun BackupSnapshot.validateRelations() {
         val offset = ZoneOffset.ofTotalSeconds(session.offsetMinutes * 60)
         require(session.startedAt.atOffset(offset).toLocalDate() == session.date)
         // 用户可更正时长，墙钟也可回拨。不能以目标秒数或起止差重算实际累计秒数。
+    }
+}
+
+private fun BackupSnapshot.validateFocusTags() {
+    requireUnique(focusTags) { it.id }
+    // 对每项复用输入规则，同名检查集中处理，避免大目录逐项扫描所有前序名称。
+    val names = TreeSet(String.CASE_INSENSITIVE_ORDER)
+    for (tag in focusTags) {
+        require(tag.id == "reading" || tag.id == "study" || tag.id == "work" ||
+            UUID.fromString(tag.id).toString() == tag.id)
+        require(tag.name == tag.name.trim() && FocusTag.validationError(tag.name, emptyList()) == null)
+        require(names.add(tag.name))
     }
 }
 

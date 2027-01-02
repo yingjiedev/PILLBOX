@@ -60,6 +60,8 @@ import com.pillbox.core.designsystem.component.LocalDayPicker
 import com.pillbox.core.designsystem.component.PillboxButton
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.RecordId
+import com.pillbox.core.model.focus.FocusTag
+import com.pillbox.core.model.focus.FocusTagStore
 import com.pillbox.core.model.focus.MANUAL_FOCUS_MINUTES
 import java.time.LocalDate
 
@@ -83,12 +85,15 @@ internal fun ManualFocusForm(
     initialDate: LocalDate,
     today: LocalDate,
     onCancel: () -> Unit,
-    onSave: (requestId: String, date: LocalDate, minutes: Int) -> String?,
+    tags: List<FocusTag>,
+    tagStore: FocusTagStore,
+    onSave: (requestId: String, date: LocalDate, minutes: Int, tagId: String?) -> String?,
     onSaved: (LocalDate) -> Unit,
 ) {
     val requestId = remember(initialDate) { RecordId.newId() }
     var date by remember(requestId) { mutableStateOf(initialDate) }
     var picking by remember(requestId) { mutableStateOf<LocalDate?>(null) }
+    var tagId by remember(requestId) { mutableStateOf<String?>(null) }
     var input by remember(requestId) { mutableStateOf(DEFAULT_MINUTES.toString()) }
     var failure by remember(requestId) { mutableStateOf<String?>(null) }
     val minutes = input.toIntOrNull()?.takeIf { input.all(Char::isDigit) }
@@ -151,6 +156,10 @@ internal fun ManualFocusForm(
             singleLine = true,
             isError = !valid,
         )
+        FocusTagPicker("manual", tags, tagStore, tagId) {
+            tagId = it
+            failure = null
+        }
         val error = when {
             !valid -> "请输入 1 至 ${MANUAL_FOCUS_MINUTES.last} 之间的整数分钟。"
             date > today -> "归属日期不能晚于今天。"
@@ -173,7 +182,7 @@ internal fun ManualFocusForm(
             onClick = {
                 if (minutes != null && valid && date <= today) {
                     focus.clearFocus()
-                    failure = onSave(requestId, date, minutes)
+                    failure = onSave(requestId, date, minutes, tags.resolveTag(tagId)?.id)
                     if (failure == null) onSaved(date)
                 }
             },

@@ -50,12 +50,15 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusSessionEdit
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusTag
+import com.pillbox.core.model.focus.FocusTagStore
 import com.pillbox.core.model.focus.RunningSession
 import java.time.LocalDate
 
 @Composable
 internal fun ReviewSessions(
     sessions: List<FocusSession>,
+    tags: List<FocusTag>,
     running: RunningSession?,
     monthly: Boolean,
     firstSession: BringIntoViewRequester,
@@ -76,6 +79,7 @@ internal fun ReviewSessions(
             if (index > 0) HorizontalDivider(color = PillboxColor.Divider)
             ReviewSession(
                 session = session,
+                tag = tags.resolveTag(session.tagId),
                 seconds = running?.takeIf { it.id == session.id }?.elapsedSeconds ?: session.activeSeconds,
                 monthly = monthly,
                 onEdit = { onEdit(session) },
@@ -90,6 +94,7 @@ internal fun ReviewSessions(
 @Composable
 private fun ReviewSession(
     session: FocusSession,
+    tag: FocusTag?,
     seconds: Int,
     monthly: Boolean,
     onEdit: () -> Unit,
@@ -118,7 +123,9 @@ private fun ReviewSession(
             Modifier.weight(1f).padding(vertical = 6.dp)
                 .then(if (session.manual) Modifier.testTag("manual-review-record") else Modifier)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = listOfNotNull(range, duration, target, status ?: "已完成").joinToString("，")
+                    contentDescription = listOfNotNull(
+                        range, duration, target, status ?: "已完成", tag?.let { "标签，${it.name}" },
+                    ).joinToString("，")
                 },
         ) {
             FlowRow(
@@ -140,14 +147,18 @@ private fun ReviewSession(
                 }
                 Text(duration, style = style, color = PillboxColor.OnSurfaceVariant)
             }
-            if (status != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        status,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PillboxColor.OnSurfaceMuted,
-                    )
-                    if (target != null) Text(target, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
+            if (status != null || tag != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (tag != null) SessionTagLabel(tag, "tag-review-${session.id}")
+                    if (status != null) {
+                        Text(status, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
+                        if (target != null) {
+                            Text(target, style = MaterialTheme.typography.bodySmall, color = PillboxColor.OnSurfaceMuted)
+                        }
+                    }
                 }
             }
         }
@@ -191,15 +202,18 @@ private fun ReviewSession(
 /**
  * 更正会话的对话框。
  *
- * 只开放归属日与累计时长两项；运行中与已取消的会话没有更正入口。
+ * 可改归属日、累计时长和标签。运行中与已取消的会话没有更正入口。
  */
 @Composable
 fun SessionEditorDialog(
     session: FocusSession,
     maxDate: LocalDate,
+    tags: List<FocusTag>,
+    tagStore: FocusTagStore,
     onClose: () -> Unit,
     onSave: (FocusSessionEdit) -> Unit,
 ) {
+    var tagId by rememberSaveable(session.id) { mutableStateOf(session.tagId) }
     var dateText by rememberSaveable(session.id) { mutableStateOf(session.date.toString()) }
     // 时长按分钟取整显示；用户没改这一项时保留原有秒数，不把不足一分钟的余数抹掉。
     val originalMinutes = session.activeSeconds / 60
@@ -242,6 +256,7 @@ fun SessionEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                 )
+                FocusTagPicker("edit", tags, tagStore, tagId) { tagId = it }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -262,6 +277,8 @@ fun SessionEditorDialog(
                         FocusSessionEdit(
                             id = session.id,
                             date = date!!,
+                            tagId = tags.resolveTag(tagId)?.id,
+                            changeTag = true,
                             activeSeconds = if (minutes == originalMinutes) {
                                 session.activeSeconds
                             } else {

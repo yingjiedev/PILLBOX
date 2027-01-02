@@ -65,6 +65,9 @@ import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusGoal
 import com.pillbox.core.model.focus.FocusGoalStore
+import com.pillbox.core.model.focus.FocusMonthlyStats
+import com.pillbox.core.model.focus.FocusTagStore
+import com.pillbox.core.model.focus.FocusWeeklyStats
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
@@ -127,6 +130,7 @@ fun PillboxApp(
     onRefillHandled: () -> Unit = {},
     refillPanel: (@Composable (PillBoard, () -> Unit) -> Unit)? = null,
     focusGoalStore: FocusGoalStore? = null,
+    focusTagStore: FocusTagStore? = null,
 ) {
     val navController = rememberNavController()
     val reminderState = reminder?.let { rememberReminderUiState(it) }
@@ -155,6 +159,7 @@ fun PillboxApp(
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
     val appContext = LocalContext.current.applicationContext
+    val tagStore = focusTagStore ?: (appContext as PillboxApplication).focusTags
     val goalStore = focusGoalStore ?: (appContext as PillboxApplication).focusGoals
     val dailyGoal by goalStore.goal.collectAsState()
     val cardPreferences = remember(appContext) { TodayCardPreferences(appContext) }
@@ -433,7 +438,7 @@ fun PillboxApp(
                     tabPage(PillboxRoute.FOCUS) {
                         key(dataGeneration.intValue) {
                             if (focusReady) FocusDestination(
-                                focus, today, onCountdownStarted, alertSettings, dailyGoal, goalStore::save,
+                                focus, today, onCountdownStarted, alertSettings, dailyGoal, goalStore::save, tagStore,
                             )
                         }
                     }
@@ -518,7 +523,12 @@ private fun FocusDestination(
     alertSettings: @Composable () -> Unit,
     dailyGoal: FocusGoal,
     onSaveGoal: suspend (FocusGoal) -> Boolean,
+    tagStore: FocusTagStore,
 ) {
+    val tags by tagStore.tags.collectAsState()
+    LaunchedEffect(tagStore) { if (tagStore is RoomFocusTags) tagStore.reload() }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val tagFilter = selectedTag?.takeIf { id -> id.isEmpty() || tags.any { it.id == id } }
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -530,12 +540,13 @@ private fun FocusDestination(
     val revision by focus.version.collectAsState(0)
     val summary = remember(focus, today, tick, revision) { focus.todaySummary() }
     val sessions = remember(focus, today, revision) { focus.sessionsOn(today) }
-    val week = remember(focus, review.weekStart, revision) { focus.weekSummary(review.weekStart) }
-    val month = remember(focus, review.month, revision) { focus.monthSummary(review.month) }
-    val historyDates = remember(focus, revision) { focus.sessionDates() }
+    val records = remember(focus, revision, tags, tagFilter) { focus.reviewSessions(tags, tagFilter) }
+    val week = remember(records, review.weekStart) { FocusWeeklyStats.summarize(records, review.weekStart) }
+    val month = remember(records, review.month) { FocusMonthlyStats.summarize(records, review.month) }
+    val historyDates = remember(records) { records.map { it.date }.distinct().sortedDescending() }
     val historyDate = review.selectedDate(historyDates)
-    val historySessions = remember(focus, historyDate, revision) {
-        historyDate?.let(focus::sessionsOn).orEmpty()
+    val historySessions = remember(records, historyDate) {
+        records.filter { it.date == historyDate }.sortedBy { it.startedAt }
     }
 
     // 只有运行中才每秒刷新累计秒数；暂停或空闲时不空转。
@@ -569,8 +580,12 @@ private fun FocusDestination(
         historyDates = historyDates,
         historyDate = historyDate,
         historySessions = historySessions,
-        onStart = { seconds ->
-            val result = if (seconds == null) focus.startFree() else focus.start(seconds)
+        tags = tags,
+        tagStore = tagStore,
+        tagFilter = tagFilter,
+        onTagFilter = { selectedTag = it },
+        onStart = { seconds, tagId ->
+            val result = if (seconds == null) focus.startFree(tagId) else focus.start(seconds, tagId)
             handle(result)
             if (seconds != null && result is WriteResult.Ok) onCountdownStarted()
             result is WriteResult.Ok
@@ -579,8 +594,8 @@ private fun FocusDestination(
         onResume = { handle(focus.resume(it)) },
         onFinish = { handle(focus.finish(it)) },
         onCancel = { handle(focus.cancel(it)) },
-        onAddManual = { requestId, date, minutes ->
-            val result = focus.addManual(requestId, date, minutes)
+        onAddManual = { requestId, date, minutes, tagId ->
+            val result = focus.addManual(requestId, date, minutes, tagId)
             errorMessage = null
             (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
         },
@@ -592,6 +607,8 @@ private fun FocusDestination(
     editing?.let { session ->
         SessionEditorDialog(
             session = session,
+            tags = tags,
+            tagStore = tagStore,
             maxDate = today,
             onClose = { editing = null },
             onSave = { edit ->

@@ -80,9 +80,10 @@ class RoomBackup(private val db: PillboxDatabase) {
             threshold = db.endCheckDao().threshold() ?: 8,
             deferrals = db.endCheckDao().deferrals().sortedBy { it.periodId },
             sessions = sessions.sortedBy { it.id },
+            focusTags = db.focusTagDao().all(),
             settings = db.settingsDao().current() ?: AppSettingsEntity(),
             cards = cards,
-        )
+        ).withoutMissingTags()
     }
 
     /** 只写差异。绝不清库重建，未纳入本次导入的历史行原样保留。 */
@@ -127,6 +128,15 @@ class RoomBackup(private val db: PillboxDatabase) {
         if (old.preferences.isEmpty() && target.preferences.isNotEmpty()) {
             db.commonSymptomDao().putPreferences(target.preferences)
         }
+        if (old.focusTags != target.focusTags) {
+            // 先解除仅在磁盘上残留的失效引用，以免新导入的目录项把旧的无标签会话重新归类。
+            val added = target.focusTags.mapTo(hashSetOf()) { it.id }
+            old.focusTags.forEach { added.remove(it.id) }
+            for (row in db.focusSessionDao().all()) {
+                if (row.tagId != null && row.tagId in added) db.focusSessionDao().put(row.copy(tagId = null))
+            }
+            db.focusTagDao().replaceAll(target.focusTags)
+        }
         val sessions = old.sessions.toHashSet()
         for (row in target.sessions) if (row !in sessions) db.focusSessionDao().put(row)
         if (target.settings != old.settings) db.settingsDao().put(target.settings)
@@ -157,6 +167,7 @@ private fun BackupSnapshot.sameContents(other: BackupSnapshot): Boolean =
         amounts.sameRows(other.amounts) { it.date } &&
         symptoms.sameRows(other.symptoms) { it.date } &&
         sessions.sameRows(other.sessions) { it.id } &&
+        focusTags.sameRows(other.focusTags) { it.id } &&
         notes.sameRows(other.notes, ::sameNote) { it.date } &&
         common.sameRows(other.common, ::sameSymptom) { it.date to it.symptom } &&
         preferences.sameRows(other.preferences, ::samePreference) { it.symptom } &&

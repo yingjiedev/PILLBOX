@@ -69,6 +69,7 @@ class ClearDataScreenTest {
         tag("retained").assert(hasText("药盒、专注", substring = true))
         capture("period")
         option(FOCUS).performClick().assertIsSelected()
+        tag("impact").assert(hasText("恢复预设标签", substring = true))
         tag("impact").assert(hasText("停止正在计时", substring = true))
         tag("impact").assert(hasText("取消结束提醒", substring = true))
         tag("retained").assert(hasText("服药和备药提醒", substring = true))

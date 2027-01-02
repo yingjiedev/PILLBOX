@@ -79,7 +79,9 @@ internal class BackupTransfer(private val app: PillboxApplication) {
                 saved = app.pillboxStore.duringRestore {
                     app.periodStore.duringRestore {
                         app.focusStore.duringRestore {
-                            storage.restore(draft.local, draft.incoming, chosen, cards())
+                            app.focusTags.duringReplacement {
+                                storage.restore(draft.local, draft.incoming, chosen, cards())
+                            }
                         }
                     }
                 }

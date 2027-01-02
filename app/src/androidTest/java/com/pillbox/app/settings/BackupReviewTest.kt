@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -72,7 +73,8 @@ class BackupReviewTest {
 
     @Test
     fun choicesAreIndependentAndImportRequiresFinalConfirmation() {
-        open()
+        open(preview.copy(addedFocusTags = 2))
+        compose.onNodeWithText("将新增 2 个专注标签").performScrollTo().assertIsDisplayed()
         capture()
         option("local-0").assertIsSelected().assertContentDescriptionEquals("2027年1月21日，出血量，本机，少量")
         option("backup-0").assertIsNotSelected().performClick()
@@ -177,7 +179,8 @@ class BackupReviewTest {
     fun incompatibleBoardWarningAlsoAppearsAtConfirmationAndBackDoesNotImport() {
         val warning = "药板计划日期重叠。本次保留本机药盒，跳过备份中的全部药板和服药记录。"
         open(preview.copy(medicationWarning = warning, conflicts = emptyList(), addedCount = 20, skippedCount = 25))
-        compose.onNodeWithText(warning).performScrollTo().assertIsDisplayed()
+        tag("list").performScrollToNode(hasText(warning))
+        compose.onNodeWithText(warning).assertIsDisplayed()
         capture("-warning")
         action("confirm").performClick()
         compose.onNodeWithText("确认导入备份？").assertIsDisplayed()
