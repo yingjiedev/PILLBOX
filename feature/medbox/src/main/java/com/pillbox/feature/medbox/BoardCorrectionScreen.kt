@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -226,22 +225,26 @@ private fun CorrectionWeeks(board: PillBoard, selected: Int, onSelect: (Int) -> 
         val minimum = with(density) { maxOf(48.dp, 24.sp.toDp() + 12.dp) }
         val compact = maxWidth < minimum * 7 + 44.dp
         val weekWidth = with(density) { if (compact) 24.sp.toDp() else 36.sp.toDp() }
-        val cell = ((maxWidth - weekWidth) / 7).coerceIn(minimum, maxOf(minimum, 60.dp))
+        val visible = ((maxWidth - weekWidth) / minimum).toInt().coerceIn(1, 7)
+        val cell = ((maxWidth - weekWidth) / visible).coerceIn(minimum, maxOf(minimum, 60.dp))
         val weeks = (1..board.pillCount).chunked(7)
         val scroll = rememberScrollState()
-        LaunchedEffect(scroll.maxValue, cell) {
+        LaunchedEffect(scroll.maxValue, cell, selected) {
             if (scroll.maxValue in 1 until Int.MAX_VALUE) {
                 val column = (selected - 1) % 7
-                scroll.scrollTo(with(density) { (cell * (column + 1)).roundToPx() - (maxWidth - weekWidth).roundToPx() }.coerceAtLeast(0))
+                val left = with(density) { cell.roundToPx() * column }
+                val right = left + with(density) { cell.roundToPx() - (maxWidth - weekWidth).roundToPx() }
+                scroll.scrollTo(scroll.value.coerceIn(right.coerceAtMost(left), left).coerceAtLeast(0))
             }
         }
         Row(Modifier.align(Alignment.Center)) {
             Column {
                 weeks.indices.forEach { week ->
-                    Box(Modifier.width(weekWidth).heightIn(min = cell), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(weekWidth, cell), contentAlignment = Alignment.Center) {
                         Text(
                             if (compact) "${week + 1}周" else "第${week + 1}周",
-                            fontSize = 12.sp, color = PillboxColor.OnSurfaceVariant,
+                            fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false,
+                            color = PillboxColor.OnSurfaceVariant,
                         )
                     }
                 }

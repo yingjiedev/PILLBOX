@@ -236,7 +236,8 @@ class MedboxFlowTest {
         save.performScrollTo().performClick()
         tap("确认更正")
         compose.waitForIdle()
-        compose.onNodeWithText("本板记录").performScrollTo().assertIsDisplayed()
+        // 窄屏药板内层只负责横向滚动，先由外层滚到药板下沿。
+        compose.onNodeWithText("1–24 粒  活性片").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 3 粒，2027-01-02，活性片，已服用", substring = true)
             .performScrollTo().assertIsDisplayed()
         captureCorrection("result", narrow)
