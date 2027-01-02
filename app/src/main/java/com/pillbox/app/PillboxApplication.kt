@@ -114,14 +114,14 @@ class PillboxApplication : Application() {
                     try {
                         if (timer) focusNotifications.setClearing(true)
                         if (!medication) {
-                            clear()
+                            focusGoals.clearWithRecords(scope, clear)
                             return
                         }
                         var deleted = false
                         try {
                             TodayWidget.beginClear(this@PillboxApplication)
                             withContext(Dispatchers.IO) { refillScheduler.beginClear() }
-                            clear()
+                            focusGoals.clearWithRecords(scope, clear)
                             deleted = true
                         } catch (failure: DataResetFailedException) {
                             deleted = true
@@ -155,6 +155,7 @@ class PillboxApplication : Application() {
         )
     }
 
+    internal val focusGoals by lazy { FocusGoalPreferences(this) }
     val focusNotifications by lazy { FocusNotifications(this) }
     internal val focusStore by lazy { RoomFocusStore(storage.focusSessions) }
 
