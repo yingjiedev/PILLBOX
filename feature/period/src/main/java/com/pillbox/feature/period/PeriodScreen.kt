@@ -65,6 +65,7 @@ import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.navigation.PeriodSection
+import com.pillbox.core.model.period.BleedingAmountPreview
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.reviewMonth
@@ -100,7 +101,7 @@ fun PeriodScreen(
     var selected by rememberSaveable(initialDate) { mutableStateOf(initialDate) }
     val month = YearMonth.from(selected)
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingDelete by remember { mutableStateOf<BleedingPeriod?>(null) }
+    var pendingChange by remember(period) { mutableStateOf<BleedingAmountPreview?>(null) }
     // 切换日期后，上一条写入错误不再适用。
     var message by remember(selected) { mutableStateOf<String?>(null) }
     var showSymptoms by rememberSaveable { mutableStateOf(initialSection == PeriodSection.SYMPTOMS) }
@@ -164,6 +165,28 @@ fun PeriodScreen(
         showSymptoms = true
     }
 
+    // 结束、编辑和删除共用同一份预览。只有失去全部区间覆盖的日期需要另行选择。
+    fun requestChange(original: BleedingPeriod, replacement: BleedingPeriod?): Boolean {
+        val preview = period.previewPeriodChange(original.id, replacement)
+        if (preview == null || preview.original != original) {
+            message = "记录已变化，请重新核对。"
+            return false
+        }
+        message = null
+        if (preview.requiresConfirmation || replacement == null) {
+            pendingChange = preview
+            return true
+        }
+        val result = period.upsertPeriod(replacement)
+        if (result is WriteResult.Ok) {
+            selected = selected.coerceIn(replacement.startDate, replacement.endDate ?: today)
+            editingId = null
+        } else {
+            message = result.errorMessage()
+        }
+        return result is WriteResult.Ok
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -179,6 +202,7 @@ fun PeriodScreen(
                 selected = selected,
                 expanded = expanded,
                 periods = records.periods,
+                amounts = records.amounts,
                 estimatedDates = estimatedDates,
                 onSelect = { selected = it },
                 onMonth = ::showMonth,
@@ -189,10 +213,17 @@ fun PeriodScreen(
                 date = selected,
                 today = today,
                 periods = selectedPeriods,
+                amount = records.amounts[selected],
+                onAmount = { date, amount ->
+                    val result = period.setAmount(date, amount)
+                    message = if (result == WriteResult.Error(WriteResult.Reason.INVALID_RANGE)) {
+                        "日期或出血区间已变化，请重新核对。"
+                    } else result.errorMessage()
+                },
                 symptom = selectedSymptom,
                 message = message,
                 onEdit = { editingId = it.id },
-                onEnd = { message = period.upsertPeriod(it.copy(endDate = selected)).errorMessage() },
+                onEnd = { requestChange(it, it.copy(endDate = selected)) },
                 onStart = { message = period.startBleeding(selected).errorMessage() },
                 onSymptoms = { openSymptom(selected) },
                 modifier = Modifier.focusRequester(bleedingFocus).bringIntoViewRequester(bleedingRequester),
@@ -205,6 +236,7 @@ fun PeriodScreen(
             headingModifier = Modifier.focusRequester(reviewFocus).focusable(),
             month = month,
             review = review,
+            amounts = records.amounts,
             selected = selected,
             onViewBleeding = { date ->
                 selected = date
@@ -268,34 +300,47 @@ fun PeriodScreen(
             period = target,
             today = today,
             onDismiss = { editingId = null },
-            onDelete = { pendingDelete = target },
+            onDelete = { requestChange(target, null) },
             onSave = { startDate, endDate ->
-                val result = period.upsertPeriod(target.copy(startDate = startDate, endDate = endDate))
-                if (result is WriteResult.Ok) {
-                    selected = selected.coerceIn(startDate, endDate ?: today)
-                    editingId = null
-                }
-                result is WriteResult.Ok
+                requestChange(target, target.copy(startDate = startDate, endDate = endDate))
             },
         )
     }
 
-    pendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+    pendingChange?.let { preview ->
+        if (preview.requiresConfirmation) {
+            BleedingAmountDialog(
+                preview = preview,
+                onDismiss = { pendingChange = null },
+                onConfirm = { removeUncovered ->
+                    val result = period.confirmPeriodChange(preview, removeUncovered)
+                    if (result is WriteResult.Ok) {
+                        // 选择保留时仍可直接查看和更正原来选中日期的出血量。
+                        val updated = preview.replacement
+                        if (updated != null && (removeUncovered || selected !in preview.uncovered)) {
+                            selected = selected.coerceIn(updated.startDate, updated.endDate ?: today)
+                        }
+                        editingId = null
+                        pendingChange = null
+                    }
+                    result is WriteResult.Ok
+                },
+            )
+        } else AlertDialog(
+            onDismissRequest = { pendingChange = null },
             title = { Text("删除这段出血记录？") },
             text = { Text("删除后月历、当月回顾与今日摘要会同步更新，删除的记录无法恢复。") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         editingId = null
-                        message = period.deletePeriod(target.id).errorMessage()
-                        pendingDelete = null
+                        message = period.deletePeriod(preview.original.id).errorMessage()
+                        pendingChange = null
                     },
                 ) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingChange = null }) { Text("取消") }
             },
         )
     }
@@ -317,7 +362,7 @@ private fun EditPeriodDialog(
     period: BleedingPeriod,
     today: LocalDate,
     onDismiss: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: () -> Boolean,
     onSave: (LocalDate, LocalDate?) -> Boolean,
 ) {
     var start by rememberSaveable(period.id) { mutableStateOf(period.startDate) }
@@ -415,7 +460,7 @@ private fun EditPeriodDialog(
                     Text("仍在进行", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(checked = ongoing, onCheckedChange = null)
                 }
-                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.Start)) {
+                TextButton(onClick = { failed = !onDelete() }, modifier = Modifier.align(Alignment.Start)) {
                     Text("删除这段记录", color = MaterialTheme.colorScheme.error)
                 }
             }

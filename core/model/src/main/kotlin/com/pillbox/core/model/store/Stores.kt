@@ -4,6 +4,7 @@ import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -75,6 +76,16 @@ interface BleedingPeriodStore {
     suspend fun upsertPeriod(period: BleedingPeriod)
 
     suspend fun deletePeriod(id: String)
+}
+
+/** 同一天的多段区间共用一个量值，未填写的日期无记录。 */
+interface BleedingAmountStore {
+
+    suspend fun amountsIn(from: LocalDate, to: LocalDate): Map<LocalDate, BleedingAmount>
+
+    suspend fun upsertAmount(date: LocalDate, amount: BleedingAmount)
+
+    suspend fun deleteAmount(date: LocalDate)
 }
 
 interface SymptomDayStore {

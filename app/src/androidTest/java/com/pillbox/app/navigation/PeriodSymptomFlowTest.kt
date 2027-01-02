@@ -1,10 +1,22 @@
 package com.pillbox.app.navigation
 
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
@@ -12,13 +24,16 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
@@ -26,6 +41,8 @@ import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.period.BleedingAmount
+import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.MoodLevel
@@ -35,6 +52,7 @@ import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.SleepLevel
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.testing.InMemoryFocusStore
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -61,6 +79,140 @@ class PeriodSymptomFlowTest {
     private val pillboxStore = InMemoryPillboxStore()
 
     private val app: PillboxApplication = ApplicationProvider.getApplicationContext()
+
+    private val amountDay = LocalDate.of(2027, 1, 25)
+    private val previousDay = amountDay.minusDays(1)
+    private val amountSample = PeriodRecords(
+        periods = listOf(BleedingPeriod("current", previousDay)),
+        symptoms = listOf(SymptomDay(amountDay, pain = PainLevel.MILD, mood = MoodLevel.CALM)),
+        amounts = mapOf(previousDay to BleedingAmount.LIGHT),
+    )
+
+    @Test
+    fun amountEditsStayOnOneDayAndRefreshMonthReview() {
+        openAmountDay(amountSample)
+        compose.onNodeWithTag("amount-clear").assertDoesNotExist()
+        val moderate = compose.onNodeWithTag("amount-MODERATE")
+        moderate.assertIsNotSelected()
+        captureAmount("entry")
+        moderate.performClick().assertIsSelected()
+        captureAmount("saved")
+        // 再点选中项不会误清空。只有明确点清空才回到未填写。
+        moderate.performClick().assertIsSelected()
+        val review = compose.onNodeWithTag("amount-review-$amountDay")
+        review.performScrollTo().assertTextEquals("1 月 25 日 · 出血量中等")
+        compose.onNodeWithTag("amount-review-$previousDay").performScrollTo()
+            .assertTextEquals("1 月 24 日 · 出血量少量")
+        captureAmount("review")
+        tapDay("2027 年 1 月 24 日，周日，已记录出血，出血量少量")
+        compose.onNodeWithTag("amount-LIGHT").assertIsSelected()
+        review.performScrollTo().performClick()
+        moderate.assertIsSelected()
+        compose.onNodeWithTag("amount-HEAVY").performScrollTo().performClick().assertIsSelected()
+        moderate.assertIsNotSelected()
+        review.assertTextEquals("1 月 25 日 · 出血量较多")
+        compose.onNodeWithContentDescription("2027 年 1 月 25 日，周一，今天，已记录出血，出血量较多")
+            .assertIsSelected()
+        assertEquals(amountSample.amounts + (amountDay to BleedingAmount.HEAVY), periodStore.records.value.amounts)
+        compose.onNodeWithTag("amount-clear").performScrollTo().performClick()
+        review.assertDoesNotExist()
+        compose.onNodeWithTag("amount-HEAVY").assertIsNotSelected()
+        assertEquals(amountSample, periodStore.records.value)
+    }
+
+    @Test
+    fun amountDeleteKeepsHistoryAndSymptoms() {
+        val initial = amountSample.copy(amounts = amountSample.amounts + (amountDay to BleedingAmount.MODERATE))
+        openAmountDay(initial)
+        openAmountDelete()
+        compose.onNodeWithText("2027 年 1 月 24 日 · 少量").assertExists()
+        compose.onNodeWithText("2027 年 1 月 25 日 · 中等").assertExists()
+        captureAmount("impact")
+        compose.onNodeWithTag("amount-cancel").performScrollTo().performClick()
+        assertEquals(initial, periodStore.records.value)
+        tap("删除这段记录")
+        compose.onNodeWithTag("amount-keep").performScrollTo().performClick()
+        compose.onNodeWithTag("amount-confirm").assertDoesNotExist()
+        assertEquals(initial.copy(periods = emptyList()), periodStore.records.value)
+        compose.onNodeWithText("当天没有出血区间。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("amount-MODERATE").assertIsSelected()
+        compose.onNodeWithContentDescription("痛经，已记为轻度").assertExists()
+        compose.onNodeWithText("实际出血 0 天").assertExists()
+        compose.onNodeWithTag("amount-review-$previousDay").performScrollTo().performClick()
+        compose.onNodeWithTag("amount-LIGHT").assertIsSelected()
+    }
+
+    @Test
+    fun amountDeleteClearsOnlyAffectedDaysAndKeepsSymptoms() {
+        // 24 日还有另一段出血，删除 24 日开始的区间只能影响 25 日。
+        val retained = BleedingPeriod("other", previousDay, previousDay)
+        val initial = amountSample.copy(
+            periods = amountSample.periods + retained,
+            amounts = amountSample.amounts + (amountDay to BleedingAmount.SPOTTING),
+        )
+        openAmountDay(initial)
+        openAmountDelete()
+        compose.onNodeWithText("2027 年 1 月 24 日 · 少量").assertDoesNotExist()
+        compose.onNodeWithText("2027 年 1 月 25 日 · 点滴").assertExists()
+        compose.onNodeWithTag("amount-remove").performScrollTo().performClick()
+        compose.onNodeWithTag("amount-section").assertDoesNotExist()
+        compose.onNodeWithTag("amount-review-$amountDay").assertDoesNotExist()
+        compose.onNodeWithTag("amount-review-$previousDay").assertTextEquals("1 月 24 日 · 出血量少量")
+        compose.onNodeWithText("实际出血 1 天").assertExists()
+        compose.onNodeWithContentDescription("情绪，已记为平稳").assertExists()
+        assertEquals(amountSample.copy(periods = listOf(retained)), periodStore.records.value)
+    }
+
+    @Test
+    fun amountOptionsRemainAccessibleOnNarrowLargeText() {
+        openAmountDay(amountSample, narrow = true)
+        for (amount in BleedingAmount.entries) {
+            val option = compose.onNodeWithTag("amount-${amount.name}")
+                .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assert(hasContentDescription("出血量，${amount.label}"))
+            option.assertIsNotSelected().performClick().assertIsSelected()
+            if (amount == BleedingAmount.MODERATE) captureAmount("narrow")
+        }
+        compose.onNodeWithTag("amount-clear").performScrollTo()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .assert(hasContentDescription("清空当天出血量")).performClick()
+        compose.onNodeWithTag("amount-clear").assertDoesNotExist()
+        assertEquals(amountSample, periodStore.records.value)
+    }
+
+    private fun openAmountDay(records: PeriodRecords, narrow: Boolean = false) {
+        periodStore.save(records)
+        launchAt("2027-01-25T02:00:00Z", narrow)
+        openTab(PillboxTab.PERIOD)
+        compose.onNodeWithText("出血第 2 天").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("amount-section").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun openAmountDelete() {
+        compose.onNodeWithContentDescription("编辑出血记录").performScrollTo().performClick()
+        tap("删除这段记录")
+        compose.onNodeWithTag("amount-confirm").assertIsDisplayed()
+    }
+
+    /** 仅显式指定 captureAmount 时截取合成样本，图片保存在测试应用私有目录。 */
+    private fun captureAmount(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("captureAmount") != "true") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        // 等待窗口呈现，尤其是编辑面板上的二次确认对话框。
+        SystemClock.sleep(600)
+        val frame = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            val dir = File(instrumentation.targetContext.filesDir, "amount-qa").apply { mkdirs() }
+            File(dir, "amount-$name.png").outputStream().use {
+                check(frame.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            frame.recycle()
+        }
+    }
 
     @Test
     fun originalClosePositionCannotChangeMildPainToSevere() {
@@ -426,17 +578,22 @@ class PeriodSymptomFlowTest {
             .assertIsDisplayed()
     }
 
-    private fun launchAt(instant: String) {
+    private fun launchAt(instant: String, narrow: Boolean = false) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         compose.setContent {
-            PillboxTheme {
-                PillboxApp(
-                    storage = app.storage,
-                    pillbox = PillboxService(clock, pillboxStore),
-                    period = PeriodService(clock, periodStore),
-                    focus = FocusService(clock, InMemoryFocusStore()),
-                    medicationClock = clock,
-                )
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides if (narrow) Density(density.density, 2f) else density) {
+                Box(if (narrow) Modifier.width(320.dp) else Modifier) {
+                    PillboxTheme {
+                        PillboxApp(
+                            storage = app.storage,
+                            pillbox = PillboxService(clock, pillboxStore),
+                            period = PeriodService(clock, periodStore),
+                            focus = FocusService(clock, InMemoryFocusStore()),
+                            medicationClock = clock,
+                        )
+                    }
+                }
             }
         }
     }

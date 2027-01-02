@@ -1,6 +1,7 @@
 package com.pillbox.core.model.period
 
 import com.pillbox.core.model.store.RecoverableStore
+import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class PeriodRecords(
     val periods: List<BleedingPeriod> = emptyList(),
     val symptoms: List<SymptomDay> = emptyList(),
+    val amounts: Map<LocalDate, BleedingAmount> = emptyMap(),
 )
 
 /**

@@ -2,6 +2,7 @@ package com.pillbox.core.data.db
 
 import androidx.room.TypeConverter
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
@@ -42,6 +43,12 @@ class Converters {
 
     @TypeConverter
     fun stringToFocusStatus(value: String?): FocusStatus? = value?.let(FocusStatus::valueOf)
+
+    @TypeConverter
+    fun bleedingAmountToString(value: BleedingAmount?): String? = value?.name
+
+    @TypeConverter
+    fun stringToBleedingAmount(value: String?): BleedingAmount? = value?.let(BleedingAmount::valueOf)
 
     @TypeConverter
     fun painLevelToString(value: PainLevel?): String? = value?.name

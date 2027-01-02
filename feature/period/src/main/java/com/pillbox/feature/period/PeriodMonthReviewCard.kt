@@ -18,8 +18,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -27,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.PillboxCard
 import com.pillbox.core.designsystem.component.PillboxSectionTitle
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.PeriodMonthReview
 import java.time.LocalDate
 import java.time.YearMonth
@@ -36,6 +42,7 @@ import java.time.YearMonth
 internal fun PeriodMonthReviewCard(
     month: YearMonth,
     review: PeriodMonthReview,
+    amounts: Map<LocalDate, BleedingAmount>,
     selected: LocalDate,
     onViewBleeding: (LocalDate) -> Unit,
     onViewSymptom: (LocalDate) -> Unit,
@@ -44,6 +51,10 @@ internal fun PeriodMonthReviewCard(
 ) {
     val latestBleedingDate = review.bleedingByDate.keys.maxOrNull()
     val latestSymptomDate = review.symptomDays.lastOrNull()?.date
+    val amountDays = remember(amounts, month) {
+        amounts.entries.filter { YearMonth.from(it.key) == month }.sortedByDescending { it.key }
+    }
+    var showAllAmounts by remember(month) { mutableStateOf(false) }
 
     PillboxCard(modifier = modifier) {
         Column(
@@ -71,7 +82,7 @@ internal fun PeriodMonthReviewCard(
                         Text("有快记 ${review.symptomDays.size} 天", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (latestBleedingDate == null && latestSymptomDate == null) {
+                if (latestBleedingDate == null && latestSymptomDate == null && amountDays.isEmpty()) {
                     Text(
                         text = "本月没有出血或快记记录。",
                         style = MaterialTheme.typography.bodyMedium,
@@ -82,6 +93,26 @@ internal fun PeriodMonthReviewCard(
             latestBleedingDate?.let { date ->
                 TextButton(onClick = { onViewBleeding(date) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("查看 ${formatDay(date)}的出血记录")
+                }
+            }
+            // 按日期展示，保留在区间外的量值不计入实际出血天数。
+            if (amountDays.isNotEmpty()) {
+                Column {
+                    val visible = if (showAllAmounts) amountDays else amountDays.take(3)
+                    visible.forEach { (date, amount) ->
+                        TextButton(
+                            onClick = { onViewBleeding(date) },
+                            modifier = Modifier.testTag("amount-review-$date").heightIn(min = 48.dp),
+                        ) { Text("${formatDay(date)} · 出血量${amount.label}") }
+                    }
+                    if (amountDays.size > 3) {
+                        TextButton(
+                            onClick = { showAllAmounts = !showAllAmounts },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(if (showAllAmounts) "收起出血量" else "展开全部 ${amountDays.size} 天的出血量")
+                        }
+                    }
                 }
             }
             latestSymptomDate?.let { date ->

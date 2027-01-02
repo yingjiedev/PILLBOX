@@ -44,6 +44,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.label
 import com.pillbox.core.model.contract.levelOf
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.SymptomDay
 import java.time.LocalDate
@@ -54,6 +55,8 @@ internal fun PeriodDayCard(
     date: LocalDate,
     today: LocalDate,
     periods: List<BleedingPeriod>,
+    amount: BleedingAmount?,
+    onAmount: (LocalDate, BleedingAmount?) -> Unit,
     symptom: SymptomDay?,
     message: String?,
     onEdit: (BleedingPeriod) -> Unit,
@@ -93,14 +96,18 @@ internal fun PeriodDayCard(
         }
         if (periods.isEmpty()) {
             if (readOnly) {
-                Text("未来日期还没有出血记录，也不能提前记录。", color = PillboxColor.OnSurfaceVariant)
+                Text(
+                    if (amount == null) "未来日期还没有出血记录，也不能提前记录。" else "未来日期的已有记录仅供查看。",
+                    color = PillboxColor.OnSurfaceVariant,
+                )
             } else {
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("该日没有出血记录。", style = MaterialTheme.typography.bodyMedium,
+                    Text(if (amount == null) "该日没有出血记录。" else "当天没有出血区间。",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = PillboxColor.OnSurfaceVariant)
                     PillboxButton(
                         text = "记录开始日",
@@ -129,7 +136,13 @@ internal fun PeriodDayCard(
                 AddIntervalButton(onStart)
             }
         }
+        if (readOnly && amount != null) {
+            Text("出血量 · ${amount.label}", style = MaterialTheme.typography.bodyMedium)
+        }
         if (!readOnly) {
+            if (periods.isNotEmpty() || amount != null) {
+                BleedingAmountPicker(amount) { onAmount(date, it) }
+            }
             HorizontalDivider(Modifier.padding(top = 8.dp), color = PillboxColor.Divider)
             FlowRow(
                 Modifier.fillMaxWidth().padding(top = 4.dp),

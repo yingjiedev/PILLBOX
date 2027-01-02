@@ -73,6 +73,7 @@ import com.pillbox.core.designsystem.component.SevenColumnGrid
 import com.pillbox.core.designsystem.component.YearMonthPickerDialog
 import com.pillbox.core.designsystem.component.weekdayRangeLabel
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.MonthGrid
 import java.time.DayOfWeek
@@ -89,6 +90,7 @@ internal fun PeriodCalendar(
     selected: LocalDate,
     expanded: Boolean,
     periods: List<BleedingPeriod>,
+    amounts: Map<LocalDate, BleedingAmount>,
     estimatedDates: Set<LocalDate>,
     onSelect: (LocalDate) -> Unit,
     onMonth: (YearMonth) -> Unit,
@@ -109,7 +111,8 @@ internal fun PeriodCalendar(
         )
     }
     MonthControls(month, onMonth)
-    CalendarDays(month, today, selected, bleedingDates, estimatedDates, weekOnly = !expanded, onSelect = onSelect)
+    CalendarDays(month, today, selected, bleedingDates, estimatedDates,
+        weekOnly = !expanded, amounts = amounts, onSelect = onSelect)
     CalendarLegend(
         showEstimate = estimatedDates.isNotEmpty(),
         expanded = expanded,
@@ -171,6 +174,7 @@ internal fun CalendarDays(
     rangeStart: LocalDate? = null,
     rangeEnd: LocalDate? = null,
     activeDayRequester: BringIntoViewRequester? = null,
+    amounts: Map<LocalDate, BleedingAmount> = emptyMap(),
     onSelect: (LocalDate) -> Unit,
 ) {
     val grid = remember(month) { MonthGrid(month) }
@@ -212,6 +216,7 @@ internal fun CalendarDays(
                                 isToday = date == today,
                                 isSelected = if (editor) date == rangeStart || date == rangeEnd else date == selected,
                                 isBleeding = date in bleedingDates,
+                                amount = amounts[date],
                                 isEstimated = date in estimatedDates,
                                 outside = outside,
                                 editor = editor,
@@ -277,6 +282,7 @@ private fun CalendarCell(
     isToday: Boolean,
     isSelected: Boolean,
     isBleeding: Boolean,
+    amount: BleedingAmount?,
     outside: Boolean,
     isEstimated: Boolean,
     onClick: () -> Unit,
@@ -296,6 +302,7 @@ private fun CalendarCell(
         } else if (isEstimated) {
             append("，估算可能开始出血")
         }
+        if (!editor && amount != null) append("，出血量${amount.label}")
     }
 
     val dayColor = when {
