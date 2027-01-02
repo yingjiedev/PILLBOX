@@ -14,6 +14,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
@@ -132,6 +135,8 @@ class MedboxFlowTest {
         tap("保存药板")
 
         compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
+        assertEquals(2, store.records.value.boards.size)
+        assertEquals(LocalDate.of(2026, 12, 23), store.records.value.boards.last().startDate)
         compose.onNodeWithText("标记已服用").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("更正记录").assertHeightIsAtLeast(48.dp).performClick()
@@ -599,6 +604,45 @@ class MedboxFlowTest {
         compose.onNodeWithText("返回原页面").performClick()
         compose.onNodeWithText("还没有设置药板").performScrollTo().assertIsDisplayed()
         assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun continuousBoardCanBeEnabledAndCancelledWithoutChangingToday() {
+        verifyContinuous(narrow = false)
+    }
+
+    @Test
+    fun continuousBoardRemainsReachableAtLargeFontAcrossNewYear() {
+        verifyContinuous(narrow = true)
+    }
+
+    private fun verifyContinuous(narrow: Boolean) {
+        launchAt(if (narrow) "2026-12-31T02:00:00Z" else "2027-01-25T02:00:00Z",
+            startingIndex = if (narrow) 28 else 25, narrow = narrow)
+        val before = store.records.value
+        openTab(PillboxTab.MEDBOX)
+        val entry = compose.onNodeWithText("自动接续下一板 · 已关闭").performScrollTo()
+            .assertHeightIsAtLeast(48.dp).assertIsDisplayed()
+        captureBoard("captureContinuity", "continuity-qa", "continuity-entry", narrow)
+        entry.performClick()
+        val toggle = compose.onNodeWithTag("continuous-board-switch")
+        toggle.performScrollTo().assertIsOff().assertHeightIsAtLeast(48.dp).performClick()
+        toggle.assertIsOn()
+        val next = before.boards.single().endDate.plusDays(1)
+        assertEquals(next, store.records.value.boards.last().startDate)
+        assertEquals(before.currentBoardId, store.records.value.currentBoardId)
+        compose.onNodeWithText("下一板开始").performScrollTo().assertIsDisplayed()
+        captureBoard("captureContinuity", "continuity-qa", "continuity-panel", narrow)
+        compose.onNodeWithText("知道了").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("确认下一板").assertDoesNotExist()
+        compose.onNodeWithText("自动接续下一板 · 已开启").performScrollTo().performClick()
+        toggle.performScrollTo().assertIsOn().performClick()
+        toggle.assertIsOff()
+        compose.onNodeWithText("自动接续已关闭").performScrollTo().assertIsDisplayed()
+        captureBoard("captureContinuity", "continuity-qa", "continuity-off", narrow)
+        compose.onNodeWithText("知道了").performScrollTo().performClick()
+        assertEquals(before, store.records.value)
+        if (narrow) compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
     }
 
     private fun launchAt(

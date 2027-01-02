@@ -12,6 +12,7 @@ import com.pillbox.core.data.store.RoomPillBoardStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.data.store.RoomReminderSettingsStore
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.reminder.ReminderCoordinator
@@ -24,6 +25,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -123,6 +125,182 @@ class RoomPillboxStorePersistenceTest {
         val cleared = store(open())
         cleared.awaitLoaded()
         assertEquals(PillboxRecords(), cleared.records.value)
+    }
+
+    @Test
+    fun correctionCanReuseTheSuccessorsOldStartDateAndKeepBothIdsAfterReopen() = runBlocking {
+        val db = open()
+        val disk = store(db)
+        disk.awaitLoaded()
+        val clock = FixedClock(SampleData.at(2026, 12, 7, 10, 0), ZoneId.of("Asia/Shanghai"))
+        val service = PillboxService(clock, disk)
+        val current = (service.createBoard(clock.today(), 13, continuous = true) as WriteResult.Ok).value
+        disk.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, disk.storageState.value)
+        val next = disk.records.value.boards.single { it.id != current.id }
+        assertEquals(current.endDate.plusDays(1), next.startDate)
+
+        // 先落盘两个互不重叠的日期，再让当前板使用后继板原来的唯一索引值。
+        val preview = (service.previewBoardCorrection(current.id, next.startDate) as WriteResult.Ok).value
+        assertTrue(preview.canConfirm)
+        assertTrue(service.confirmBoardCorrection(preview) is WriteResult.Ok)
+        disk.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, disk.storageState.value)
+        db.close()
+
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        val corrected = current.copy(startDate = next.startDate)
+        val successor = next.copy(startDate = corrected.endDate.plusDays(1))
+        assertEquals(listOf(corrected, successor), reopened.records.value.boards)
+        assertEquals(current.id, reopened.records.value.currentBoardId)
+        assertTrue(PillboxService(clock, reopened).boardView(null).continuous)
+    }
+
+    @Test
+    fun legacyPlanRollsAcrossOfflineMonthsAndCanStopAfterReopenWithoutLosingHistory() = runBlocking {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val first = open()
+        val disk = store(first)
+        disk.awaitLoaded()
+        val historical = SampleData.boardA()
+        val current = SampleData.boardB()
+        val log = SampleData.baseDoseLog()
+        val settings = ReminderSettings(true, LocalTime.of(21, 0))
+        val initial = PillboxRecords(listOf(historical, current), current.id, listOf(log), settings)
+        assertTrue(disk.save(initial))
+        disk.awaitPendingWrites()
+        val service = PillboxService(FixedClock(SampleData.at(2026, 12, 24, 10, 0), zone), disk)
+        assertFalse(service.boardView(null).continuous)
+        assertTrue(service.setContinuous(current.id, true) is WriteResult.Ok)
+        disk.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, disk.storageState.value)
+        val firstSuccessor = disk.records.value.boards.last()
+        first.close()
+
+        val resumed = current.startDate.plusDays(4 * 28L + 5)
+        val clock = FixedClock(resumed.atTime(10, 0).atZone(zone).toInstant(), zone)
+        val second = open()
+        val offline = store(second)
+        offline.awaitLoaded()
+        val restarted = PillboxService(clock, offline)
+        assertTrue(restarted.rollContinuous() is WriteResult.Ok)
+        offline.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, offline.storageState.value)
+        val rolled = offline.records.value
+        assertEquals(
+            listOf(historical.startDate) + (0L..5L).map { current.startDate.plusDays(it * 28) },
+            rolled.boards.map { it.startDate },
+        )
+        assertEquals(firstSuccessor, rolled.boards[2])
+        val active = rolled.boards[5]
+        assertEquals(active.id, rolled.currentBoardId)
+        assertEquals(listOf(log), rolled.logs)
+        second.close()
+
+        val third = open()
+        val restored = store(third)
+        restored.awaitLoaded()
+        assertEquals(rolled, restored.records.value)
+        val afterRestart = PillboxService(clock, restored)
+        assertTrue(afterRestart.boardView(null).continuous)
+        assertEquals(6, afterRestart.boardView(null).todaySlot?.index)
+        assertTrue(afterRestart.setContinuous(active.id, false) is WriteResult.Ok)
+        restored.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, restored.storageState.value)
+        third.close()
+
+        val stopped = store(open())
+        stopped.awaitLoaded()
+        assertEquals(rolled.copy(boards = rolled.boards.dropLast(1)), stopped.records.value)
+        val view = PillboxService(clock, stopped).boardView(null)
+        assertFalse(view.continuous)
+        assertEquals(active.id, view.board?.id)
+        assertEquals(5, view.history.size)
+        assertEquals(settings, view.reminderSettings)
+        assertEquals(listOf(log), stopped.records.value.logs)
+    }
+
+    @Test
+    fun cancellingPlannedBoardRollsBackRetriesAndSurvivesReopen() = runBlocking {
+        val db = open()
+        val old = SampleData.boardA()
+        val current = SampleData.boardB()
+        val next = current.copy(id = "future", startDate = current.endDate.plusDays(1))
+        val historical = SampleData.baseDoseLog()
+        val recent = historical.copy(
+            id = "recent", boardId = current.id, date = current.startDate,
+            takenAt = SampleData.at(2026, 12, 23, 9, 12),
+        )
+        val before = PillboxRecords(
+            listOf(old, current, next), current.id, listOf(historical, recent),
+            ReminderSettings(true, LocalTime.of(20, 45)),
+        )
+        val initial = store(db)
+        initial.awaitLoaded()
+        assertTrue(initial.save(before))
+        initial.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, initial.storageState.value)
+
+        var attempt = 0
+        val writer = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                attempt++
+                db.withTransaction {
+                    write()
+                    check(attempt > 1) // 删除后、提交前中断，必须回滚。
+                }
+                check(attempt > 2) // 提交成功但回执丢失，重试不能再删一块板。
+            },
+        )
+        writer.awaitLoaded()
+        assertEquals(before, writer.records.value)
+        val after = before.copy(boards = listOf(old, current))
+        assertTrue(writer.save(after))
+        writer.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, writer.storageState.value)
+        assertEquals(before.boards.reversed(), RoomPillBoardStore(db).boards())
+        writer.retry()
+        writer.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, writer.storageState.value)
+        assertEquals(after.boards.reversed(), RoomPillBoardStore(db).boards())
+        writer.retry()
+        writer.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, writer.storageState.value)
+        db.close()
+        val restored = store(open())
+        restored.awaitLoaded()
+        assertEquals(after, restored.records.value)
+    }
+
+    @Test
+    fun deletionChecksThePointerUniqueSuccessorAndAllLogsInRoom() = runBlocking {
+        val db = open()
+        val boards = RoomPillBoardStore(db)
+        val old = SampleData.boardA()
+        val current = SampleData.boardB()
+        val next = current.copy(id = "future", startDate = current.endDate.plusDays(1))
+        val another = next.copy(id = "another", startDate = next.endDate.plusDays(1))
+        val logs = RoomMedicationLogStore(db)
+        boards.upsertBoard(old)
+        boards.upsertBoard(current)
+        boards.upsertBoard(next)
+        boards.setCurrentBoard(current.id)
+        assertFalse(boards.deletePlannedBoard(current.id, old.id))
+        assertFalse(boards.deletePlannedBoard(current.id, current.id))
+        assertFalse(boards.deletePlannedBoard(old.id, next.id))
+        val dose = SampleData.baseDoseLog().copy(boardId = next.id, date = next.startDate)
+        logs.upsertLog(dose)
+        assertFalse(boards.deletePlannedBoard(current.id, next.id))
+        assertEquals(dose, logs.logOn(next.id, dose.date))
+        logs.deleteLog(dose.id)
+        boards.upsertBoard(another)
+        assertFalse(boards.deletePlannedBoard(current.id, next.id))
+        assertFalse(boards.deletePlannedBoard(current.id, another.id))
+        assertEquals(listOf(another, next, current, old), boards.boards())
+        assertEquals(current, boards.currentBoard())
     }
 
     @Test

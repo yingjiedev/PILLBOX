@@ -110,7 +110,7 @@ internal fun EndPlanScreen(
             val range = when (removed.size) {
                 0 -> "本板按原计划结束"
                 1 -> "${removed.first().recordLabel(today)}的计划"
-                else -> "${removed.first().recordLabel(today)}至${board.endDate.recordLabel(today)}的计划"
+                else -> "${removed.first().recordLabel(today)}至${removed.last().recordLabel(today)}的计划"
             }
             val cancelled = preview?.cancelledReminderDates.orEmpty()
             val reminders = when {
@@ -119,6 +119,7 @@ internal fun EndPlanScreen(
                 else -> "取消已安排的 ${cancelled.size} 条后续提醒"
             }
             if (preview != null) PlanSummary(false, range, reminders)
+            if (removed.any { it > board.endDate }) Text("自动接续将一并关闭。")
             Text("仅结束应用内的计划，最后一天仍可打卡。",
                 style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
             if (warning != null) {

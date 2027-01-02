@@ -85,6 +85,9 @@ fun BoardEditor(
                     )
                     if (date != null && index != null) {
                         Text("第 1 粒计划日期 ${date.minusDays((index - 1).toLong())}")
+                        if (date.plusDays((PillBoard.DEFAULT_PILL_COUNT - index).toLong()) >= today) {
+                            Text("每板结束后自动接续记录计划，可在药盒关闭。不会自动打卡。", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 } else {
                     Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
@@ -98,7 +101,9 @@ fun BoardEditor(
                     date == null -> "请输入有效日期，格式为 YYYY-MM-DD。"
                     previous != null -> module.startNextBoard(previous.id, date).errorText()
                     index == null -> "请输入 1 至 28 之间的粒序。"
-                    else -> module.createBoard(date, index).errorText()
+                    else -> module.createBoard(
+                        date, index, continuous = date.plusDays((PillBoard.DEFAULT_PILL_COUNT - index).toLong()) >= today,
+                    ).errorText()
                 }
                 if (error == null) onSaved()
             }) { Text("保存药板") }

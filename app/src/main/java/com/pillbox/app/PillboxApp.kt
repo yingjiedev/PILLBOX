@@ -126,6 +126,10 @@ fun PillboxApp(
 
     val now by observeLocalTime(medicationClock)
     val today = now.toLocalDate()
+    LaunchedEffect(pillbox, today) {
+        pillbox.awaitLoaded()
+        pillbox.rollContinuous()
+    }
 
     // 全部页面共享前台计时；从锁屏或后台回来立即核对当前会话。
     val lifecycle = LocalLifecycleOwner.current.lifecycle

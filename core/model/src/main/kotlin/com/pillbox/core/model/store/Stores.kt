@@ -32,6 +32,9 @@ interface PillBoardStore {
 
     /** 移动当前板指针；换板只动指针，旧板与旧记录保留。 */
     suspend fun setCurrentBoard(boardId: String)
+
+    /** 仅删除指定当前板之后唯一且无打卡记录的预建板。指针变化或未删除任何行时返回 false。 */
+    suspend fun deletePlannedBoard(currentBoardId: String, boardId: String): Boolean
 }
 
 interface MedicationLogStore {

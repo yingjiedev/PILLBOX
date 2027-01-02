@@ -37,6 +37,7 @@ class ReminderRescheduleReceiver : BroadcastReceiver() {
                     // 真实存储异步读盘，先等首屏快照就绪再重排，避免把空快照当成「没有药板」。
                     if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
                     app.pillbox.awaitLoaded()
+                    app.pillbox.rollContinuous()
                     app.reminderCoordinator.refresh()
                 }
             } finally {

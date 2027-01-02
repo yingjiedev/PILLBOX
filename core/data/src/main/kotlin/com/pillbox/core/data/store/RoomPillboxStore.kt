@@ -1,5 +1,7 @@
 package com.pillbox.core.data.store
 
+import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxStore
 import com.pillbox.core.model.store.MedicationLogStore
@@ -37,7 +39,17 @@ class RoomPillboxStore(
     override val storageState get() = queue.storageState
     override suspend fun awaitLoaded() = queue.awaitLoaded()
     suspend fun awaitPendingWrites() = queue.awaitPendingWrites()
-    override fun save(records: PillboxRecords) = records.respectsPlanEnds() && queue.save(records)
+    override fun save(records: PillboxRecords): Boolean {
+        val previous = queue.records.value
+        val removed = records.removedFrom(previous.boards)
+        if (removed.isNotEmpty()) {
+            // 取消预建不会顺带撤销任何一次打卡；拒绝发布缺失历史的快照。
+            if (records.logs != previous.logs ||
+                !records.canCancel(removed, previous.boards, previous.currentBoardId, previous.logs)
+            ) return false
+        }
+        return records.respectsPlanEnds() && queue.save(records)
+    }
     override fun clear() = queue.clear()
     override fun retry() = queue.retry()
 
@@ -65,15 +77,46 @@ class RoomPillboxStore(
         }
     }
 
+    private fun PillboxRecords.removedFrom(previous: Collection<PillBoard>): List<PillBoard> {
+        val kept = boards.mapTo(mutableSetOf()) { it.id }
+        return previous.filterNot { it.id in kept }
+    }
+
+    private fun PillboxRecords.canCancel(
+        removed: List<PillBoard>,
+        previous: Collection<PillBoard>,
+        pointer: String?,
+        previousLogs: Collection<MedicationLog>,
+    ): Boolean {
+        val target = removed.singleOrNull() ?: return false
+        val current = previous.singleOrNull { it.id == pointer } ?: return false
+        return currentBoardId == pointer && target.startDate > current.endDate &&
+            previous.singleOrNull { it.startDate > current.startDate } == target &&
+            previousLogs.none { it.boardId == target.id } && logs.none { it.boardId == target.id }
+    }
+
     private suspend fun persist(records: PillboxRecords) {
         val oldBoards = boards.boards().associateBy { it.id }
-        records.boards.filter { oldBoards[it.id] != it }.forEach { boards.upsertBoard(it) }
+        val oldLogs = logs.logsIn(MIN_DATE, MAX_DATE).associateBy { it.boardId to it.date }
+        val removed = records.removedFrom(oldBoards.values)
+        if (removed.isNotEmpty()) {
+            // 队列会合并中间快照。以事务中的旧指针复核，在改写药板、指针和日志之前删除。
+            val pointer = checkNotNull(boards.currentBoard()).id
+            check(records.canCancel(removed, oldBoards.values, pointer, oldLogs.values))
+            check(boards.deletePlannedBoard(pointer, removed.single().id))
+        }
+        // 日期有唯一索引。向后更正时先移动后继板，向前更正时先移动当前板。
+        val changed = records.boards.filter { oldBoards[it.id] != it }
+        val oldStarts = oldBoards.values.associateBy { it.startDate }
+        changed.sortedBy { board ->
+            val occupied = oldStarts[board.startDate]
+            occupied != null && occupied.id != board.id
+        }.forEach { boards.upsertBoard(it) }
         records.currentBoardId?.let {
             if (boards.currentBoard()?.id != it) boards.setCurrentBoard(it)
         }
         // 按计划日匹配真实库中的自然键。撤销后立即重打卡时，Room 可能保留旧 id。
         val target = records.logs.mapTo(mutableSetOf()) { it.boardId to it.date }
-        val oldLogs = logs.logsIn(MIN_DATE, MAX_DATE).associateBy { it.boardId to it.date }
         (oldLogs.keys - target).forEach { logs.deleteLog(oldLogs.getValue(it).id) }
         records.logs.forEach {
             if (oldLogs[it.boardId to it.date] != it) logs.upsertLog(it)

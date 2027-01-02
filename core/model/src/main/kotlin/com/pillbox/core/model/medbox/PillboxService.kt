@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -39,6 +40,7 @@ data class PillboxView(
     val canStartNextBoard: Boolean,
     val hasRequestedDate: Boolean,
     val reminderSettings: ReminderSettings,
+    val continuous: Boolean = false,
 )
 
 /** 计划日期和归属日始终按本地日历保存，实际服用时点独立记录。 */
@@ -52,6 +54,29 @@ class PillboxService(
 
     private val records get() = store.records.value
 
+    // 只读入口不能触发保存或重排。跨日投影使用稳定的占位时点，真正写入时再取当前时点。
+    private fun PillboxRecords.project(today: LocalDate) = rollContinuous(today, Instant.EPOCH)
+
+    /** 冷启动、前台恢复、本地跨日或时区变化时调用；未启用时保持原有药板与指针。 */
+    @Synchronized
+    fun rollContinuous(): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val now = clock.now()
+        return commit(records.rollContinuous(now.atZone(clock.zone()).toLocalDate(), now), Unit)
+    }
+
+    @Synchronized
+    fun setContinuous(currentId: String, enabled: Boolean): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val now = clock.now()
+        val today = now.atZone(clock.zone()).toLocalDate()
+        val data = records.rollContinuous(today, now)
+        return when (val result = data.setContinuous(currentId, enabled, today, now)) {
+            is WriteResult.Error -> result
+            is WriteResult.Ok -> commit(result.value, Unit)
+        }
+    }
+
     /**
      * 写入信号：每次读到新的存储快照后计数加一。
      *
@@ -64,16 +89,16 @@ class PillboxService(
     override val version: Flow<Int> = store.records.scan(0) { acc, _ -> acc + 1 }
 
     fun boardView(date: LocalDate?, today: LocalDate = clock.today()): PillboxView =
-        boardView(records, date, today)
+        boardView(records.project(today), date, today)
 
     fun observeBoard(date: LocalDate?, today: LocalDate): Flow<PillboxView> =
-        store.records.map { boardView(it, date, today) }
+        store.records.map { boardView(it.project(today), date, today) }
 
     fun monthReview(month: YearMonth, today: LocalDate = clock.today()): PillMonthReview =
-        records.monthReview(month, today)
+        records.project(today).monthReview(month, today)
 
     fun observeMonthReview(month: YearMonth, today: LocalDate): Flow<PillMonthReview> =
-        store.records.map { it.monthReview(month, today) }
+        store.records.map { it.project(today).monthReview(month, today) }
 
     private fun PillboxRecords.monthReview(month: YearMonth, today: LocalDate): PillMonthReview {
         val range = month.atDay(1)..month.atEndOfMonth()
@@ -86,10 +111,10 @@ class PillboxService(
         return PillMonthReview(month, today, slots)
     }
 
-    override fun todaySummary(): PillTodaySummary = todaySummary(records, clock.today())
+    override fun todaySummary(): PillTodaySummary = summaryOn(clock.today())
 
     /** 指定日期的摘要；界面用同一份日期取初值，避免与流错开一天。 */
-    override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records, date)
+    override fun summaryOn(date: LocalDate): PillTodaySummary = todaySummary(records.project(date), date)
 
     /**
      * 该日期是否落在服药计划内。
@@ -99,7 +124,7 @@ class PillboxService(
      * 没有药板覆盖该日期时为 false。
      */
     override fun isOnMedication(date: LocalDate): Boolean =
-        records.boardOn(date) != null
+        records.project(clock.today()).boardOn(date) != null
 
     /**
      * 当前药板在 [today] 这一天的缩略图。
@@ -108,7 +133,7 @@ class PillboxService(
      * 与今日摘要里的粒序保持一致；没有药板时返回 null。
      */
     override fun thumbnail(today: LocalDate): PillboxThumbnail? {
-        val data = records
+        val data = records.project(today)
         val board = data.boardOn(today) ?: data.currentBoard() ?: return null
         val logs = data.logs.filter { it.boardId == board.id }.associateBy { it.date }
         val slots = (1..board.plannedCount).map { index ->
@@ -137,39 +162,96 @@ class PillboxService(
     }
 
     fun observeSummary(today: LocalDate): Flow<PillTodaySummary> =
-        store.records.map { todaySummary(it, today) }
+        store.records.map { todaySummary(it.project(today), today) }
+
+    // 多月离线时，预览所见的当前板可能尚未落盘。重建该快照时沿用预览的创建时点供一致性校验。
+    private fun PillboxRecords.forPreview(now: ZonedDateTime, original: PillBoard? = null): PillboxRecords {
+        val created = original?.takeIf { board -> boards.none { it.id == board.id } }?.createdAt ?: now.toInstant()
+        return rollContinuous(now.toLocalDate(), created)
+    }
+
+    private fun PillboxRecords.withoutNext(next: PillBoard?): PillboxRecords =
+        if (next == null) this else copy(boards = boards - next)
+
+    private fun PillBoard.canContinueAfterCorrection(today: LocalDate): Boolean =
+        startDate.year >= 1 && endDate >= today && endDate <= LocalDate.of(9999, 12, 31).minusDays(PillBoard.DEFAULT_PILL_COUNT.toLong())
 
     @Synchronized
     fun previewBoardCorrection(boardId: String, date: LocalDate, index: Int = 1): WriteResult<BoardCorrection> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        return records.previewBoardCorrection(boardId, date, clock.today(), index)
+        val now = clock.now().atZone(clock.zone())
+        val today = now.toLocalDate()
+        val data = records.forPreview(now)
+        val next = data.plannedBoard(today)?.next
+        if (next != null && data.logs.any { it.boardId == next.id }) return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+        val preview = data.withoutNext(next).previewBoardCorrection(boardId, date, today, index)
+        if (next != null && preview is WriteResult.Ok && !preview.value.corrected.canContinueAfterCorrection(today)) {
+            return WriteResult.Error(Reason.INVALID_BOARD_START)
+        }
+        return preview
     }
 
     @Synchronized
     fun confirmBoardCorrection(preview: BoardCorrection): WriteResult<PillBoard> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        val data = records
-        return when (val result = data.confirmBoardCorrection(preview, clock.today())) {
-            is WriteResult.Error -> result
-            is WriteResult.Ok -> if (result.value === data) WriteResult.Ok(preview.corrected)
-                else commit(result.value, preview.corrected)
-        }
+        val now = clock.now().atZone(clock.zone())
+        val today = now.toLocalDate()
+        val data = records.forPreview(now, preview.original)
+        val next = data.plannedBoard(today)?.next
+        val base = data.withoutNext(next)
+        val result = base.confirmBoardCorrection(preview, today)
+        if (result is WriteResult.Error) return result
+        val updated = (result as WriteResult.Ok).value
+        if (updated === base) return WriteResult.Ok(preview.corrected)
+        if (next == null) return commit(updated, preview.corrected)
+        if (data.logs.any { it.boardId == next.id }) return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+        if (!preview.corrected.canContinueAfterCorrection(today)) return WriteResult.Error(Reason.INVALID_BOARD_START)
+        // 后继只移动首日，不变更其 ID 或创建时点，已有闹钟按新的日期归属重排。
+        val moved = next.copy(startDate = preview.corrected.endDate.plusDays(1))
+        return commit(updated.copy(boards = updated.boards + moved), preview.corrected)
     }
 
     @Synchronized
     fun previewEndPlan(boardId: String, lastDate: LocalDate, scheduled: ReminderPlan?): WriteResult<EndPlanPreview> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        return records.previewEndPlan(boardId, lastDate, clock.now().atZone(clock.zone()), scheduled)
+        val now = clock.now().atZone(clock.zone())
+        return records.forPreview(now).endPreview(boardId, lastDate, now, scheduled)
+    }
+
+    private fun PillboxRecords.endPreview(
+        boardId: String,
+        lastDate: LocalDate,
+        now: ZonedDateTime,
+        scheduled: ReminderPlan?,
+    ): WriteResult<EndPlanPreview> {
+        val result = previewEndPlan(boardId, lastDate, now, scheduled)
+        if (result is WriteResult.Error) return result
+        val next = plannedBoard(now.toLocalDate())?.next ?: return result
+        val base = (result as WriteResult.Ok).value
+        val dates = (1..next.plannedCount).map { checkNotNull(next.dateOf(it)) }
+        val alarms = if (scheduled?.enabled == true) dates.filter { date ->
+            scheduled.boardIdsByDate[date] == next.id && date.atTime(scheduled.time).atZone(now.zone).isAfter(now)
+        } else emptyList()
+        return WriteResult.Ok(base.copy(
+            cancelledPlanDates = base.cancelledPlanDates + dates,
+            cancelledReminderDates = base.cancelledReminderDates + alarms,
+            conflictingLogs = base.conflictingLogs + logs.filter { it.boardId == next.id },
+        ))
     }
 
     @Synchronized
     fun confirmEndPlan(preview: EndPlanPreview, scheduled: ReminderPlan?): WriteResult<PlanEnd> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        val data = records
-        val result = data.confirmEndPlan(preview, clock.now().atZone(clock.zone()), scheduled)
-        if (result is WriteResult.Error) return result
-        if (data.currentBoard()?.lastPlannedDate == preview.end.lastDate) return result
-        val boards = data.boards.map { board ->
+        val now = clock.now().atZone(clock.zone())
+        val data = records.forPreview(now, preview.board)
+        if (data.currentBoard()?.lastPlannedDate == preview.end.lastDate) {
+            return data.confirmEndPlan(preview, now, scheduled)
+        }
+        if (!preview.canConfirm || data.endPreview(preview.board.id, preview.end.lastDate, now, scheduled) != WriteResult.Ok(preview)) {
+            return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+        }
+        val next = data.plannedBoard(now.toLocalDate())?.next
+        val boards = data.withoutNext(next).boards.map { board ->
             if (board.id == preview.board.id) board.copy(lastPlannedDate = preview.end.lastDate) else board
         }
         return commit(data.copy(boards = boards), preview.end)
@@ -177,7 +259,7 @@ class PillboxService(
 
     /** [date] 对应第 [index] 粒，可从手头已开封的药板开始记录。 */
     @Synchronized
-    fun createBoard(date: LocalDate, index: Int): WriteResult<PillBoard> {
+    fun createBoard(date: LocalDate, index: Int, continuous: Boolean = false): WriteResult<PillBoard> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (index !in 1..PillBoard.DEFAULT_PILL_COUNT) return WriteResult.Error(Reason.INVALID_BOARD_START)
         val start = try {
@@ -187,20 +269,22 @@ class PillboxService(
         }
         val data = records
         data.currentBoard()?.let { current ->
-            return if (current.startDate == start && data.boards.size == 1) {
+            return if (current.startDate == start && data.previousBoard() == null) {
                 WriteResult.Ok(current)
             } else {
                 WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
             }
         }
-        return addBoard(data, start)
+        return addBoard(data, start, continuous)
     }
 
     /** 使用发起确认时的药板 ID，重复确认同一次换板只返回已创建的新板。 */
     @Synchronized
     fun startNextBoard(previousBoardId: String, start: LocalDate): WriteResult<PillBoard> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        val data = records
+        val now = clock.now()
+        val today = now.atZone(clock.zone()).toLocalDate()
+        val data = records.rollContinuous(today, now)
         val current = data.currentBoard() ?: return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
         if (current.id != previousBoardId) {
             val preceding = data.previousBoard()
@@ -210,7 +294,9 @@ class PillboxService(
                 WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
             }
         }
-        if (clock.today() < current.endDate) return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+        if (today < current.endDate || data.boards.any { it.startDate > current.startDate }) {
+            return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+        }
         if (start <= current.endDate) return WriteResult.Error(Reason.OVERLAPPING_BOARD)
         return addBoard(data, start)
     }
@@ -234,33 +320,22 @@ class PillboxService(
     @Synchronized
     override fun undo(date: LocalDate): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        val data = records
+        val now = clock.now()
+        val today = now.atZone(clock.zone()).toLocalDate()
+        val data = records.rollContinuous(today, now)
         val board = data.boardOn(date) ?: return WriteResult.Ok(Unit)
         // 没有记录时幂等成功：重复点击或过期重试都不该报错。
         val log = data.logOn(board.id, date) ?: return WriteResult.Ok(Unit)
-        if (!data.isWritable(board, date, clock.today())) return WriteResult.Error(Reason.CLOSED_BOARD)
+        if (!data.isWritable(board, date, today)) return WriteResult.Error(Reason.CLOSED_BOARD)
         return commit(data.copy(logs = data.logs - log), Unit)
     }
 
     override fun reminderPlan(from: LocalDate, through: LocalDate): ReminderPlan? {
         val data = records
-        val current = data.currentBoard() ?: return null
+        if (data.currentBoard() == null) return null
         val settings = data.reminderSettings
         val time = settings.time?.takeIf { settings.enabled } ?: return null
-        val today = clock.today()
-        val first = maxOf(from, today)
-        val byDate = buildMap {
-            // 板末提前确认下一板后，今天仍归上一板。只带入可写的当天，避免时钟回拨重排历史。
-            if (today in first..through && current.startDate > today) {
-                val slot = data.todaySlot(today)
-                if (slot != null && slot.editable && slot.log == null) put(today, slot.boardId)
-            }
-            val completed = data.logs.filter { it.boardId == current.id }.mapTo(mutableSetOf()) { it.date }
-            for (index in 1..current.plannedCount) {
-                val date = checkNotNull(current.dateOf(index))
-                if (date in first..through && date !in completed) put(date, current.id)
-            }
-        }
+        val byDate = data.plannedReminderDates(clock.today(), from, through)
         return ReminderPlan(enabled = true, time = time, boardIdsByDate = byDate)
     }
 
@@ -280,7 +355,8 @@ class PillboxService(
         time: java.time.LocalTime?,
     ): WriteResult<ReminderSettings> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        val data = records
+        val now = clock.now()
+        val data = records.rollContinuous(now.atZone(clock.zone()).toLocalDate(), now)
         val current = data.reminderSettings
         val targetTime = time ?: current.time
         if (enabled && targetTime == null) {
@@ -299,7 +375,7 @@ class PillboxService(
         store.clear()
     }
 
-    private fun addBoard(data: PillboxRecords, start: LocalDate): WriteResult<PillBoard> {
+    private fun addBoard(data: PillboxRecords, start: LocalDate, continuous: Boolean = false): WriteResult<PillBoard> {
         if (start > LocalDate.MAX.minusDays((PillBoard.DEFAULT_PILL_COUNT - 1).toLong())) {
             return WriteResult.Error(Reason.INVALID_BOARD_START)
         }
@@ -307,7 +383,13 @@ class PillboxService(
         if (data.boards.any { it.startDate <= board.endDate && it.endDate >= start }) {
             return WriteResult.Error(Reason.OVERLAPPING_BOARD)
         }
-        return commit(data.copy(boards = data.boards + board, currentBoardId = board.id), board)
+        val added = data.copy(boards = data.boards + board, currentBoardId = board.id)
+        if (!continuous) return commit(added, board)
+        val today = board.createdAt.atZone(clock.zone()).toLocalDate()
+        return when (val result = added.setContinuous(board.id, true, today, board.createdAt)) {
+            is WriteResult.Error -> result
+            is WriteResult.Ok -> commit(result.value, board)
+        }
     }
 
     private fun saveLog(
@@ -317,7 +399,7 @@ class PillboxService(
         now: Instant,
         explicitTime: Boolean,
     ): WriteResult<MedicationLog> {
-        val data = records
+        val data = records.rollContinuous(today, now)
         val board = data.boardOn(date) ?: return WriteResult.Error(Reason.NO_BOARD_FOR_DATE)
         if (date > today || actual.toInstant() > now) return WriteResult.Error(Reason.FUTURE_MEDICATION)
         if (!data.isWritable(board, date, today, allowHistory = explicitTime)) {
@@ -336,6 +418,7 @@ class PillboxService(
     }
 
     private fun <T> commit(data: PillboxRecords, value: T): WriteResult<T> {
+        if (data === records) return WriteResult.Ok(value)
         if (!store.save(data)) return WriteResult.Error(Reason.WRITE_FAILED)
         refreshReminders()
         return WriteResult.Ok(value)
@@ -367,27 +450,32 @@ class PillboxService(
 
     private fun boardView(data: PillboxRecords, date: LocalDate?, today: LocalDate): PillboxView {
         val requested = date?.let { data.boardOn(it) }
-        val board = requested ?: data.currentBoard()
+        val current = data.currentBoard()
+        val board = requested ?: current
         val isCurrent = board != null && board.id == data.currentBoardId
-        val canStartNextBoard =
-            board != null && isCurrent && today >= board.endDate && board.endDate < LocalDate.MAX
+        val continuous = data.plannedBoard(today) != null
+        val canStartNextBoard = board != null && isCurrent && today >= board.endDate &&
+            board.endDate < LocalDate.MAX && data.boards.none { it.startDate > board.startDate }
         return PillboxView(
             board = board,
             slots = board?.let { data.slotsOf(it, today) }.orEmpty(),
             todaySlot = data.todaySlot(today),
-            history = data.boards.filterNot { it.id == data.currentBoardId }.sortedByDescending { it.startDate },
+            history = data.boards.filter { current != null && it.startDate < current.startDate }.sortedByDescending { it.startDate },
             isCurrent = isCurrent,
             canStartNextBoard = canStartNextBoard,
             hasRequestedDate = requested != null,
             reminderSettings = data.reminderSettings,
+            continuous = continuous,
         )
     }
 
     private fun PillboxRecords.currentBoard(): PillBoard? = boards.firstOrNull { it.id == currentBoardId }
 
     /** 紧邻当前板的上一块板。 */
-    private fun PillboxRecords.previousBoard(): PillBoard? =
-        boards.filter { it.id != currentBoardId }.maxByOrNull { it.startDate }
+    private fun PillboxRecords.previousBoard(): PillBoard? {
+        val current = currentBoard() ?: return null
+        return boards.filter { it.startDate < current.startDate }.maxByOrNull { it.startDate }
+    }
 
     private fun PillboxRecords.boardOn(date: LocalDate): PillBoard? = boards.firstOrNull { it.indexOf(date) != null }
 

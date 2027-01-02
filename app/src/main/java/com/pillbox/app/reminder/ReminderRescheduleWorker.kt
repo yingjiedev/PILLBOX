@@ -27,6 +27,7 @@ class ReminderRescheduleWorker(
         if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
         if (!app.pillbox.storageState.value.isLoaded) return Result.retry()
+        app.pillbox.rollContinuous()
         app.reminderCoordinator.refresh()
         return if (app.reminderCoordinator.scheduleStatus.value == ReminderScheduleStatus.FAILED) {
             Result.retry()

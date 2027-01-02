@@ -2,107 +2,118 @@ package com.pillbox.core.model.medbox
 
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.contract.WriteResult.Reason
+import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
-/** 当前板和唯一一块预建板。空档包含首尾两天，不生成计划或提醒。 */
-data class PlannedBoard(val current: PillBoard, val next: PillBoard) {
-    val gapDays: Long get() = (ChronoUnit.DAYS.between(current.endDate, next.startDate) - 1).coerceAtLeast(0)
-    val gap: ClosedRange<LocalDate>?
-        get() = if (gapDays == 0L) null else current.endDate.plusDays(1)..next.startDate.minusDays(1)
+/** 唯一紧邻的后继板表示连续接续已开启。历史板不会因为时区回拨变成可取消的板。 */
+data class PlannedBoard(val current: PillBoard, val next: PillBoard)
+
+private val BOARD_DAYS = PillBoard.DEFAULT_PILL_COUNT.toLong()
+private val LAST_START = LocalDate.of(9999, 12, 31).minusDays(BOARD_DAYS - 1)
+
+private fun PillBoard.nextStart(): LocalDate? {
+    if (lastPlannedDate != null || pillCount != PillBoard.DEFAULT_PILL_COUNT) return null
+    if (startDate.year < 1 || startDate > LAST_START.minusDays(BOARD_DAYS)) return null
+    return endDate.plusDays(1)
 }
 
-// 以持久化的当前板为分界，不能单凭「首日晚于今天」将时区回拨后的历史板变成可取消的预建板。
 private fun PillboxRecords.successor(): PlannedBoard? {
     val current = boards.singleOrNull { it.id == currentBoardId } ?: return null
     val next = boards.singleOrNull { it.startDate > current.startDate } ?: return null
-    if (next.startDate <= current.endDate || next.id == current.id) return null
+    if (current.nextStart() != next.startDate || next.lastPlannedDate != null ||
+        next.pillCount != PillBoard.DEFAULT_PILL_COUNT || boards.count { it.id == next.id } != 1
+    ) return null
     return PlannedBoard(current, next)
 }
 
-fun PillboxRecords.plannedBoard(today: LocalDate): PlannedBoard? =
-    successor()?.takeIf { it.next.startDate > today }
+// 同一前板和首日永远得到同一个标识。排期预读、重复启动和逐月推进无需共享临时 ID。
+private fun PillBoard.following(start: LocalDate, createdAt: Instant): PillBoard = PillBoard(
+    id = UUID.nameUUIDFromBytes("pillbox:continuous:$id:$start".toByteArray(Charsets.UTF_8)).toString(),
+    startDate = start,
+    createdAt = createdAt.truncatedTo(ChronoUnit.MILLIS),
+)
 
 /**
- * [today] 是调用方按当前时区取得的本地日期。离线越过整板也推进指针，不重写记录。
- * 重启、跨日和时区变化时持久化返回的新快照；时钟回拨不回退已经生效的板。
+ * 开关绑定用户看到的当前板。跨日后的旧操作不能取消已生效的板或替新板修改开关。
+ * 关闭仅移除未生效且无记录的后继，不改变当前板、历史、提醒设置和任何实际服药记录。
  */
-fun PillboxRecords.advancePlannedBoard(today: LocalDate): PillboxRecords {
-    val plan = successor() ?: return this
-    return if (today < plan.next.startDate) this else copy(currentBoardId = plan.next.id)
-}
-
-/**
- * 预览和提交共用规则。提交时传入原预览的 [plan]，编辑时还需传入修改前的 [replacing]；
- * 仅允许调整下一板的首日，保留标识和创建时间，拒绝过期编辑或覆盖别的预建板。
- */
-fun PillboxRecords.confirmPlannedBoard(
-    plan: PlannedBoard,
+fun PillboxRecords.setContinuous(
+    currentId: String,
+    enabled: Boolean,
     today: LocalDate,
-    replacing: PillBoard? = null,
+    createdAt: Instant,
 ): WriteResult<PillboxRecords> {
-    val (current, next) = plan
     val unavailable = WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
-    if (current !in boards || next.id == current.id) return unavailable
-    if (currentBoardId == next.id && next in boards) return WriteResult.Ok(this)
-    if (currentBoardId != current.id) return unavailable
-    val later = boards.filter { it.startDate > current.startDate }
-    if (later.size > 1) return unavailable
-    val existing = later.singleOrNull()
-    if (existing == next) return WriteResult.Ok(this)
-    if (existing != replacing) return unavailable
-    if (next.startDate <= current.endDate) return WriteResult.Error(Reason.OVERLAPPING_BOARD)
-    val span = (PillBoard.DEFAULT_PILL_COUNT - 1).toLong()
-    if (next.startDate <= today || next.startDate > LocalDate.MAX.minusDays(span)) {
-        return WriteResult.Error(Reason.INVALID_BOARD_START)
+    val invalid = WriteResult.Error(Reason.INVALID_BOARD_START)
+    if (today.year !in 1..9999) return invalid
+    if (currentId != currentBoardId) return unavailable
+    val current = boards.singleOrNull { it.id == currentId } ?: return unavailable
+    if (boards.any { it.startDate > current.startDate }) {
+        val plan = successor() ?: return WriteResult.Error(Reason.OVERLAPPING_BOARD)
+        if (plan.next.startDate <= today) return unavailable
+        if (enabled) return WriteResult.Ok(this)
+        if (logs.any { it.boardId == plan.next.id }) return unavailable
+        return WriteResult.Ok(copy(boards = boards - plan.next))
     }
-    if (next.id.isBlank() || next.lastPlannedDate != null ||
-        next.pillCount != PillBoard.DEFAULT_PILL_COUNT || next.activeCount != PillBoard.DEFAULT_ACTIVE_COUNT
-    ) return unavailable
-    if (existing != null) {
-        if (existing.startDate <= today || existing.lastPlannedDate != null) return unavailable
-        if (existing.copy(startDate = next.startDate) != next) return unavailable
-    }
-    if (logs.any { it.boardId == next.id }) return unavailable
-    if (boards.any { it != existing && it.id == next.id }) return unavailable
-    if (boards.any { it != existing && it.startDate <= next.endDate && next.startDate <= it.endDate }) {
-        return WriteResult.Error(Reason.OVERLAPPING_BOARD)
-    }
-    val updated = if (existing == null) boards + next else boards.map { if (it == existing) next else it }
-    return WriteResult.Ok(copy(boards = updated))
-}
-
-/** 只能取消核对过且仍未生效的板。即使当前指针尚未来得及推进，也不能删除已生效的板。 */
-fun PillboxRecords.cancelPlannedBoard(plan: PlannedBoard, today: LocalDate): WriteResult<PillboxRecords> {
-    val unavailable = WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
-    if (currentBoardId != plan.current.id || plan.current !in boards) return unavailable
-    if (boards.none { it.id == plan.next.id }) return WriteResult.Ok(this)
-    if (plannedBoard(today) != plan || logs.any { it.boardId == plan.next.id }) return unavailable
-    return WriteResult.Ok(copy(boards = boards - plan.next))
+    if (!enabled) return WriteResult.Ok(this)
+    if (current.lastPlannedDate != null) return unavailable
+    val start = current.nextStart() ?: return invalid
+    if (today >= start) return unavailable
+    val next = current.following(start, createdAt)
+    if (boards.any { it.id == next.id } || logs.any { it.boardId == next.id }) return unavailable
+    return WriteResult.Ok(copy(boards = boards + next))
 }
 
 /**
- * 返回排期窗口内尚未打卡的日期归属。只枚举有效药粒，任意长度的空档均不产生排期。
- * 沿用旧版板末换板规则：当前板尚未开始时，最多补入紧邻上一板的末日当天。
+ * 以本地日期推进，不用经过的小时数计算换板。一次补齐离线期间经过的整板，始终只保留一块后继。
+ * 返回新快照时须将指针与全部药板一起保存。日期无法在数据库支持的年份内完整表示时不做部分写入。
  */
+fun PillboxRecords.rollContinuous(today: LocalDate, createdAt: Instant): PillboxRecords {
+    if (today.year !in 1..9999) return this
+    val next = successor()?.next ?: return this
+    if (today < next.startDate) return this
+    val steps = ChronoUnit.DAYS.between(next.startDate, today) / BOARD_DAYS + 1
+    if (steps * BOARD_DAYS > ChronoUnit.DAYS.between(next.startDate, LAST_START)) return this
+    val ids = boards.mapTo(mutableSetOf()) { it.id }
+    logs.mapTo(ids) { it.boardId }
+    val updated = boards.toMutableList()
+    var active = next
+    repeat(steps.toInt()) {
+        val following = active.following(active.endDate.plusDays(1), createdAt)
+        if (!ids.add(following.id)) return this
+        updated += following
+        if (following.startDate <= today) active = following
+    }
+    return copy(boards = updated, currentBoardId = active.id)
+}
+
+/** 只读投影可在离线重启、指针尚未落盘时直接查询。写入时请用真实时点调用 [rollContinuous]。 */
+fun PillboxRecords.plannedBoard(today: LocalDate): PlannedBoard? =
+    rollContinuous(today, Instant.EPOCH).successor()?.takeIf { it.next.startDate > today }
+
+/** 当前板与唯一后继的有效排期。回拨时仍只补入上一板末日当天，不重排其他历史。 */
 fun PillboxRecords.plannedReminderDates(
     today: LocalDate,
     from: LocalDate,
     through: LocalDate,
 ): Map<LocalDate, String> {
     val first = maxOf(today, from)
-    if (first > through) return emptyMap()
-    val data = advancePlannedBoard(today)
-    val current = boards.singleOrNull { it.id == data.currentBoardId } ?: return emptyMap()
+    if (first > through || today.year !in 1..9999) return emptyMap()
+    val data = rollContinuous(today, Instant.EPOCH)
+    val current = data.boards.singleOrNull { it.id == data.currentBoardId } ?: return emptyMap()
+    if (current.startDate.year < 1 || current.startDate > LAST_START) return emptyMap()
     val completed = logs.asSequence().filter { it.date in first..through }.mapTo(mutableSetOf()) { it.boardId to it.date }
     return buildMap {
         if (first == today && today < current.startDate) {
-            val previous = boards.filter { it.startDate < current.startDate }.maxByOrNull { it.startDate }
+            val previous = data.boards.filter { it.startDate < current.startDate }.maxByOrNull { it.startDate }
             if (previous != null && previous.endDate == today && (previous.id to today) !in completed) {
                 put(today, previous.id)
             }
         }
-        for (board in listOfNotNull(current, data.plannedBoard(today)?.next)) {
+        val next = data.successor()?.next?.takeIf { it.startDate > today }
+        for (board in listOfNotNull(current, next)) {
             for (index in 1..board.plannedCount) {
                 val date = checkNotNull(board.dateOf(index))
                 if (date in first..through && (board.id to date) !in completed) put(date, board.id)
