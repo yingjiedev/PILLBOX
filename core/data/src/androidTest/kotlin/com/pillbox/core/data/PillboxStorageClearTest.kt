@@ -8,6 +8,7 @@ import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillboxRecords
+import com.pillbox.core.model.period.BleedingAmount
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -59,6 +60,7 @@ class PillboxStorageClearTest {
         created.medicationLogs.upsertLog(SampleData.baseDoseLog())
         created.medicationLogs.upsertNotTaken(NotTakenMark(SampleData.boardA().id, SampleData.BASE_DATE.minusDays(1)))
         created.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+        created.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.MODERATE)
         created.symptomDays.upsertSymptom(SampleData.baseSymptom())
         created.focusSessions.upsertSession(SampleData.baseFocusSession())
         created.reminderSettings.upsertSettings(
@@ -85,6 +87,7 @@ class PillboxStorageClearTest {
                 .isEmpty(),
         )
         assertNull(created.symptomDays.symptomOn(SampleData.BASE_DATE))
+        assertTrue(created.bleedingAmounts.amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
         assertTrue(created.focusSessions.sessionsOn(SampleData.BASE_DATE).isEmpty())
 
         assertEquals(ReminderSettings(enabled = false, time = null), created.reminderSettings.settings())
@@ -92,6 +95,36 @@ class PillboxStorageClearTest {
 
         assertEquals(1, scheduler.cancelAllCount)
         assertEquals(1, resetCalls)
+    }
+
+    @Test
+    fun clearingOnlyPeriodDataRemovesAmountsAndKeepsOtherRecordsAfterReopen() = runBlocking {
+        val scheduler = FakeReminderScheduler()
+        val disk = PillboxStorage.create(context, scheduler)
+        storage = disk
+        val date = SampleData.BASE_DATE
+        val board = SampleData.boardA()
+        val mark = NotTakenMark(board.id, date)
+        disk.boards.upsertBoard(board)
+        disk.boards.setCurrentBoard(board.id)
+        disk.medicationLogs.upsertNotTaken(mark)
+        disk.focusSessions.upsertSession(SampleData.baseFocusSession())
+        disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+        disk.bleedingAmounts.upsertAmount(date, BleedingAmount.SPOTTING)
+        disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
+        disk.clearPeriodData()
+        disk.clearPeriodData()
+        disk.close()
+
+        val reopened = PillboxStorage.create(context, scheduler)
+        storage = reopened
+        assertTrue(reopened.bleedingAmounts.amountsIn(date, date).isEmpty())
+        assertTrue(reopened.bleedingPeriods.periodsOverlapping(date, date).isEmpty())
+        assertNull(reopened.symptomDays.symptomOn(date))
+        assertEquals(board, reopened.boards.currentBoard())
+        assertEquals(setOf(mark), reopened.medicationLogs.notTakenMarks())
+        assertEquals(listOf(SampleData.baseFocusSession()), reopened.focusSessions.allSessions())
+        assertEquals(0, scheduler.cancelAllCount)
     }
 
     @Test
@@ -126,6 +159,7 @@ class PillboxStorageClearTest {
             disk.dataOwner.clearAll()
             disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
             disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+            disk.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.LIGHT)
             disk.focusSessions.upsertSession(SampleData.baseFocusSession())
             disk.privacySettings.upsertSettings(PrivacySettings(true))
         } finally {
@@ -138,6 +172,10 @@ class PillboxStorageClearTest {
         assertTrue(restored.boards.boards().isEmpty())
         assertNull(restored.medicationLogs.logOn(board.id, SampleData.BASE_DATE))
         assertEquals(SampleData.baseSymptom(), restored.symptomDays.symptomOn(SampleData.BASE_DATE))
+        assertEquals(
+            mapOf(SampleData.BASE_DATE to BleedingAmount.LIGHT),
+            restored.bleedingAmounts.amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE),
+        )
         assertEquals(listOf(SampleData.baseFocusSession()), restored.focusSessions.allSessions())
         assertEquals(listOf(SampleData.ongoingBleeding()),
             restored.bleedingPeriods.periodsOverlapping(SampleData.BASE_DATE, SampleData.BASE_DATE))

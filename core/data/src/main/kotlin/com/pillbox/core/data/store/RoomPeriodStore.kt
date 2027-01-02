@@ -2,15 +2,17 @@ package com.pillbox.core.data.store
 
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodStore
+import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
 import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 
-/** 出血区间和每日快记共用一个快照、一个写入队列和一次 Room 事务。 */
+/** 出血区间、每日出血量和快记共用一个快照、一个写入队列和一次 Room 事务。 */
 class RoomPeriodStore(
     private val periods: BleedingPeriodStore,
     private val symptoms: SymptomDayStore,
+    private val amounts: BleedingAmountStore,
     clearAll: suspend () -> Unit,
     scope: CoroutineScope? = null,
     onWriteError: (Throwable) -> Unit = {},
@@ -37,12 +39,14 @@ class RoomPeriodStore(
     private suspend fun load() = PeriodRecords(
         periods = periods.periodsOverlapping(MIN_DATE, MAX_DATE).sortedBy { it.startDate },
         symptoms = symptoms.symptomsIn(MIN_DATE, MAX_DATE).sortedBy { it.date },
+        amounts = amounts.amountsIn(MIN_DATE, MAX_DATE),
     )
 
     private suspend fun persist(records: PeriodRecords) {
         // 即使上一次部分写入或提交后丢失回执，仍以库里实际存在的行计算更新和删除。
         val oldPeriods = periods.periodsOverlapping(MIN_DATE, MAX_DATE).associateBy { it.id }
         val oldSymptoms = symptoms.symptomsIn(MIN_DATE, MAX_DATE).associateBy { it.date }
+        val oldAmounts = amounts.amountsIn(MIN_DATE, MAX_DATE)
 
         val targetPeriods = records.periods.associateBy { it.id }
         for ((id, period) in targetPeriods) {
@@ -55,6 +59,12 @@ class RoomPeriodStore(
             if (symptom != oldSymptoms[date]) symptoms.upsertSymptom(symptom)
         }
         (oldSymptoms.keys - targetSymptoms.keys).forEach { symptoms.deleteSymptom(it) }
+
+        // 仅应用已确认的每日量值差集，不因某一段区间变更而推断或级联删除。
+        for ((date, amount) in records.amounts) {
+            if (amount != oldAmounts[date]) amounts.upsertAmount(date, amount)
+        }
+        (oldAmounts.keys - records.amounts.keys).forEach { amounts.deleteAmount(it) }
     }
 
     private companion object {

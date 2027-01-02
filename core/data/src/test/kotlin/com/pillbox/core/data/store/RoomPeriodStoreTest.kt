@@ -4,6 +4,7 @@ import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.EstimateCondition
 import com.pillbox.core.model.period.MoodLevel
@@ -13,6 +14,7 @@ import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.PeriodTodaySummary
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.period.reviewMonth
+import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.SymptomDayStore
@@ -53,7 +55,7 @@ class RoomPeriodStoreTest {
     fun loadsPeriodsAndSymptomsFromStorage() = runTest {
         val periods = FakePeriodStore(listOf(period))
         val symptoms = FakeSymptomStore(listOf(symptom))
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
 
         store.awaitLoaded()
 
@@ -65,7 +67,7 @@ class RoomPeriodStoreTest {
     fun savePersistsSymptomsAndPeriods() = runTest {
         val periods = FakePeriodStore()
         val symptoms = FakeSymptomStore()
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
         store.awaitLoaded()
 
         store.save(PeriodRecords(periods = listOf(period), symptoms = listOf(symptom)))
@@ -79,7 +81,7 @@ class RoomPeriodStoreTest {
     fun removedSymptomIsDeletedFromStorage() = runTest {
         val periods = FakePeriodStore()
         val symptoms = FakeSymptomStore(listOf(symptom))
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
         store.awaitLoaded()
 
         // 四项都清除后该日不再有记录，对应的行也要删掉。
@@ -93,7 +95,7 @@ class RoomPeriodStoreTest {
     fun removedPeriodIsDeletedFromStorage() = runTest {
         val periods = FakePeriodStore(listOf(period))
         val symptoms = FakeSymptomStore()
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
         store.awaitLoaded()
 
         store.save(PeriodRecords())
@@ -106,7 +108,7 @@ class RoomPeriodStoreTest {
     fun sameDateSymptomOverwritesTheSameRow() = runTest {
         val periods = FakePeriodStore()
         val symptoms = FakeSymptomStore()
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
         store.awaitLoaded()
 
         store.save(PeriodRecords(symptoms = listOf(symptom)))
@@ -132,7 +134,7 @@ class RoomPeriodStoreTest {
         val periods = FakePeriodStore(listOf(period))
         // 库里 12-07 已有「无痛经」。
         val symptoms = FakeSymptomStore(listOf(symptom))
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope)
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope)
 
         // 首次加载完成前不接收写入，避免用占位快照覆盖历史。
         val accepted = store.save(
@@ -162,7 +164,7 @@ class RoomPeriodStoreTest {
             }
         }
         val errors = mutableListOf<Throwable>()
-        val store = RoomPeriodStore(periods, failingRead, {}, backgroundScope, { errors += it })
+        val store = RoomPeriodStore(periods, failingRead, FakeAmountStore(), {}, backgroundScope, { errors += it })
         val service = PeriodService(clock, store)
         val rejected = WriteResult.Error(WriteResult.Reason.WRITE_FAILED)
         assertEquals(rejected, service.endBleeding(clock.today()))
@@ -195,11 +197,68 @@ class RoomPeriodStoreTest {
     }
 
     @Test
+    fun unavailableAmountHistoryRejectsPartialSnapshotUntilRetry() = runTest {
+        val periods = FakePeriodStore(listOf(period))
+        val symptoms = FakeSymptomStore(listOf(symptom))
+        val amounts = FakeAmountStore(mapOf(symptom.date to BleedingAmount.MODERATE))
+        var failed = false
+        val unavailable = object : BleedingAmountStore by amounts {
+            override suspend fun amountsIn(from: LocalDate, to: LocalDate): Map<LocalDate, BleedingAmount> {
+                if (!failed) {
+                    failed = true
+                    error("amount unavailable")
+                }
+                return amounts.amountsIn(from, to)
+            }
+        }
+        val store = RoomPeriodStore(periods, symptoms, unavailable, {}, backgroundScope)
+        store.awaitLoaded()
+        assertEquals(StorageState.LOAD_FAILED, store.storageState.value)
+        assertEquals(PeriodRecords(), store.records.value)
+        assertFalse(store.save(PeriodRecords()))
+        store.retry()
+        store.awaitLoaded()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(
+            PeriodRecords(listOf(period), listOf(symptom), mapOf(symptom.date to BleedingAmount.MODERATE)),
+            store.records.value,
+        )
+    }
+
+    @Test
+    fun amountEditRetryUsesLatestDatesWithoutChangingPeriodsOrSymptoms() = runTest {
+        val periods = FakePeriodStore(listOf(period))
+        val symptoms = FakeSymptomStore(listOf(symptom))
+        val amounts = FakeAmountStore(
+            mapOf(period.startDate to BleedingAmount.LIGHT, symptom.date to BleedingAmount.HEAVY),
+        )
+        var fail = true
+        val store = RoomPeriodStore(periods, symptoms, amounts, {}, backgroundScope, transaction = { write ->
+            if (fail) error("disk full")
+            write()
+        })
+        store.awaitLoaded()
+        val latest = store.records.value.copy(amounts = mapOf(symptom.date to BleedingAmount.SPOTTING))
+        assertTrue(store.save(latest))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(2, amounts.values.size)
+        fail = false
+        store.retry()
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(latest.amounts, amounts.values)
+        assertEquals(listOf(period), periods.periods)
+        assertEquals(listOf(symptom), symptoms.symptoms)
+    }
+
+    @Test
     fun everyServiceEditCanBeRetriedWithoutRepeatingTheCommand() = runTest {
         val periods = FakePeriodStore()
         val symptoms = FakeSymptomStore()
         var attempts = 0
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope, transaction = { write ->
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope, transaction = { write ->
             if (++attempts % 2 == 1) error("disk full")
             write()
         })
@@ -251,6 +310,7 @@ class RoomPeriodStoreTest {
         val store = RoomPeriodStore(
             periods = periods,
             symptoms = failingSymptoms,
+            amounts = FakeAmountStore(),
             clearAll = {},
             scope = backgroundScope,
             onWriteError = { errors += it },
@@ -280,7 +340,7 @@ class RoomPeriodStoreTest {
         val written = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val errors = mutableListOf<Throwable>()
-        val store = RoomPeriodStore(periods, symptoms, {}, backgroundScope, { errors += it }) { write ->
+        val store = RoomPeriodStore(periods, symptoms, FakeAmountStore(), {}, backgroundScope, { errors += it }) { write ->
             write()
             if (written.complete(Unit)) {
                 release.await()
@@ -312,6 +372,7 @@ class RoomPeriodStoreTest {
         val store = RoomPeriodStore(
             periods = periods,
             symptoms = symptoms,
+            amounts = FakeAmountStore(),
             clearAll = {
                 if (++clears == 1) error("clear failed")
                 periods.periods.clear()
@@ -349,6 +410,7 @@ class RoomPeriodStoreTest {
         val store = RoomPeriodStore(
             periods = periods,
             symptoms = symptoms,
+            amounts = FakeAmountStore(),
             clearAll = {
                 cleared++
                 periods.periods.clear()
@@ -375,6 +437,7 @@ class RoomPeriodStoreTest {
         val store = RoomPeriodStore(
             periods = periods,
             symptoms = symptoms,
+            amounts = FakeAmountStore(),
             clearAll = {
                 cleared++
                 periods.periods.clear()
@@ -398,6 +461,23 @@ class RoomPeriodStoreTest {
         // 没有跑差集删除，数据只由 clearAll 处理。
         assertEquals(0, periods.deletes)
         assertEquals(0, symptoms.deletes)
+    }
+
+    private class FakeAmountStore(
+        initial: Map<LocalDate, BleedingAmount> = emptyMap(),
+    ) : BleedingAmountStore {
+        val values = initial.toMutableMap()
+
+        override suspend fun amountsIn(from: LocalDate, to: LocalDate): Map<LocalDate, BleedingAmount> =
+            values.filterKeys { it in from..to }
+
+        override suspend fun upsertAmount(date: LocalDate, amount: BleedingAmount) {
+            values[date] = amount
+        }
+
+        override suspend fun deleteAmount(date: LocalDate) {
+            values.remove(date)
+        }
     }
 
     private class FakePeriodStore(

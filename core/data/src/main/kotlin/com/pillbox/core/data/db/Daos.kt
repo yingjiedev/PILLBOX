@@ -135,6 +135,19 @@ interface BleedingPeriodDao {
 }
 
 @Dao
+interface BleedingAmountDao {
+
+    @Query("SELECT * FROM bleeding_amounts WHERE date BETWEEN :from AND :to ORDER BY date")
+    suspend fun inRange(from: LocalDate, to: LocalDate): List<BleedingAmountEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entry: BleedingAmountEntity)
+
+    @Query("DELETE FROM bleeding_amounts WHERE date = :date")
+    suspend fun delete(date: LocalDate)
+}
+
+@Dao
 interface SymptomDayDao {
 
     @Query("SELECT * FROM symptom_days WHERE date = :date LIMIT 1")
@@ -231,6 +244,9 @@ interface MaintenanceDao {
     @Query("DELETE FROM bleeding_periods")
     suspend fun deleteBleedingPeriods()
 
+    @Query("DELETE FROM bleeding_amounts")
+    suspend fun deleteBleedingAmounts()
+
     @Query("DELETE FROM boards")
     suspend fun deleteBoards()
 
@@ -254,8 +270,7 @@ interface MaintenanceDao {
         deleteNotTakenMarks()
         deleteMedicationLogs()
         deleteFocusSessions()
-        deleteSymptomDays()
-        deleteBleedingPeriods()
+        clearPeriodData()
         deleteBoards()
         deleteSettings()
     }
@@ -268,6 +283,7 @@ interface MaintenanceDao {
     @Transaction
     suspend fun clearPeriodData() {
         deleteSymptomDays()
+        deleteBleedingAmounts()
         deleteBleedingPeriods()
     }
 }

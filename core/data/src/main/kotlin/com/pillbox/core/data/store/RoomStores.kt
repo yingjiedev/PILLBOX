@@ -1,6 +1,7 @@
 package com.pillbox.core.data.store
 
 import androidx.room.withTransaction
+import com.pillbox.core.data.db.BleedingAmountEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.toDomain
@@ -10,10 +11,12 @@ import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.medbox.MedicationLog
 import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
+import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
@@ -90,6 +93,20 @@ class RoomBleedingPeriodStore(private val db: PillboxDatabase) : BleedingPeriodS
 
     override suspend fun deletePeriod(id: String) {
         db.bleedingPeriodDao().delete(id)
+    }
+}
+
+class RoomBleedingAmountStore(private val db: PillboxDatabase) : BleedingAmountStore {
+
+    override suspend fun amountsIn(from: LocalDate, to: LocalDate): Map<LocalDate, BleedingAmount> =
+        db.bleedingAmountDao().inRange(from, to).associate { it.date to it.amount }
+
+    override suspend fun upsertAmount(date: LocalDate, amount: BleedingAmount) {
+        db.bleedingAmountDao().put(BleedingAmountEntity(date, amount))
+    }
+
+    override suspend fun deleteAmount(date: LocalDate) {
+        db.bleedingAmountDao().delete(date)
     }
 }
 

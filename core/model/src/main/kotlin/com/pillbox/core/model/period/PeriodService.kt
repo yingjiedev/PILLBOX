@@ -115,6 +115,26 @@ class PeriodService(
     override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
         records.periods.overlapping(from, to, clock.today())
 
+    fun setAmount(date: LocalDate, amount: BleedingAmount?): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val current = records
+        val next = current.setAmount(date, amount, clock.today()) ?: return WriteResult.Error(Reason.INVALID_RANGE)
+        if (next !== current && !store.save(next)) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
+    fun previewPeriodChange(id: String, replacement: BleedingPeriod?): BleedingAmountPreview? =
+        if (store.isLoaded) records.previewPeriodChange(id, replacement, clock.today()) else null
+
+    fun confirmPeriodChange(preview: BleedingAmountPreview, removeUncovered: Boolean): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val current = records
+        val next = current.confirmPeriodChange(preview, clock.today(), removeUncovered)
+            ?: return WriteResult.Error(Reason.INVALID_RANGE)
+        if (next !== current && !store.save(next)) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
     override fun startBleeding(date: LocalDate): WriteResult<BleedingPeriod> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (date.isAfter(clock.today())) {
@@ -168,6 +188,7 @@ class PeriodService(
 
     override fun deletePeriod(id: String): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        if (previewPeriodChange(id, null)?.requiresConfirmation == true) return WriteResult.Error(Reason.INVALID_RANGE)
         val periods = records.periods.filterNot { it.id == id }
         if (!store.save(records.copy(periods = periods))) {
             return WriteResult.Error(Reason.WRITE_FAILED)
@@ -243,6 +264,10 @@ class PeriodService(
         }
 
     private fun savePeriod(period: BleedingPeriod): WriteResult<BleedingPeriod> {
+        // 旧调用路径也不能绕过关联量值的去留确认。
+        if (previewPeriodChange(period.id, period)?.requiresConfirmation == true) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
         val periods = records.periods.filterNot { it.id == period.id } + period
         if (!store.save(records.copy(periods = periods))) {
             return WriteResult.Error(Reason.WRITE_FAILED)

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PillboxMigrations
+import com.pillbox.core.data.store.RoomBleedingAmountStore
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomMedicationLogStore
@@ -13,6 +14,7 @@ import com.pillbox.core.data.store.RoomPrivacySettingsStore
 import com.pillbox.core.data.store.RoomReminderSettingsStore
 import com.pillbox.core.data.store.RoomSymptomDayStore
 import com.pillbox.core.model.reminder.ReminderScheduler
+import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
@@ -36,6 +38,8 @@ class PillboxStorage private constructor(
     val medicationLogs: MedicationLogStore,
     /** 出血区间。 */
     val bleedingPeriods: BleedingPeriodStore,
+    /** 每日出血量。 */
+    val bleedingAmounts: BleedingAmountStore,
     /** 每日症状。 */
     val symptomDays: SymptomDayStore,
     /** 专注会话与运行中恢复。 */
@@ -63,7 +67,7 @@ class PillboxStorage private constructor(
     }
 
     /**
-     * 仅清空经期相关记录（出血区间与每日快记）。
+     * 仅清空经期相关记录（出血区间、出血量与每日快记）。
      *
      * 与 [clearBusinessData] 分开：经期模块的写队列独立于其他模块，
      * 清除自己的数据时不应波及其他模块的记录。
@@ -97,6 +101,7 @@ class PillboxStorage private constructor(
                 boards = RoomPillBoardStore(database),
                 medicationLogs = RoomMedicationLogStore(database),
                 bleedingPeriods = RoomBleedingPeriodStore(database),
+                bleedingAmounts = RoomBleedingAmountStore(database),
                 symptomDays = RoomSymptomDayStore(database),
                 focusSessions = RoomFocusSessionStore(database),
                 reminderSettings = RoomReminderSettingsStore(database),

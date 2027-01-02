@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
@@ -102,6 +103,13 @@ data class BleedingPeriodEntity(
     val startDate: LocalDate,
     @ColumnInfo(name = "end_date")
     val endDate: LocalDate?,
+)
+
+/** 按本地日历日期唯一。区间可重叠，删除单段时不能级联删除当天的量值。 */
+@Entity(tableName = "bleeding_amounts")
+data class BleedingAmountEntity(
+    @PrimaryKey val date: LocalDate,
+    val amount: BleedingAmount,
 )
 
 @Entity(tableName = "symptom_days")

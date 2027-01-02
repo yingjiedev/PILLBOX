@@ -80,6 +80,7 @@ class PillboxApplication : Application() {
             store = RoomPeriodStore(
                 periods = storage.bleedingPeriods,
                 symptoms = storage.symptomDays,
+                amounts = storage.bleedingAmounts,
                 clearAll = { storage.clearPeriodData() },
                 transaction = storage::writeSnapshot,
                 onWriteError = { Log.e(TAG, "经期存储操作失败") },
