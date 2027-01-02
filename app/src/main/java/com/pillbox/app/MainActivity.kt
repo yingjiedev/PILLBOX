@@ -42,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private val openFocus = mutableStateOf(false)
     private val openRefill = mutableStateOf(false)
     private var detachPermissionRequester: (() -> Unit)? = null
+    private lateinit var privacy: AppPrivacyGate
+    private var mounted = false
+    private var pendingEntry = true
     private val app get() = application as PillboxApplication
 
     private fun checkCountdownPermission(showWarning: Boolean = true) {
@@ -66,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        privacy.resumed()
         TodayWidget.refresh(app)
         app.focusNotifications.refreshStatus()
         lifecycleScope.launch {
@@ -94,70 +98,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        openDate.value = dateToOpen(intent)
-        openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
-        openRefill.value = intent.action == OPEN_REFILL
-
         // 应用固定使用浅色背景，系统深色模式下也要保证状态栏图标可读。
         val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
         enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
-        setContent {
-            PillboxTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    PillboxApp(
-                        storage = pillboxApplication.storage,
-                        pillbox = pillboxApplication.pillbox,
-                        period = pillboxApplication.period,
-                        focus = pillboxApplication.focus,
-                        medicationClock = pillboxApplication.medicationClock,
-                        reminder = pillboxApplication.reminderCoordinator,
-                        pendingDate = openDate.value,
-                        pendingFocus = openFocus.value,
-                        pendingRefill = openRefill.value,
-                        onRefillHandled = {
-                            intent.action = null
-                            openRefill.value = false
-                        },
-                        refillPanel = { board, dismiss ->
-                            RefillPanel(board, app.medicationClock, app.refillScheduler, onPermission = {
-                                if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
-                                    app.reminderScheduler.requestPermission { app.reminderCoordinator.refresh() }
-                                } else {
-                                    app.reminderScheduler.openChannel(ReminderNotifier.CHANNEL_ID)
-                                }
-                            }, onDismiss = dismiss)
-                        },
-                        onFocusHandled = {
-                            intent.action = null
-                            openFocus.value = false
-                        },
-                        onCountdownStarted = { checkCountdownPermission() },
-                        alertSettings = {
-                            FocusAlertSettings(
-                                alerts = app.focusNotifications,
-                                onRefresh = app.focus::refreshAlert,
-                                onOpenSound = {
-                                    if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
-                                        checkCountdownPermission(showWarning = false)
-                                    } else {
-                                        app.reminderScheduler.openChannel(FocusNotifications.CHANNEL)
-                                    }
-                                },
-                                onExact = app.reminderScheduler::requestExactAlarmPermission,
-                            )
-                        },
-                        onDateHandled = {
-                            if (intent.action == ACTION_OPEN_TODAY) intent.action = null
-                            intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
-                            openDate.value = null
-                        },
-                    )
-                }
-            }
-        }
+        privacy = AppPrivacyGate(this, ::presentApplication)
 
         // 打开应用时补排窗口内的提醒。
         lifecycleScope.launch {
@@ -166,13 +110,92 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 首次挂载及后续深链都须通过验证。桌面入口按验证完成时的本地日期打开。 */
+    private fun presentApplication() {
+        if (pendingEntry) {
+            pendingEntry = false
+            openDate.value = dateToOpen(intent)
+            openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
+            openRefill.value = intent.action == OPEN_REFILL
+        }
+        if (mounted) return
+        mounted = true
+        val pillboxApplication = app
+        setContent {
+            privacy.Provide {
+                PillboxTheme {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        PillboxApp(
+                            storage = pillboxApplication.storage,
+                            pillbox = pillboxApplication.pillbox,
+                            period = pillboxApplication.period,
+                            focus = pillboxApplication.focus,
+                            medicationClock = pillboxApplication.medicationClock,
+                            reminder = pillboxApplication.reminderCoordinator,
+                            pendingDate = openDate.value,
+                            pendingFocus = openFocus.value,
+                            pendingRefill = openRefill.value,
+                            onRefillHandled = {
+                                intent.action = null
+                                openRefill.value = false
+                            },
+                            refillPanel = { board, dismiss ->
+                                RefillPanel(board, app.medicationClock, app.refillScheduler, onPermission = {
+                                    if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
+                                        app.reminderScheduler.requestPermission { app.reminderCoordinator.refresh() }
+                                    } else {
+                                        app.reminderScheduler.openChannel(ReminderNotifier.CHANNEL_ID)
+                                    }
+                                }, onDismiss = dismiss)
+                            },
+                            onFocusHandled = {
+                                intent.action = null
+                                openFocus.value = false
+                            },
+                            onCountdownStarted = { checkCountdownPermission() },
+                            alertSettings = {
+                                FocusAlertSettings(
+                                    alerts = app.focusNotifications,
+                                    onRefresh = app.focus::refreshAlert,
+                                    onOpenSound = {
+                                        if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
+                                            checkCountdownPermission(showWarning = false)
+                                        } else {
+                                            app.reminderScheduler.openChannel(FocusNotifications.CHANNEL)
+                                        }
+                                    },
+                                    onExact = app.reminderScheduler::requestExactAlarmPermission,
+                                )
+                            },
+                            onDateHandled = {
+                                if (intent.action == ACTION_OPEN_TODAY) intent.action = null
+                                intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
+                                openDate.value = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onPause() {
+        privacy.paused()
+        super.onPause()
+    }
+
     override fun onStop() {
+        privacy.stopped()
         super.onStop()
         // 退到后台时核对到点，未到点时保存当前进度。
         (application as PillboxApplication).focus.flush()
     }
 
     override fun onDestroy() {
+        privacy.destroy()
         detachPermissionRequester?.invoke()
         super.onDestroy()
     }
@@ -185,8 +208,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openDate.value = dateToOpen(intent)
-        openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
-        openRefill.value = intent.action == OPEN_REFILL
+        // Android 在 onNewIntent 后再次调用 onResume。验证前不向导航层发送任何新请求。
+        pendingEntry = true
     }
 }

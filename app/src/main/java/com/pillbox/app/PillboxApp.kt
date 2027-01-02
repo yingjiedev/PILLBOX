@@ -53,6 +53,7 @@ import androidx.navigation.navArgument
 import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
+import com.pillbox.app.settings.PrivacyControls
 import com.pillbox.app.update.UpdateDialog
 import com.pillbox.app.update.updateViewModel
 import com.pillbox.core.data.storage.PillboxStorage
@@ -284,7 +285,9 @@ fun PillboxApp(
                 val route = currentDestination?.route
                 val home = route == PillboxRoute.TODAY
                 // 多个模块同时失败时仍保留页面操作空间，重试按钮分别指向各自的队列。
-                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                if (!home || LocalAppPrivacy.current?.hideToday != true) Column(
+                    Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                ) {
                     if (home || PillboxTab.MEDBOX.matches(route) || pillState == StorageState.CLEAR_FAILED ||
                         (PillboxTab.PERIOD.matches(route) && !pillState.isLoaded)
                     ) {
@@ -426,7 +429,25 @@ fun PillboxApp(
                     }
                     composable(PillboxRoute.SETTINGS) {
                         var editingCards by remember { mutableStateOf(false) }
+                        var editingPrivacy by remember { mutableStateOf(false) }
+                        val privacy = LocalAppPrivacy.current
+                        if (editingPrivacy && privacy != null) {
+                            PrivacyControls(
+                                locked = privacy.locked,
+                                hideRecents = privacy.hideRecents,
+                                hideToday = privacy.hideToday,
+                                canLock = privacy.canLock,
+                                busy = privacy.busy,
+                                error = privacy.error,
+                                onLock = privacy.onLock,
+                                onRecents = privacy.onRecents,
+                                onToday = privacy.onToday,
+                                onBack = { editingPrivacy = false },
+                            )
+                            return@composable
+                        }
                         SettingsScreen(
+                            onPrivacy = privacy?.let { { editingPrivacy = true } },
                             onOrganizeCards = { editingCards = true },
                             privacySettings = storage.privacySettings,
                             onCheckUpdates = updates?.let { it::checkManually },
@@ -618,6 +639,7 @@ private fun TodayDestination(
     }
 
     TodayScreen(
+        hideToday = LocalAppPrivacy.current?.hideToday == true,
         visibleCards = visibleCards,
         review = remember(revision, today, pillState, periodReady, focusReady, pillbox, period, focus) {
             { date: LocalDate -> reviewDay(date, pillbox, period, focus, today) }

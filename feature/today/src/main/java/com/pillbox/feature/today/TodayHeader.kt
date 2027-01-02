@@ -55,8 +55,8 @@ private val WingColor = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatur
 internal fun TodayHeader(
     today: LocalDate,
     onSettings: () -> Unit,
-    onQuick: () -> Unit,
-    onChooseDate: () -> Unit,
+    onQuick: (() -> Unit)?,
+    onChooseDate: (() -> Unit)?,
     artworkHeight: Dp,
 ) {
     Row(
@@ -64,8 +64,8 @@ internal fun TodayHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillboxPageTitle("今日", Modifier.weight(1f))
-        IconButton(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-        IconButton(onQuick) { Icon(Icons.Outlined.Add, "快速记录") }
+        IconButton(onSettings, Modifier.size(48.dp)) { Icon(Icons.Outlined.Settings, "设置") }
+        if (onQuick != null) IconButton(onQuick) { Icon(Icons.Outlined.Add, "快速记录") }
     }
 
     val weekday = today.format(DateTimeFormatter.ofPattern("E", Locale.CHINA))
@@ -84,10 +84,15 @@ internal fun TodayHeader(
                 colorFilter = WingColor,
             )
         }
+        val date = "${today.year}年$month${day}日，$weekday"
+        val dateAction = if (onChooseDate == null) {
+            Modifier.semantics { contentDescription = date }
+        } else {
+            Modifier.clickable(role = Role.Button, onClick = onChooseDate)
+                .semantics { contentDescription = "选择日期，$date" }
+        }
         Row(
-            Modifier.align(Alignment.CenterStart)
-                .clickable(role = Role.Button, onClick = onChooseDate)
-                .semantics { contentDescription = "选择日期，${today.year}年$month${day}日，$weekday" }
+            Modifier.align(Alignment.CenterStart).then(dateAction)
                 .heightIn(min = 48.dp)
                 .padding(start = 5.dp, top = if (largeText) 0.dp else minOf(42.dp, artworkHeight * .22f)),
             verticalAlignment = Alignment.CenterVertically,
@@ -97,7 +102,7 @@ internal fun TodayHeader(
                     today.pageDateLabel(), Modifier.weight(1f, fill = false).clearAndSetSemantics {},
                     style = MaterialTheme.typography.bodyLarge, color = PillboxColor.OnSurfaceVariant,
                 )
-                Icon(Icons.Default.KeyboardArrowDown, null)
+                if (onChooseDate != null) Icon(Icons.Default.KeyboardArrowDown, null)
             } else {
                 DayNumber(day, digitWidth, minOf(digitWidth * .8f, artworkHeight * .58f))
                 VerticalDivider(
@@ -109,7 +114,7 @@ internal fun TodayHeader(
                     Text(month, style = style)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(weekday, style = style)
-                        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp))
+                        if (onChooseDate != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp))
                     }
                 }
             }

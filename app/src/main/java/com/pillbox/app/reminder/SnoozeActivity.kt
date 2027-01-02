@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.pillbox.app.AppPrivacyGate
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.designsystem.theme.PillboxTheme
@@ -85,6 +86,8 @@ class SnoozeActivity : ComponentActivity() {
     private var state by mutableStateOf<SnoozeUiState>(SnoozeUiState.Loading)
     private var now by mutableStateOf(ZonedDateTime.now())
     private var lastChoice: Int? = null
+    private lateinit var privacy: AppPrivacyGate
+    private var mounted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,28 +95,34 @@ class SnoozeActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.setBackgroundBlurRadius((24 * resources.displayMetrics.density).toInt())
         }
+        privacy = AppPrivacyGate(this, ::showSnooze)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        privacy.resumed()
+    }
+
+    override fun onPause() {
+        privacy.paused()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        privacy.stopped()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        privacy.destroy()
+        super.onDestroy()
+    }
+
+    private fun showSnooze() {
+        if (mounted) return
+        mounted = true
         setContent {
-            PillboxTheme {
-                SnoozeSheet(
-                    now = now,
-                    state = state,
-                    onSelect = ::submit,
-                    onDismiss = ::finish,
-                    onRetry = {
-                        val minutes = lastChoice
-                        if (minutes == null) {
-                            state = SnoozeUiState.Loading
-                            lifecycleScope.launch { refresh() }
-                        } else {
-                            submit(minutes)
-                        }
-                    },
-                    onSettings = {
-                        scheduler.openNotificationChannelSettings()
-                        finish()
-                    },
-                )
-            }
+            privacy.Provide { SnoozeContent() }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -123,6 +132,31 @@ class SnoozeActivity : ComponentActivity() {
                     delay(60_000L - app.medicationClock.now().toEpochMilli().mod(60_000L))
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun SnoozeContent() {
+        PillboxTheme {
+            SnoozeSheet(
+                now = now,
+                state = state,
+                onSelect = ::submit,
+                onDismiss = ::finish,
+                onRetry = {
+                    val minutes = lastChoice
+                    if (minutes == null) {
+                        state = SnoozeUiState.Loading
+                        lifecycleScope.launch { refresh() }
+                    } else {
+                        submit(minutes)
+                    }
+                },
+                onSettings = {
+                    scheduler.openNotificationChannelSettings()
+                    finish()
+                },
+            )
         }
     }
 
