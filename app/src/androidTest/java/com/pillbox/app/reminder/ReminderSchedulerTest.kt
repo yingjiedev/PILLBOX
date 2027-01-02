@@ -1,6 +1,7 @@
 package com.pillbox.app.reminder
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
@@ -11,7 +12,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.R
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.clock.MutableClock
+import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillKind
+import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.privacy.NotificationText
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.privacy.ReminderNotificationText
@@ -156,6 +160,7 @@ class ReminderSchedulerTest {
             assertEquals(10_000L, trial.timeoutAfter)
             assertEquals("这是每日提醒的通知效果。", trial.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertNull(trial.contentIntent)
+            assertTrue(trial.actions.isNullOrEmpty())
             assertEquals(setOf(day), state.scheduledDates())
             assertTrue(state.notifiedDates().isEmpty())
 
@@ -304,6 +309,73 @@ class ReminderSchedulerTest {
                 state == com.pillbox.core.model.reminder.PermissionState.DENIED ||
                     state == com.pillbox.core.model.reminder.PermissionState.NOT_REQUESTED,
             )
+        }
+    }
+
+    @Test
+    fun snoozeSurvivesMidnightWithoutReplacingTomorrowsAlarmOrReusingOldActions() {
+        val date = fixtureDay
+        val time = LocalTime.of(23, 55)
+        val atNight = MutableClock(date.atTime(time).atZone(zone).toInstant(), zone)
+        val records = InMemoryPillboxStore()
+        val module = PillboxService(atNight, records)
+        module.createBoard(date, 1)
+        module.updateReminder(true, time)
+        val original = records.records.value
+        val source = ReminderNotification(date, original.boards.single().id)
+        val alarms = SystemReminderAlarms(context.getSystemService(AlarmManager::class.java))
+        val allowed = scheduler.permissionState() == PermissionState.GRANTED && scheduler.notificationChannel() != null
+        fun service() = SnoozeScheduler(context, atNight, alarms, { module }) { allowed }
+        val first = service()
+        fun alarm() = PendingIntent.getBroadcast(
+            context, 0, ReminderIntents.snoozeAlarm(context, date),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            val tomorrow = date.plusDays(1)
+            scheduler.schedule(plan(listOf(tomorrow)))
+            val action = first.offer(source, time)
+            if (!allowed) {
+                assertNull(action)
+                assertNull(alarm())
+                return
+            }
+            checkNotNull(action)
+            assertEquals(action, ReminderIntents.extractSnooze(ReminderIntents.snoozeIntent(context, action)))
+            assertTrue(ReminderNotifier.post(
+                context, source, NotificationText(ReminderNotificationText.GENERIC_TITLE, ReminderNotificationText.GENERIC_BODY),
+                showDetails = false, snooze = action,
+            ))
+            awaitPosted(mapOf((null to notificationId(date)) to 0L))
+            val daily = posted().single().notification
+            assertEquals(Notification.VISIBILITY_PRIVATE, daily.visibility)
+            assertEquals("稍后提醒", daily.actions.single().title.toString())
+            assertTrue(daily.actions.single().actionIntent.isActivity)
+            assertEquals(atNight.now().plusSeconds(600), first.request(action, 10))
+            assertNotNull(alarm())
+            assertNull(first.request(action, 60))
+            val restored = service()
+            restored.reconcile()
+            assertNotNull(alarm())
+            assertTrue(!restored.deliver(action) { _, _ -> error("提前投递") })
+            atNight.advanceSeconds(600)
+            var next: SnoozeAction? = null
+            assertTrue(restored.deliver(action) { delivered, fresh ->
+                assertEquals(source, delivered)
+                next = fresh
+                true
+            })
+            assertTrue(!restored.deliver(action) { _, _ -> error("重复投递") })
+            assertEquals(setOf(tomorrow.toEpochDay()), state.scheduledDates())
+            assertEquals(original, records.records.value)
+            assertNotNull(restored.request(checkNotNull(next), 30))
+            module.updateReminder(false, null)
+            restored.reconcile()
+            assertNull(alarm())
+        } finally {
+            first.clear()
+            NotificationManagerCompat.from(context).cancel(notificationId(date))
+            scheduler.cancelAll()
         }
     }
 

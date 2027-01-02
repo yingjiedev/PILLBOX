@@ -28,6 +28,7 @@ object ReminderNotifier {
     const val CHANNEL_ID: String = "pillbox_reminder"
 
     private const val TEST_ID = 1
+    private const val SNOOZE_TAG = "pillbox_snoozed"
     private var detailsRevision = 0L
 
     /** 读库期间允许关闭详情。若读取与关闭交错，旧快照只能产生通用提醒。 */
@@ -80,6 +81,11 @@ object ReminderNotifier {
         NotificationManagerCompat.from(context).cancel(CHANNEL_ID, TEST_ID)
     }
 
+    /** 延后和每日通知按不同标签撤销，跨日重排时不误删仍有效的延后通知。 */
+    internal fun cancelSnoozed(context: Context, date: LocalDate) {
+        NotificationManagerCompat.from(context).cancel(SNOOZE_TAG, notificationId(date))
+    }
+
     internal fun postTest(context: Context): Boolean = publish(
         context = context,
         text = NotificationText("测试提醒", "这是每日提醒的通知效果。"),
@@ -92,18 +98,22 @@ object ReminderNotifier {
      *
      * @param showDetails 是否展示日期与粒序；关闭时只显示通用措辞。
      */
-    fun post(
+    internal fun post(
         context: Context,
         notification: ReminderNotification,
         text: NotificationText,
         showDetails: Boolean,
-    ): Boolean = publish(context, text, showDetails, notification.localDate)
+        snooze: SnoozeAction? = null,
+        delayed: Boolean = false,
+    ): Boolean = publish(context, text, showDetails, notification.localDate, snooze, delayed)
 
     private fun publish(
         context: Context,
         text: NotificationText,
         showDetails: Boolean,
         date: LocalDate?,
+        snooze: SnoozeAction? = null,
+        delayed: Boolean = false,
     ): Boolean {
         val appContext = context.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -136,8 +146,19 @@ object ReminderNotifier {
                     appContext, id, ReminderIntents.openDateIntent(appContext, date),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                if (snooze != null) {
+                    val choose = PendingIntent.getActivity(
+                        appContext, id, ReminderIntents.snoozeIntent(appContext, snooze),
+                        PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    builder.addAction(
+                        NotificationCompat.Action.Builder(0, "稍后提醒", choose)
+                            .setAuthenticationRequired(true)
+                            .build(),
+                    )
+                }
                 cancelTest(appContext)
-                manager.notify(id, builder.setContentIntent(open).build())
+                manager.notify(if (delayed) SNOOZE_TAG else null, id, builder.setContentIntent(open).build())
             }
             true
         } catch (_: SecurityException) {

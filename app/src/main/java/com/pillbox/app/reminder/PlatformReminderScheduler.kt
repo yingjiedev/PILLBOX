@@ -9,17 +9,28 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.pillbox.app.PillboxApplication
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.reminder.PermissionState
 import com.pillbox.core.model.reminder.ReminderCoordinator
+import com.pillbox.core.model.reminder.ReminderNotification
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderScheduler
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 平台通知调度的当前实现。
@@ -40,6 +51,10 @@ class PlatformReminderScheduler internal constructor(
 
     private val appContext = context.applicationContext
     private val notifications = NotificationManagerCompat.from(appContext)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val snoozes = SnoozeScheduler(appContext, clock, alarms) {
+        permissionState() == PermissionState.GRANTED && notificationChannel() != null
+    }
 
     @Volatile
     private var lastScheduleUsedFallback = false
@@ -98,6 +113,16 @@ class PlatformReminderScheduler internal constructor(
             state.setScheduledDates(scheduled)
         }
         state.trackCleanup(current)
+        // 启动和系统广播在后台线程同步重建；从界面刷新时不在主线程读延后文件。
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            background.launch {
+                synchronized(this@PlatformReminderScheduler) {
+                    safelySnooze { snoozes.reconcile() }
+                }
+            }
+        } else {
+            snoozes.reconcile()
+        }
         return pending
     }
 
@@ -111,6 +136,7 @@ class PlatformReminderScheduler internal constructor(
         val sweep = (today - 1)..(today + window + 1)
         state.trackCleanup(known)
         state.setScheduledDates(emptySet())
+        snoozes.clear()
         (known + sweep).distinct().forEach { cancelAlarm(it) }
         // 刚提交的通知可能还没有出现在 activeNotifications 中，先按已知日期撤销。
         known.forEach(::cancelNotification)
@@ -133,6 +159,46 @@ class PlatformReminderScheduler internal constructor(
         if (day in state.scheduledDates() && day !in state.notifiedDates() && post()) {
             state.addNotifiedDate(day)
         }
+    }
+
+    /** 仅从正式提醒投递路径调用。延后入口不可用时仍应发送原有提醒。 */
+    @Synchronized
+    internal fun offerSnooze(notification: ReminderNotification, time: LocalTime): SnoozeAction? =
+        safelySnooze { snoozes.offer(notification, time) }
+
+    internal suspend fun isSnoozeAvailable(action: SnoozeAction): Boolean =
+        withLoadedSnoozes { snoozes.available(action) } == true
+
+    internal suspend fun requestSnooze(action: SnoozeAction, minutes: Int): Instant? = withLoadedSnoozes {
+        snoozes.request(action, minutes)?.also {
+            cancelNotification(action.date.toEpochDay())
+            ReminderNotifier.cancelSnoozed(appContext, action.date)
+        }
+    }
+
+    private suspend fun <T> withLoadedSnoozes(block: () -> T): T? = withContext(Dispatchers.IO) {
+        val pillbox = (appContext as PillboxApplication).pillbox
+        if (!pillbox.storageState.value.isLoaded) pillbox.retryStorage()
+        pillbox.awaitLoaded()
+        synchronized(this@PlatformReminderScheduler) { safelySnooze(block) }
+    }
+
+    @Synchronized
+    internal fun postSnoozeIfDue(
+        action: SnoozeAction,
+        post: (ReminderNotification, SnoozeAction?) -> Boolean,
+    ) {
+        safelySnooze { snoozes.deliver(action, post) }
+    }
+
+    private fun <T> safelySnooze(block: () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // 不记录日期、文件路径或操作令牌。待发项可由后续重排恢复。
+        Log.w("PillboxReminder", "延后提醒操作未完成")
+        null
     }
 
     override fun permissionState(): PermissionState {

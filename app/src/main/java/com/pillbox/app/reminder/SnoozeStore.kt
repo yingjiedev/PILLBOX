@@ -38,11 +38,30 @@ internal class SnoozeStore(noBackupDir: File, private val rules: SnoozeRules) {
         true
     }
 
-    /** 先持久化再由平台按返回值排期。若排期中断，重启后仍能找回原定时点。 */
-    fun request(date: LocalDate, token: String, minutes: Int, canNotify: Boolean): SnoozeState? =
-        synchronized(lock) {
-            rules.request(read(date), token, minutes, canNotify)?.also(::write)
+    fun available(date: LocalDate, token: String, canNotify: Boolean): Boolean = synchronized(lock) {
+        val state = read(date) ?: return false
+        state.token == token && rules.status(state, canNotify) == SnoozeStatus.AVAILABLE
+    }
+
+    /** 先持久化再排期。进程中断时可恢复；系统明确拒绝排期时恢复原按钮供重试。 */
+    fun request(
+        date: LocalDate,
+        token: String,
+        minutes: Int,
+        canNotify: Boolean,
+        schedule: (SnoozeState) -> Unit = {},
+    ): SnoozeState? = synchronized(lock) {
+        val original = read(date) ?: return null
+        val pending = rules.request(original, token, minutes, canNotify) ?: return null
+        write(pending)
+        try {
+            schedule(pending)
+        } catch (failure: Exception) {
+            write(original)
+            throw failure
         }
+        pending
+    }
 
     /**
      * 重启、时区、权限或药盒数据变化时重新核对。失效项先取消再删除，取消失败可重试。
@@ -73,12 +92,14 @@ internal class SnoozeStore(noBackupDir: File, private val rules: SnoozeRules) {
         date: LocalDate,
         token: String,
         canNotify: Boolean,
+        nextToken: String? = null,
         post: (ReminderNotification) -> Boolean,
     ): Boolean = synchronized(lock) {
         val state = read(date) ?: return false
         if (state.token != token || rules.status(state, canNotify) != SnoozeStatus.DUE) return false
+        require(nextToken == null || (nextToken.isNotBlank() && nextToken != token))
         if (!post(state.notification)) return false
-        deleteEntry(date)
+        if (nextToken == null) deleteEntry(date) else write(state.copy(token = nextToken, triggerAt = null))
         true
     }
 

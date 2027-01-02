@@ -114,6 +114,7 @@ fun MedboxScreen(
     }
     var showGuidance by remember { mutableStateOf(false) }
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
+    var correctingBoard by rememberSaveable { mutableStateOf<String?>(null) }
     val calendarPanel = remember { BringIntoViewRequester() }
     val calendarFocus = remember { FocusRequester() }
     val reminderPanel = remember { BringIntoViewRequester() }
@@ -247,6 +248,13 @@ fun MedboxScreen(
                     color = PillboxColor.OnSurfaceVariant,
                 )
             }
+            if (view.isCurrent && board.lastPlannedDate == null) {
+                TextButton(
+                    onClick = { correctingBoard = board.id },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("更正药板") }
+            }
+
             if (view.canStartNextBoard) {
                 PillboxPrimaryButton(
                     text = "确认下一板",
@@ -342,6 +350,15 @@ fun MedboxScreen(
             endingBoard = null
             selectedDate = null
             scope.launch { scrollState.scrollTo(0) }
+        }
+    }
+
+    if (board != null && board.id == correctingBoard && view.isCurrent && board.lastPlannedDate == null) {
+        BoardCorrectionScreen(board, today, module, onDismiss = { correctingBoard = null }) {
+            correctingBoard = null
+            selectedDate = null
+            monthKey = null
+            if (requestedDate != null) onOpenCurrentBoard() else scope.launch { scrollState.scrollTo(0) }
         }
     }
 

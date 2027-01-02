@@ -175,6 +175,80 @@ class MedboxFlowTest {
     }
 
     @Test
+    fun boardCorrectionPreviewsAndSavesWithoutMovingHistory() {
+        checkBoardCorrection(narrow = false)
+    }
+
+    @Test
+    fun narrowBoardCorrectionRejectsConflictsAndCancels() {
+        checkBoardCorrection(narrow = true)
+    }
+
+    private fun checkBoardCorrection(narrow: Boolean) {
+        launchAt("2027-01-02T02:00:00Z", startingIndex = 2, narrow = narrow)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
+        val before = store.records.value
+        val board = before.boards.single()
+        assertEquals(LocalDate.of(2027, 1, 1), board.startDate)
+        assertEquals(LocalDate.of(2027, 1, 2), before.logs.single().date)
+
+        val entry = compose.onNodeWithText("更正药板")
+        entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureBoard("captureCorrection", "correction-qa", "entry", narrow)
+        entry.performClick()
+        compose.onNodeWithContentDescription("第 2 粒，活性片").assertIsSelected()
+        val save = compose.onNodeWithText("保存更正")
+        save.assertIsNotEnabled()
+
+        // 更改首日会使打卡记录落到药板之外，必须先解决冲突。
+        compose.onNodeWithContentDescription("修改首日").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNode(hasSetTextAction() and hasText("药板首日")).performTextReplacement("2027-01-03")
+        tap("选用")
+        compose.onNodeWithText("已有记录不在更正后的药板内，请调整首日或粒序。")
+            .performScrollTo().assertIsDisplayed()
+        save.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        captureBoard("captureCorrection", "correction-qa", "invalid", narrow)
+        assertEquals(before, store.records.value)
+        compose.onNodeWithContentDescription("返回药盒").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        entry.performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+
+        entry.performClick()
+        compose.onNodeWithText("1月2日 · 今天").assertExists()
+        compose.onNodeWithContentDescription("第 3 粒，活性片").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick().assertIsSelected()
+        compose.onNodeWithText("2026年12月31日").assertExists()
+        compose.onNodeWithText("1月27日").assertExists()
+        compose.onNodeWithText("1月2日  第2粒 → 第3粒").assertExists()
+        captureBoard("captureCorrection", "correction-qa", "preview", narrow)
+        save.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("核对已有记录").assertIsDisplayed()
+        tap("返回核对")
+        assertEquals(before, store.records.value)
+
+        // 更换参照日不应意外重置已选的新药板首日。
+        compose.onNodeWithContentDescription("修改对应日期").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNode(hasSetTextAction() and hasText("对应日期")).performTextReplacement("2027-01-01")
+        tap("选用")
+        compose.onNodeWithContentDescription("第 2 粒，活性片").assertIsSelected()
+        compose.onNodeWithText("2026年12月31日").assertExists()
+        save.performScrollTo().performClick()
+        tap("确认更正")
+        compose.waitForIdle()
+        // 窄屏药板内层只负责横向滚动，先由外层滚到药板下沿。
+        compose.onNodeWithText("1–24 粒  活性片").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 3 粒，2027-01-02，活性片，已服用", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        captureBoard("captureCorrection", "correction-qa", "result", narrow)
+        val corrected = board.copy(startDate = LocalDate.of(2026, 12, 31))
+        assertEquals(before.copy(boards = listOf(corrected)), store.records.value)
+    }
+
+    @Test
     fun backfillsDecemberFifthWithTheActualTime() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13)
         openTab(PillboxTab.MEDBOX)
@@ -315,18 +389,18 @@ class MedboxFlowTest {
 
         val entry = compose.onNodeWithText("结束记录计划")
         entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        captureEndPlan("entry", narrow)
+        captureBoard("captureEndPlan", "end-plan-qa", "entry", narrow)
         entry.performClick()
         compose.onNodeWithText("核对计划").assertIsDisplayed()
         compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
         compose.onNodeWithText("已有记录和补记入口").assertExists()
-        captureEndPlan("preview", narrow)
+        captureBoard("captureEndPlan", "end-plan-qa", "preview", narrow)
         endPlanButton("修改").performClick()
         compose.onNodeWithText("可选 1月2日 至 1月28日").assertExists()
         compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().let { assertEquals(0, it.size) }
         compose.onNodeWithContentDescription(board.startDate.toString()).assertIsNotEnabled()
         compose.onNodeWithContentDescription(today.toString()).assertIsSelected().assertHeightIsAtLeast(48.dp)
-        captureEndPlan("wheel", narrow)
+        captureBoard("captureEndPlan", "end-plan-qa", "wheel", narrow)
         compose.onNodeWithContentDescription("最后记录日滚轮").performScrollToIndex(27)
         compose.onNodeWithContentDescription(board.endDate.toString()).assertIsSelected()
         compose.onNodeWithContentDescription("关闭日期选择").showEndPlanNode()
@@ -348,11 +422,12 @@ class MedboxFlowTest {
         compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
         endPlanButton("确认结束记录计划").performClick()
         compose.onNodeWithText("记录至 1月2日", substring = true).performScrollTo().assertIsDisplayed()
-        captureEndPlan("result", narrow)
+        captureBoard("captureEndPlan", "end-plan-qa", "result", narrow)
         compose.onNodeWithText("0 / 0").assertDoesNotExist()
         compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
         compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
         entry.assertDoesNotExist()
+        compose.onNodeWithText("更正药板").assertDoesNotExist()
         val ended = board.copy(lastPlannedDate = today)
         assertEquals(before.copy(boards = listOf(ended)), store.records.value)
         compose.onNodeWithContentDescription("第 2 粒，2027-01-02，活性片，已服用", substring = true)
@@ -369,8 +444,8 @@ class MedboxFlowTest {
         .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
 
     /** 只在显式启用时截取合成数据。等待窗口呈现且相邻两帧一致，避免截到弹窗动画。 */
-    private fun captureEndPlan(name: String, narrow: Boolean) {
-        if (InstrumentationRegistry.getArguments().getString("captureEndPlan") != "true") return
+    private fun captureBoard(flag: String, folder: String, name: String, narrow: Boolean) {
+        if (InstrumentationRegistry.getArguments().getString(flag) != "true") return
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         instrumentation.waitForIdleSync()
@@ -385,7 +460,7 @@ class MedboxFlowTest {
                 frame.recycle()
                 frame = next
                 if (stable) {
-                    val dir = File(instrumentation.targetContext.filesDir, "end-plan-qa").apply { mkdirs() }
+                    val dir = File(instrumentation.targetContext.filesDir, folder).apply { mkdirs() }
                     val prefix = if (narrow) "narrow-" else ""
                     File(dir, "$prefix$name.png").outputStream().use { output ->
                         check(frame.compress(Bitmap.CompressFormat.PNG, 100, output))
