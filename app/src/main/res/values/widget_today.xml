@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_description">查看今日记录状态，可随时隐藏。点按小组件打开有时。</string>
+    <string name="widget_today_private">打开查看</string>
+    <string name="widget_today_waiting">待记录</string>
+    <string name="widget_today_done">已记录</string>
+    <string name="widget_today_status_open">今日，%1$s，打开有时</string>
+    <string name="widget_today_open">打开有时，查看今日</string>
+    <string name="widget_today_reveal">显示今日记录状态</string>
+    <string name="widget_today_hide">隐藏今日记录状态</string>
+</resources>

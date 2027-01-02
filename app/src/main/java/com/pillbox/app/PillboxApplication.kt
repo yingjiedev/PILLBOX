@@ -9,6 +9,7 @@ import com.pillbox.app.reminder.RefillBoard
 import com.pillbox.app.reminder.RefillScheduler
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderRescheduleWorker
+import com.pillbox.app.widget.TodayWidget
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.data.store.RoomFocusStore
@@ -58,8 +59,12 @@ class PillboxApplication : Application() {
                 reminderSettings = storage.reminderSettings,
                 clearAll = storage::clearMedicationData,
                 transaction = storage::writeSnapshot,
-                onWriteError = { Log.e(TAG, "药盒存储操作失败") },
+                onWriteError = {
+                    Log.e(TAG, "药盒存储操作失败")
+                    TodayWidget.refresh(this)
+                },
                 onSaved = {
+                    TodayWidget.refresh(this)
                     reminderCoordinator.refresh()
                     refillScheduler.refresh()
                 },
@@ -92,6 +97,7 @@ class PillboxApplication : Application() {
             clearScope = { clear ->
                 reminderCoordinator.whileClearingData {
                     try {
+                        TodayWidget.beginClear(this)
                         focusNotifications.setClearing(true)
                         var deleted = false
                         try {
@@ -108,6 +114,7 @@ class PillboxApplication : Application() {
                             }
                         }
                     } finally {
+                        TodayWidget.finishClear(this)
                         focusNotifications.setClearing(false)
                         focus.refreshAlert()
                     }

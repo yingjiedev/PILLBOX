@@ -20,6 +20,8 @@ import com.pillbox.app.reminder.FocusNotifications
 import com.pillbox.app.reminder.OPEN_REFILL
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderIntents
+import com.pillbox.app.widget.ACTION_OPEN_TODAY
+import com.pillbox.app.widget.TodayWidget
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.reminder.PermissionState
 import java.time.LocalDate
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        TodayWidget.refresh(app)
         app.focusNotifications.refreshStatus()
         lifecycleScope.launch {
             app.focus.awaitLoaded()
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        openDate.value = ReminderIntents.extractOpenDate(intent)
+        openDate.value = dateToOpen(intent)
         openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
         openRefill.value = intent.action == OPEN_REFILL
 
@@ -147,6 +150,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         onDateHandled = {
+                            if (intent.action == ACTION_OPEN_TODAY) intent.action = null
                             intent.removeExtra(ReminderIntents.EXTRA_OPEN_DATE)
                             openDate.value = null
                         },
@@ -173,10 +177,15 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    // 桌面卡片可能已跨日，点击时才读取本地日期，不保存上次的日期。
+    private fun dateToOpen(intent: Intent): LocalDate? =
+        if (intent.action == ACTION_OPEN_TODAY) app.medicationClock.today()
+        else ReminderIntents.extractOpenDate(intent)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openDate.value = ReminderIntents.extractOpenDate(intent)
+        openDate.value = dateToOpen(intent)
         openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
         openRefill.value = intent.action == OPEN_REFILL
     }
