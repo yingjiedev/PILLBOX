@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MedicalServices
@@ -31,6 +32,7 @@ enum class EntrySymbol(val image: ImageVector, val background: Color) {
     MedicationGuide(Icons.Rounded.Medication, PillboxColor.EntryBlue),
     Relaxation(Icons.Rounded.Spa, PillboxColor.EntryViolet),
     About(Icons.Rounded.Info, PillboxColor.EntryViolet),
+    Cards(Icons.Rounded.Dashboard, PillboxColor.EntryBlue),
     Update(Icons.Rounded.SystemUpdate, PillboxColor.EntryBlue),
     Privacy(Icons.Rounded.Shield, PillboxColor.EntryTeal),
 }

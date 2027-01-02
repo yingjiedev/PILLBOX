@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,7 @@ import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.DayReview
@@ -74,18 +76,26 @@ fun TodayScreen(
     focusReady: Boolean = true,
     pillReady: Boolean = true,
     periodReady: Boolean = true,
+    visibleCards: List<TodayCard> = TodayCard.entries,
 ) {
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
     var datePicker by rememberSaveable { mutableStateOf<DatePickerMode?>(null) }
     // 只保留选中的本地日期，返回时从各模块重新读取记录。
     var reviewDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val configured = overview.medication != MedicationOverview.NotConfigured
+    val cards = visibleCards.distinct().filter { card ->
+        when (card) {
+            TodayCard.MEDBOX -> pillReady
+            TodayCard.PERIOD -> periodReady
+            TodayCard.FOCUS -> focusReady
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val viewport = maxHeight
         val compact = viewport < 560.dp
         val artworkHeight = (viewport - 494.dp).coerceIn(88.dp, 186.dp)
-        val twoColumns = periodReady && focusReady && maxWidth >= 344.dp && LocalDensity.current.fontScale <= 1.25f
+        val twoColumns = maxWidth >= 344.dp && LocalDensity.current.fontScale <= 1.25f
         Column(
             modifier = Modifier.widthIn(max = 560.dp)
                 .pillboxPageScroll(rememberScrollState())
@@ -105,61 +115,85 @@ fun TodayScreen(
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WeekDates(today, overview.thumbnail.takeIf { pillReady }) { reviewDate = it }
-                    if (pillReady) {
-                        TaskCard(Modifier.padding(top = if (compact) 0.dp else 10.dp)) {
-                            Column(Modifier.padding(top = 4.dp, bottom = 9.dp)) {
-                                MedicationTask(
-                                    overview.medication, onMarkTaken, onUndo,
-                                    if (configured) onOpenMedbox else onCreateBoard, reminderWarning, nextReminder, onOpenReminder,
-                                    onOpenRecord = { onOpenPillDate(today) },
-                                )
-                                overview.yesterdayPrompt?.let { prompt ->
-                                    YesterdayHint(prompt.date, { onViewYesterday(prompt) }, { onIgnoreYesterday(prompt) })
+                    WeekDates(today, overview.thumbnail.takeIf { TodayCard.MEDBOX in cards }) { reviewDate = it }
+                    // 隐藏摘要不会终止计时，也不应让已经开启的提醒静默失败。
+                    if (pillReady && TodayCard.MEDBOX !in cards) {
+                        val dose = overview.medication as? MedicationOverview.Scheduled
+                        if (dose?.reminderTime != null && reminderWarning != null) {
+                            TextButton(
+                                onClick = onOpenReminder,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("today-home-reminder")
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("服药提醒", color = PillboxColor.OnSurface)
+                                    Text(reminderWarning, color = MaterialTheme.colorScheme.error)
                                 }
-                                medicationError?.let {
-                                    Text(
-                                        it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
+                                Icon(Icons.Outlined.ChevronRight, null)
+                            }
+                        }
+                        medicationError?.let { MedicationFailure(it) }
+                    }
+                    if (focusReady && TodayCard.FOCUS !in cards) {
+                        overview.focus.running?.let { session ->
+                            TaskLink(
+                                if (session.state == RunningState.PAUSED) "专注已暂停，返回计时" else "专注进行中，返回计时",
+                                onOpenFocus, Icons.Outlined.ChevronRight, Modifier.fillMaxWidth().testTag("today-home-running"),
+                            )
+                        }
+                    }
+                    if (visibleCards.isEmpty()) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("已隐藏全部卡片", color = PillboxColor.OnSurfaceMuted)
+                            TextButton(onOpenSettings, Modifier.testTag("today-home-restore").heightIn(min = 48.dp)) {
+                                Text("前往设置整理卡片")
                             }
                         }
                     }
-                    val periodCard: @Composable (Modifier) -> Unit = { card ->
-                        PeriodTask(card, overview.period, today, onOpenPeriod) {
-                            onQuickPeriod(today, PeriodSection.BLEEDING)
+                    TodayCardRows(cards, twoColumns) { card, layout ->
+                        val item = layout.testTag("today-home-${card.name}")
+                        when (card) {
+                            TodayCard.MEDBOX -> {
+                                val gap = if (!compact && cards.first() == card) 10.dp else 0.dp
+                                TaskCard(item.padding(top = gap)) {
+                                    Column(Modifier.padding(top = 4.dp, bottom = 9.dp)) {
+                                        MedicationTask(
+                                            overview.medication, onMarkTaken, onUndo,
+                                            if (configured) onOpenMedbox else onCreateBoard,
+                                            reminderWarning, nextReminder, onOpenReminder,
+                                            onOpenRecord = { onOpenPillDate(today) },
+                                        )
+                                        overview.yesterdayPrompt?.let { prompt ->
+                                            YesterdayHint(prompt.date, { onViewYesterday(prompt) }, { onIgnoreYesterday(prompt) })
+                                        }
+                                        medicationError?.let { MedicationFailure(it) }
+                                    }
+                                }
+                            }
+                            TodayCard.PERIOD -> PeriodTask(item, overview.period, today, onOpenPeriod) {
+                                onQuickPeriod(today, PeriodSection.BLEEDING)
+                            }
+                            TodayCard.FOCUS -> FocusTask(item, overview.focus, onOpenFocus, onStartFocus)
                         }
-                    }
-                    val focusCard: @Composable (Modifier) -> Unit = { card ->
-                        FocusTask(card, overview.focus, onOpenFocus, onStartFocus)
-                    }
-                    if (twoColumns) {
-                        Row(
-                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val card = Modifier.weight(1f).fillMaxHeight()
-                            periodCard(card)
-                            focusCard(card)
-                        }
-                    } else {
-                        if (periodReady) periodCard(Modifier)
-                        if (focusReady) focusCard(Modifier)
                     }
                 }
             }
-            if (pillReady) {
-                overview.backfillDate?.let { Backfill(it, onOpenPillDate) }
-                overview.thumbnail?.let { BoardProgress(it, onOpenMedbox) }
+            cards.forEach { card ->
+                when (card) {
+                    TodayCard.MEDBOX -> {
+                        overview.backfillDate?.let { Backfill(it, onOpenPillDate) }
+                        overview.thumbnail?.let { BoardProgress(it, onOpenMedbox) }
+                    }
+                    TodayCard.FOCUS -> FocusDetails(overview.focus, overview.focusWeek)
+                    TodayCard.PERIOD -> Unit
+                }
             }
-            if (focusReady) FocusDetails(overview.focus, overview.focusWeek)
         }
     }
 
     datePicker?.let { mode ->
         ChooseDate(
-            today, overview.thumbnail.takeIf { pillReady },
+            today, overview.thumbnail.takeIf { TodayCard.MEDBOX in cards || (pillReady && mode == DatePickerMode.BACKFILL) },
             backfill = mode == DatePickerMode.BACKFILL,
             onDismiss = { datePicker = null },
         ) {
@@ -195,6 +229,42 @@ fun TodayScreen(
             },
         )
     }
+}
+
+/** 只合并相邻的小卡，药盒始终独占一行。 */
+@Composable
+private fun TodayCardRows(
+    cards: List<TodayCard>,
+    twoColumns: Boolean,
+    content: @Composable (TodayCard, Modifier) -> Unit,
+) {
+    var index = 0
+    while (index < cards.size) {
+        val first = cards[index]
+        val next = cards.getOrNull(index + 1)
+        if (twoColumns && first != TodayCard.MEDBOX && next != null && next != TodayCard.MEDBOX) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val cell = Modifier.weight(1f).fillMaxHeight()
+                content(first, cell)
+                content(next, cell)
+            }
+            index += 2
+        } else {
+            content(first, Modifier)
+            index++
+        }
+    }
+}
+
+@Composable
+private fun MedicationFailure(message: String) {
+    Text(
+        message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 /**
