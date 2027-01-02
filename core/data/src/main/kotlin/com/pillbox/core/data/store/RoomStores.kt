@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.pillbox.core.data.db.BleedingAmountEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
+import com.pillbox.core.data.db.PrivateNoteEntity
 import com.pillbox.core.data.db.toDomain
 import com.pillbox.core.data.db.toEntity
 import com.pillbox.core.model.focus.FocusSession
@@ -13,6 +14,7 @@ import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
@@ -22,6 +24,7 @@ import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
 import com.pillbox.core.model.store.PillBoardStore
 import com.pillbox.core.model.store.PrivacySettingsStore
+import com.pillbox.core.model.store.PrivateNoteStore
 import com.pillbox.core.model.store.ReminderSettingsStore
 import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
@@ -107,6 +110,20 @@ class RoomBleedingAmountStore(private val db: PillboxDatabase) : BleedingAmountS
 
     override suspend fun deleteAmount(date: LocalDate) {
         db.bleedingAmountDao().delete(date)
+    }
+}
+
+class RoomPrivateNoteStore(private val db: PillboxDatabase) : PrivateNoteStore {
+
+    override suspend fun notesIn(from: LocalDate, to: LocalDate): Map<LocalDate, PrivateNote> =
+        db.privateNoteDao().inRange(from, to).associate { it.date to PrivateNote(it.body) }
+
+    override suspend fun upsertNote(date: LocalDate, note: PrivateNote) {
+        db.privateNoteDao().put(PrivateNoteEntity(date, note.text))
+    }
+
+    override suspend fun deleteNote(date: LocalDate) {
+        db.privateNoteDao().delete(date)
     }
 }
 

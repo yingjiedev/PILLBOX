@@ -148,6 +148,19 @@ interface BleedingAmountDao {
 }
 
 @Dao
+interface PrivateNoteDao {
+
+    @Query("SELECT * FROM private_notes WHERE date BETWEEN :from AND :to ORDER BY date")
+    suspend fun inRange(from: LocalDate, to: LocalDate): List<PrivateNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(note: PrivateNoteEntity)
+
+    @Query("DELETE FROM private_notes WHERE date = :date")
+    suspend fun delete(date: LocalDate)
+}
+
+@Dao
 interface SymptomDayDao {
 
     @Query("SELECT * FROM symptom_days WHERE date = :date LIMIT 1")
@@ -247,6 +260,9 @@ interface MaintenanceDao {
     @Query("DELETE FROM bleeding_amounts")
     suspend fun deleteBleedingAmounts()
 
+    @Query("DELETE FROM private_notes")
+    suspend fun deletePrivateNotes()
+
     @Query("DELETE FROM boards")
     suspend fun deleteBoards()
 
@@ -282,6 +298,7 @@ interface MaintenanceDao {
      */
     @Transaction
     suspend fun clearPeriodData() {
+        deletePrivateNotes()
         deleteSymptomDays()
         deleteBleedingAmounts()
         deleteBleedingPeriods()

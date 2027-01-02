@@ -146,6 +146,42 @@ class PillboxSchemaTest {
     }
 
     @Test
+    fun v1ThroughV6KeepAllDomainsAndStartWithoutNotes() {
+        for (from in 1..6) verifyAllDomainsMigration(from, to = 7)
+    }
+
+    @Test
+    fun interruptedNoteMigrationRollsBackAndPreservesPeriodHistoryOnRetry() {
+        helper.createDatabase(TEST_DB, 6).use { db ->
+            db.execSQL("INSERT INTO bleeding_periods VALUES ('open', '2028-02-29', NULL)")
+            db.execSQL("INSERT INTO bleeding_amounts VALUES ('2028-02-29', 'LIGHT')")
+            db.execSQL("INSERT INTO symptom_days VALUES ('2028-02-29', 'MILD', NULL, NULL, NULL)")
+        }
+        var inserted = false
+        val interrupted = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_6_7.migrate(db)
+                db.execSQL("INSERT INTO private_notes VALUES ('2028-02-29', 'synthetic')")
+                inserted = true
+                error("模拟新增备注表后中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 7, true, interrupted) }.isFailure)
+        assertTrue(inserted)
+        helper.runMigrationsAndValidate(TEST_DB, 7, true, *PillboxMigrations.ALL).use { db ->
+            val notes = snapshot(db, "private_notes", "date")
+            assertEquals(listOf("date", "body"), notes.columns)
+            assertTrue(notes.rows.isEmpty())
+            assertEquals(listOf("open", "2028-02-29", null), snapshot(db, "bleeding_periods", "id").rows.single())
+            assertEquals(listOf("2028-02-29", "LIGHT"), snapshot(db, "bleeding_amounts", "date").rows.single())
+            assertEquals(
+                listOf("2028-02-29", "MILD", null, null, null),
+                snapshot(db, "symptom_days", "date").rows.single(),
+            )
+        }
+    }
+
+    @Test
     fun interruptedAmountMigrationRollsBackAndPreservesOverlappingPeriodsOnRetry() {
         helper.createDatabase(TEST_DB, 5).use { db ->
             db.execSQL("INSERT INTO bleeding_periods VALUES ('closed', '2028-02-28', '2028-02-29')")
@@ -282,6 +318,7 @@ class PillboxSchemaTest {
             "app_settings" to "id",
         )
         if (from >= 5) tables["not_taken_marks"] = "board_id, date"
+        if (from >= 6) tables["bleeding_amounts"] = "date"
         val before = helper.createDatabase(dbName, from).use { db ->
             db.execSQL(
                 """INSERT INTO boards (id, start_date, pill_count, active_count, created_at)
@@ -291,6 +328,7 @@ class PillboxSchemaTest {
             if (from >= 5) db.execSQL("INSERT INTO not_taken_marks VALUES ('board_old', '2026-12-30')")
             db.execSQL("INSERT INTO medication_logs VALUES ('dose_old', 'board_old', '2026-12-31', 1798723200000, 480)")
             db.execSQL("INSERT INTO bleeding_periods VALUES ('bleed_old', '2026-12-29', '2027-01-02')")
+            if (from >= 6) db.execSQL("INSERT INTO bleeding_amounts VALUES ('2026-12-31', 'MODERATE')")
             db.execSQL("INSERT INTO symptom_days VALUES ('2026-12-31', 'NONE', NULL, 'MEDIUM', 'GOOD')")
             db.execSQL("INSERT INTO app_settings VALUES (0, 'board_old', 1, '21:00', 0)")
             db.execSQL(
@@ -305,7 +343,12 @@ class PillboxSchemaTest {
             }
             tables.mapValues { (table, order) -> snapshot(db, table, order) }
         }
-        assertEquals(if (from >= 5) 7 else 6, before.size)
+        val expectedTables = when {
+            from >= 6 -> 8
+            from >= 5 -> 7
+            else -> 6
+        }
+        assertEquals(expectedTables, before.size)
         assertTrue(before.values.all { it.rows.isNotEmpty() })
 
         helper.runMigrationsAndValidate(dbName, to, true, *PillboxMigrations.ALL).use { db ->
@@ -335,7 +378,8 @@ class PillboxSchemaTest {
                 }
             }
             if (to >= 5 && from < 5) assertTrue(snapshot(db, "not_taken_marks", "board_id, date").rows.isEmpty())
-            if (to >= 6) assertTrue(snapshot(db, "bleeding_amounts", "date").rows.isEmpty())
+            if (to >= 6 && from < 6) assertTrue(snapshot(db, "bleeding_amounts", "date").rows.isEmpty())
+            if (to >= 7) assertTrue(snapshot(db, "private_notes", "date").rows.isEmpty())
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }
     }

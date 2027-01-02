@@ -9,13 +9,23 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 经期模块的内存快照。
  *
- * 出血区间与每日快记都在同一份快照里，界面读到的是一致的视图。
+ * 出血区间、每日量值、快记和备注共用一份快照。
  */
 data class PeriodRecords(
     val periods: List<BleedingPeriod> = emptyList(),
     val symptoms: List<SymptomDay> = emptyList(),
     val amounts: Map<LocalDate, BleedingAmount> = emptyMap(),
+    val notes: Map<LocalDate, PrivateNote> = emptyMap(),
 )
+
+/** 避免调试输出或包含快照的异常信息带出正文。 */
+data class PrivateNote(val text: String) {
+    init {
+        require(text.isNotBlank())
+    }
+
+    override fun toString(): String = "PrivateNote(…)"
+}
 
 /**
  * 经期是唯一业务写入方。

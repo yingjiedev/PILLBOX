@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CollectionInfo
@@ -91,6 +92,7 @@ internal fun PeriodCalendar(
     expanded: Boolean,
     periods: List<BleedingPeriod>,
     amounts: Map<LocalDate, BleedingAmount>,
+    noteDates: Set<LocalDate>,
     estimatedDates: Set<LocalDate>,
     onSelect: (LocalDate) -> Unit,
     onMonth: (YearMonth) -> Unit,
@@ -112,7 +114,7 @@ internal fun PeriodCalendar(
     }
     MonthControls(month, onMonth)
     CalendarDays(month, today, selected, bleedingDates, estimatedDates,
-        weekOnly = !expanded, amounts = amounts, onSelect = onSelect)
+        weekOnly = !expanded, amounts = amounts, noteDates = noteDates, onSelect = onSelect)
     CalendarLegend(
         showEstimate = estimatedDates.isNotEmpty(),
         expanded = expanded,
@@ -175,6 +177,7 @@ internal fun CalendarDays(
     rangeEnd: LocalDate? = null,
     activeDayRequester: BringIntoViewRequester? = null,
     amounts: Map<LocalDate, BleedingAmount> = emptyMap(),
+    noteDates: Set<LocalDate> = emptySet(),
     onSelect: (LocalDate) -> Unit,
 ) {
     val grid = remember(month) { MonthGrid(month) }
@@ -217,6 +220,7 @@ internal fun CalendarDays(
                                 isSelected = if (editor) date == rangeStart || date == rangeEnd else date == selected,
                                 isBleeding = date in bleedingDates,
                                 amount = amounts[date],
+                                hasNote = !editor && date in noteDates,
                                 isEstimated = date in estimatedDates,
                                 outside = outside,
                                 editor = editor,
@@ -283,6 +287,7 @@ private fun CalendarCell(
     isSelected: Boolean,
     isBleeding: Boolean,
     amount: BleedingAmount?,
+    hasNote: Boolean,
     outside: Boolean,
     isEstimated: Boolean,
     onClick: () -> Unit,
@@ -303,6 +308,7 @@ private fun CalendarCell(
             append("，估算可能开始出血")
         }
         if (!editor && amount != null) append("，出血量${amount.label}")
+        if (hasNote) append("，有私密备注")
     }
 
     val dayColor = when {
@@ -359,6 +365,13 @@ private fun CalendarCell(
                 lineHeight = 21.sp,
                 color = dayColor,
                 textAlign = TextAlign.Center,
+            )
+        }
+        if (hasNote) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(6.dp)
+                    .background(PillboxColor.JournalRose, CircleShape)
+                    .border(1.dp, PillboxColor.Surface, CircleShape).testTag("note-marker"),
             )
         }
     }

@@ -11,6 +11,7 @@ import com.pillbox.core.data.store.RoomBleedingPeriodStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillBoardStore
+import com.pillbox.core.data.store.RoomPrivateNoteStore
 import com.pillbox.core.data.store.RoomSymptomDayStore
 import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
@@ -20,10 +21,12 @@ import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.PeriodRecords
+import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SleepLevel
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.period.reviewMonth
 import com.pillbox.core.model.store.BleedingAmountStore
+import com.pillbox.core.model.store.PrivateNoteStore
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.SymptomDayStore
 import com.pillbox.core.testing.SampleData
@@ -188,6 +191,87 @@ class RoomPeriodStorePersistenceTest {
     }
 
     @Test
+    fun dailyNotesSurviveReopenWithOrWithoutOtherRecordsAndCanBeClearedIndividually() = runBlocking {
+        val first = open()
+        val store = store(first)
+        store.awaitLoaded()
+        val eve = LocalDate.of(2026, 12, 31)
+        val next = eve.plusDays(1)
+        val one = PrivateNote("合成备注一")
+        val two = PrivateNote("合成备注二")
+        val initial = PeriodRecords(
+            periods = listOf(BleedingPeriod("closed", eve, eve)),
+            symptoms = listOf(SymptomDay(eve, pain = PainLevel.MILD)),
+            amounts = mapOf(eve to BleedingAmount.LIGHT),
+            notes = mapOf(eve to one, next to two),
+        )
+        assertTrue(store.save(initial))
+        store.awaitPendingWrites()
+        val edited = PrivateNote("合成更正 ' A\n第二行 🌿")
+        val notesOnly = PeriodRecords(notes = mapOf(eve to edited, next to two))
+        assertTrue(store.save(notesOnly))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(mapOf(eve to edited), RoomPrivateNoteStore(first).notesIn(eve, eve))
+        first.close()
+
+        val second = open()
+        val restored = store(second)
+        restored.awaitLoaded()
+        assertEquals(notesOnly, restored.records.value)
+        val cleared = initial.copy(notes = mapOf(next to two))
+        assertTrue(restored.save(cleared))
+        restored.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, restored.storageState.value)
+        second.close()
+
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(cleared, reopened.records.value)
+    }
+
+    @Test
+    fun failedNoteRemovalRollsBackEveryPeriodTableAndRetryCommitsTogether() = runBlocking {
+        val first = open()
+        val disk = RoomPrivateNoteStore(first)
+        val date = LocalDate.of(2028, 2, 29)
+        val initial = PeriodRecords(
+            periods = listOf(BleedingPeriod("open", date)),
+            symptoms = listOf(SymptomDay(date, pain = PainLevel.MILD)),
+            amounts = mapOf(date to BleedingAmount.LIGHT),
+            notes = mapOf(date to PrivateNote("合成备注")),
+        )
+        var fail = true
+        val store = store(first, notes = object : PrivateNoteStore by disk {
+            override suspend fun deleteNote(date: LocalDate) {
+                disk.deleteNote(date)
+                if (fail) error("模拟删除备注后中断")
+            }
+        })
+        store.awaitLoaded()
+        assertTrue(store.save(initial))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertTrue(store.save(PeriodRecords()))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(initial.notes, disk.notesIn(date, date))
+        assertEquals(initial.amounts, RoomBleedingAmountStore(first).amountsIn(date, date))
+        assertEquals(initial.periods, RoomBleedingPeriodStore(first).periodsOverlapping(date, date))
+        assertEquals(initial.symptoms, RoomSymptomDayStore(first).symptomsIn(date, date))
+        fail = false
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        first.close()
+
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(StorageState.SAVED, reopened.storageState.value)
+        assertEquals(PeriodRecords(), reopened.records.value)
+    }
+
+    @Test
     fun failedAmountRemovalRollsBackPeriodAndSymptomChangesThenRetriesAsOneTransaction() = runBlocking {
         val first = open()
         val disk = RoomBleedingAmountStore(first)
@@ -318,12 +402,14 @@ class RoomPeriodStorePersistenceTest {
             periods = listOf(SampleData.ongoingBleeding()),
             symptoms = listOf(SampleData.baseSymptom()),
             amounts = mapOf(SampleData.BASE_DATE to BleedingAmount.LIGHT),
+            notes = mapOf(SampleData.BASE_DATE to PrivateNote("合成备注")),
         )
         assertTrue(store.save(snapshot))
         store.awaitPendingWrites()
         assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
         assertEquals(SampleData.baseSymptom(), RoomSymptomDayStore(first).symptomOn(SampleData.BASE_DATE))
         assertEquals(snapshot.amounts, RoomBleedingAmountStore(first).amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE))
+        assertEquals(snapshot.notes, RoomPrivateNoteStore(first).notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE))
         assertTrue(store.save(PeriodRecords()))
         store.awaitPendingWrites()
         assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
@@ -357,6 +443,7 @@ class RoomPeriodStorePersistenceTest {
             periods = listOf(SampleData.ongoingBleeding()),
             symptoms = listOf(SampleData.baseSymptom()),
             amounts = mapOf(SampleData.BASE_DATE to BleedingAmount.HEAVY),
+            notes = mapOf(SampleData.BASE_DATE to PrivateNote("合成备注")),
         )
         assertTrue(store.save(snapshot))
         withTimeout(10_000) { committed.await() }
@@ -384,11 +471,13 @@ class RoomPeriodStorePersistenceTest {
         database: PillboxDatabase,
         symptoms: SymptomDayStore = RoomSymptomDayStore(database),
         amounts: BleedingAmountStore = RoomBleedingAmountStore(database),
+        notes: PrivateNoteStore = RoomPrivateNoteStore(database),
         transaction: suspend (suspend () -> Unit) -> Unit = { write -> database.withTransaction { write() } },
     ): RoomPeriodStore = RoomPeriodStore(
         periods = RoomBleedingPeriodStore(database),
         symptoms = symptoms,
         amounts = amounts,
+        notes = notes,
         clearAll = { database.maintenanceDao().clearPeriodData() },
         transaction = transaction,
     )

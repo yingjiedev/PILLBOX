@@ -6,6 +6,7 @@ import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.privacy.PrivacySettings
 import com.pillbox.core.model.reminder.ReminderSettings
@@ -86,6 +87,15 @@ interface BleedingAmountStore {
     suspend fun upsertAmount(date: LocalDate, amount: BleedingAmount)
 
     suspend fun deleteAmount(date: LocalDate)
+}
+
+interface PrivateNoteStore {
+
+    suspend fun notesIn(from: LocalDate, to: LocalDate): Map<LocalDate, PrivateNote>
+
+    suspend fun upsertNote(date: LocalDate, note: PrivateNote)
+
+    suspend fun deleteNote(date: LocalDate)
 }
 
 interface SymptomDayStore {
