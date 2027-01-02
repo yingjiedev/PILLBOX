@@ -41,6 +41,7 @@ import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
+import com.pillbox.core.model.today.DayReview
 import com.pillbox.core.model.today.TodayOverview
 import com.pillbox.core.model.today.YesterdayPrompt
 import java.time.LocalDate
@@ -50,6 +51,7 @@ private enum class DatePickerMode { BROWSE, BACKFILL }
 /** 周历只负责定位。首页的摘要、打卡和撤销始终属于本地今天。 */
 @Composable
 fun TodayScreen(
+    review: (LocalDate) -> DayReview,
     overview: TodayOverview,
     today: LocalDate,
     onCreateBoard: () -> Unit,
@@ -75,6 +77,8 @@ fun TodayScreen(
 ) {
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
     var datePicker by rememberSaveable { mutableStateOf<DatePickerMode?>(null) }
+    // 只保留选中的本地日期，返回时从各模块重新读取记录。
+    var reviewDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val configured = overview.medication != MedicationOverview.NotConfigured
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -101,7 +105,7 @@ fun TodayScreen(
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WeekDates(today, overview.thumbnail.takeIf { pillReady }, onOpenPillDate)
+                    WeekDates(today, overview.thumbnail.takeIf { pillReady }) { reviewDate = it }
                     if (pillReady) {
                         TaskCard(Modifier.padding(top = if (compact) 0.dp else 10.dp)) {
                             Column(Modifier.padding(top = 4.dp, bottom = 9.dp)) {
@@ -160,8 +164,17 @@ fun TodayScreen(
             onDismiss = { datePicker = null },
         ) {
             datePicker = null
-            onOpenPillDate(it)
+            if (mode == DatePickerMode.BACKFILL) onOpenPillDate(it) else reviewDate = it
         }
+    }
+    reviewDate?.let { date ->
+        DayReviewSheet(
+            review = review(date),
+            onOpenPill = onOpenPillDate,
+            onOpenPeriod = { onQuickPeriod(it, PeriodSection.BLEEDING) },
+            onOpenSymptom = { onQuickPeriod(it, PeriodSection.SYMPTOMS) },
+            onDismiss = { reviewDate = null },
+        )
     }
     if (showQuickAdd) {
         QuickAddDialog(

@@ -59,8 +59,6 @@ import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.designsystem.component.PillboxFloatingBar
 import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.model.clock.Clock
-import com.pillbox.core.model.contract.FocusModule
-import com.pillbox.core.model.contract.PeriodModule
 import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
 import com.pillbox.core.model.focus.FocusPreset
@@ -77,6 +75,7 @@ import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
+import com.pillbox.core.model.today.reviewDay
 import com.pillbox.core.model.today.yesterdayReview
 import com.pillbox.core.model.today.yesterdayTarget
 import com.pillbox.feature.focus.DeleteSessionDialog
@@ -550,8 +549,8 @@ private fun TodayDestination(
     onCreateBoard: () -> Unit,
     clock: Clock,
     pillbox: PillboxModule,
-    period: PeriodModule,
-    focus: FocusModule,
+    period: PeriodService,
+    focus: FocusService,
     focusReady: Boolean,
     pillState: StorageState,
     periodReady: Boolean,
@@ -596,6 +595,9 @@ private fun TodayDestination(
     }
 
     TodayScreen(
+        review = remember(revision, today, pillState, periodReady, focusReady, pillbox, period, focus) {
+            { date: LocalDate -> reviewDay(date, pillbox, period, focus, today) }
+        },
         onCreateBoard = onCreateBoard,
         medicationError = medicationError,
         overview = overview,
