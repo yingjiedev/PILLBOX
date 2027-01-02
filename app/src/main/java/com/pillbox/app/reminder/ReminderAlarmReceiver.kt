@@ -25,10 +25,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 class ReminderAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val date = intent.getStringExtra(ReminderIntents.EXTRA_DATE)
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val app = context.applicationContext as? PillboxApplication ?: return
+        val snooze = if (intent.action == ReminderIntents.ACTION_SNOOZE_ALARM) {
+            ReminderIntents.extractSnooze(intent) ?: return
+        } else {
+            null
+        }
+        val date = snooze?.date ?: intent.getStringExtra(ReminderIntents.EXTRA_DATE)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return
         val boardId = intent.getStringExtra(ReminderIntents.EXTRA_BOARD_ID)
-        if (date == null || boardId == null) return
+        if (snooze == null && boardId == null) return
         val triggerAt = intent.getLongExtra(ReminderIntents.EXTRA_TRIGGER_AT, Long.MIN_VALUE)
             .takeUnless { it == Long.MIN_VALUE }
 
@@ -36,26 +42,32 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 // 广播有执行时限：首次打开数据库可能要等一会儿，超时就放弃这次投递。
-                withTimeoutOrNull(DELIVERY_TIMEOUT_MS) { deliver(context, boardId, date, triggerAt) }
+                withTimeoutOrNull(DELIVERY_TIMEOUT_MS) {
+                    deliver(app) { privacy ->
+                        if (snooze != null) {
+                            app.reminderScheduler.postSnoozeIfDue(snooze) { source, next ->
+                                postNotification(app, source, privacy, next, delayed = true)
+                            }
+                        } else if (boardId != null) {
+                            app.reminderScheduler.postIfScheduled(date) {
+                                postCurrentReminder(app, boardId, date, triggerAt, privacy)
+                            }
+                        }
+                    }
+                }
             } finally {
                 pendingResult.finish()
             }
         }
     }
 
-    private suspend fun deliver(context: Context, boardId: String, date: LocalDate, triggerAt: Long?) {
-        // 广播回调拿到的是 ReceiverRestrictedContext，必须取 applicationContext 才能拿到 Application。
-        val app = context.applicationContext as? PillboxApplication ?: return
+    private suspend fun deliver(app: PillboxApplication, post: (PrivacySettings) -> Unit) {
         // 读药盒模块的快照而不是直接查库：打卡先改内存快照再异步落库，
         // 刚打完卡就查库可能还是旧值，导致重复提醒。
         if (!app.pillbox.storageState.value.isLoaded) app.pillbox.retryStorage()
         app.pillbox.awaitLoaded()
         if (!app.pillbox.storageState.value.isLoaded) return
-        ReminderNotifier.deliverWithPrivacy(app.storage.privacySettings::settings) { privacy ->
-            app.reminderScheduler.postIfScheduled(date) {
-                postCurrentReminder(app, boardId, date, triggerAt, privacy)
-            }
-        }
+        ReminderNotifier.deliverWithPrivacy(app.storage.privacySettings::settings, post)
     }
 
     private fun postCurrentReminder(
@@ -71,11 +83,22 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         val currentTrigger = date.atTime(plan.time).atZone(app.medicationClock.zone()).toInstant().toEpochMilli()
         if (triggerAt != null && triggerAt != currentTrigger) return false
         if (app.medicationClock.now().toEpochMilli() < currentTrigger) return false
+        val source = ReminderNotification(date, boardId)
+        val action = app.reminderScheduler.offerSnooze(source, plan.time)
+        return postNotification(app, source, privacy, action, delayed = false)
+    }
+
+    private fun postNotification(
+        app: PillboxApplication,
+        source: ReminderNotification,
+        privacy: PrivacySettings,
+        action: SnoozeAction?,
+        delayed: Boolean,
+    ): Boolean {
+        val date = source.localDate
         val state = (app.pillbox.summaryOn(date) as? PillTodaySummary.Configured)?.state ?: return false
         // 再次核对计划日归属，板末当天仍可能属于上一板。
-        if (state.boardId != boardId) return false
-        // 已服用的日期不再提醒。
-        if (state.record is PillRecordState.Taken) return false
+        if (state.boardId != source.boardId || state.record != PillRecordState.NotRecorded) return false
 
         val text = ReminderNotificationText.of(
             privacy = privacy,
@@ -85,9 +108,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         )
         return ReminderNotifier.post(
             context = app,
-            notification = ReminderNotification(localDate = date, boardId = boardId),
+            notification = source,
             text = text,
             showDetails = privacy.showReminderDetailsOnLockScreen,
+            snooze = action,
+            delayed = delayed,
         )
     }
 

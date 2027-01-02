@@ -41,6 +41,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 通知直接打开独立的半透明弹层，退出后回到原任务，不留最近任务卡片。 -->
+        <activity
+            android:name=".reminder.SnoozeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver android:name=".reminder.FocusAlarmReceiver" android:exported="false" />
 
         <!-- 闹钟到点：投递当天的服药提醒通知。 -->
