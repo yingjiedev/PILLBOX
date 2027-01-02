@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -48,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.pillbox.core.designsystem.component.CalendarDateField
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.contract.WriteResult
@@ -76,6 +80,12 @@ internal fun EndPlanScreen(
         else -> error
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
+            }
+        }
         Column(
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(PillboxColor.BackgroundTop, PillboxColor.JournalMiddle)))
@@ -107,11 +117,11 @@ internal fun EndPlanScreen(
             val cancelled = preview?.cancelledReminderDates.orEmpty()
             val reminders = when {
                 removed.isEmpty() -> "当天的提醒不变"
-                cancelled.isEmpty() -> "没有需要取消的已排提醒"
+                cancelled.isEmpty() -> "这段时间没有已安排的提醒"
                 else -> "取消已安排的 ${cancelled.size} 条后续提醒"
             }
             if (preview != null) PlanSummary(false, range, reminders)
-            Text("只影响「有时」中的记录计划，最后记录日当天仍可打卡。",
+            Text("仅结束应用内的计划，最后一天仍可打卡。",
                 style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
             if (warning != null) {
                 Text(warning, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)

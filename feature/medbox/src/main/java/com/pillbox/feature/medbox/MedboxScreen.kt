@@ -242,7 +242,7 @@ fun MedboxScreen(
 
             if (view.isCurrent && board.lastPlannedDate != null) {
                 Text(
-                    "记录至 ${board.endDate.recordLabel(today)} · 本板后续提醒已取消",
+                    "记录至 ${board.endDate.recordLabel(today)} · 此后不再提醒本板",
                     Modifier.padding(horizontal = 8.dp),
                     color = PillboxColor.OnSurfaceVariant,
                 )
