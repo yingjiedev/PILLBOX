@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -378,16 +379,20 @@ private fun EditPeriodDialog(
     val dates = remember(month, start, last) {
         (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { it in start..last }.toSet()
     }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = PillboxColor.Surface,
     ) {
         val scroll = rememberScrollState()
         val activeDayRequester = remember { BringIntoViewRequester() }
         // 大字号下，所选日期可能同时落在横向和纵向视口之外。仅在定位端点时滚动。
-        LaunchedEffect(active, editingEnd, month, scroll.viewportSize) {
-            if (scroll.viewportSize > 0 && month == YearMonth.from(active)) {
+        // 弹层展开时视口高度多次变化，这时发起定位会与日期格的焦点滚动相互取消。
+        LaunchedEffect(active, editingEnd, month, sheetState.currentValue, scroll.viewportSize) {
+            if (sheetState.currentValue == SheetValue.Expanded && scroll.viewportSize > 0 &&
+                month == YearMonth.from(active)
+            ) {
                 withFrameNanos { }
                 activeDayRequester.bringIntoView()
             }
