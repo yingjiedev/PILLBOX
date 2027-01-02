@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.core.designsystem.theme.PillboxTheme
@@ -26,6 +27,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SnoozeSheetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun expiredNotificationOpensOnlyTheSafeFallbackAndCanClose() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val action = SnoozeAction(ZonedDateTime.now().toLocalDate(), "expired-test-token")
+        val intent = ReminderIntents.snoozeIntent(context, action)
+        ActivityScenario.launch<SnoozeActivity>(intent).use {
+            val allowed = (context.applicationContext as com.pillbox.app.PillboxApplication)
+                .reminderScheduler.notificationChannel() != null &&
+                androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            val label = if (allowed) "这条提醒已失效" else "通知已关闭，无法稍后提醒"
+            compose.waitUntil(8_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(label))
+                .fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("snooze-10").assertDoesNotExist()
+            compose.onNodeWithContentDescription("关闭").performScrollTo().performClick()
+        }
+    }
 
     @Test
     fun choicesShowTheTargetTimeAndCanBeDismissed() {

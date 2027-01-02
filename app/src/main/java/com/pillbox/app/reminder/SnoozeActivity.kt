@@ -220,14 +220,14 @@ internal fun SnoozeSheet(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = PillboxColor.Surface,
         scrimColor = Color(0xC9F6EAF1),
-        dragHandle = {
-            Box(Modifier.padding(vertical = 8.dp).size(42.dp, 4.dp).background(Color(0xFFCEBFCB), CircleShape))
-        },
+        dragHandle = null,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
         ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp)
+                .size(42.dp, 4.dp).background(Color(0xFFCEBFCB), CircleShape))
             Row(
                 Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
