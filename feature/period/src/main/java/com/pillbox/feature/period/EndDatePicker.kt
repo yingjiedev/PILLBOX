@@ -19,9 +19,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.pillbox.core.designsystem.component.YearMonthPickerButton
+import com.pillbox.core.designsystem.component.YearMonthPickerDialog
 import com.pillbox.core.designsystem.theme.PillboxColor
 import java.time.LocalDate
 import java.time.YearMonth
@@ -39,6 +41,7 @@ internal fun EndDatePicker(
     var month by remember(start, today) { mutableStateOf(last) }
     var selected by remember(month) { mutableStateOf<LocalDate?>(null) }
     var failed by remember(month) { mutableStateOf(false) }
+    var choosingMonth by remember(month) { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = PillboxColor.Surface) {
             Column(
@@ -50,8 +53,20 @@ internal fun EndDatePicker(
                     IconButton({ month = month.minusMonths(1) }, Modifier.size(48.dp).testTag("end-check-prev"), enabled = month > first) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "结束日上个月")
                     }
-                    YearMonthPickerButton(month, { month = it }, Modifier.weight(1f),
-                        minimum = first, maximum = last, actionLabel = "选择结束年月")
+                    if (LocalDensity.current.fontScale > 1.4f) {
+                        TextButton(
+                            onClick = { choosingMonth = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                                contentDescription = "选择结束年月，${month.year} 年 ${month.monthValue} 月"
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            Text("${month.year}年\n${month.monthValue}月", textAlign = TextAlign.Center)
+                        }
+                    } else {
+                        YearMonthPickerButton(month, { month = it }, Modifier.weight(1f),
+                            minimum = first, maximum = last, actionLabel = "选择结束年月")
+                    }
                     IconButton({ month = month.plusMonths(1) }, Modifier.size(48.dp).testTag("end-check-next"), enabled = month < last) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "结束日下个月")
                     }
@@ -83,7 +98,10 @@ internal fun EndDatePicker(
                         }
                     }
                 }
-                Text(selected?.let { "结束日 · " + formatFullDay(it) } ?: "只记录你确认的日期。")
+                Text(selected?.let {
+                    if (LocalDensity.current.fontScale > 1.4f) "结束日\n" + formatFullDay(it).replace(" ", "")
+                    else "结束日 · " + formatFullDay(it)
+                } ?: "只记录你确认的日期。")
                 if (failed) Text("未保存，请重试或返回核对记录。", color = MaterialTheme.colorScheme.error)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onDismiss, Modifier.testTag("end-check-cancel-date").heightIn(min = 48.dp)) { Text("取消") }
@@ -94,6 +112,12 @@ internal fun EndDatePicker(
                     ) { Text("保存结束日") }
                 }
             }
+        }
+    }
+    if (choosingMonth) {
+        YearMonthPickerDialog(month, first, last, onDismiss = { choosingMonth = false }) {
+            month = it
+            choosingMonth = false
         }
     }
 }
