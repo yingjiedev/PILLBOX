@@ -80,7 +80,7 @@
     {
       "group": "settings-update",
       "expected": 19,
-      "classes": "com.pillbox.app.settings.BackupReviewTest,com.pillbox.app.settings.PrivacyControlsTest,com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest"
+      "classes": "com.pillbox.app.settings.BackupScreenTest,com.pillbox.app.settings.BackupReviewTest,com.pillbox.app.settings.PrivacyControlsTest,com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest"
     },
     {
       "group": "data",
@@ -93,7 +93,7 @@
     "focus-period-estimate": "com.pillbox.app.navigation.EndCheckFlowTest#narrowLargeTextKeepsSettingsAndManualEndReachable",
     "health": "com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible",
     "health-focus": "com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp",
-    "settings-update": "com.pillbox.app.settings.BackupReviewTest,com.pillbox.app.settings.PrivacyControlsTest,com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest",
+    "settings-update": "com.pillbox.app.settings.BackupScreenTest#doubleFontNarrowScreenKeepsFieldsAndActionsReachable,com.pillbox.app.settings.BackupReviewTest,com.pillbox.app.settings.PrivacyControlsTest,com.pillbox.app.settings.SettingsScreenTest,com.pillbox.app.update.UpdateControlsTest,com.pillbox.app.update.UpdateServiceTest,com.pillbox.app.update.AndroidUpdateFilesTest",
     "reminder-flow": "com.pillbox.app.reminder.ReminderRetryFlowTest,com.pillbox.app.reminder.SnoozeSheetTest",
     "focus-storage": "com.pillbox.app.navigation.FocusStorageFlowTest#alertActionStaysAccessibleAcrossStartPauseAndReviewAtLargeFont,com.pillbox.app.navigation.FocusStorageFlowTest#largeTextKeepsClockAndMinuteUnitReadableOnNarrowScreens",
     "today": "com.pillbox.app.navigation.PrivateTodayTest#narrowDoubleFontKeepsEverySelectedModuleAndSettingsReachable,com.pillbox.app.navigation.TodayFlowTest#daySummaryNarrowLargeTextKeepsActionsReachable,com.pillbox.app.navigation.TodayFlowTest#todayCardsNarrowLargeTextCancelsUnsavedDraft,com.pillbox.app.navigation.TodayFlowTest#narrowLargeTextStacksTheCardsAndKeepsPillTypeVisible,com.pillbox.app.navigation.TodayFlowTest#quickBackfillAcrossBoardsOpensTheOriginalPlanAndKeepsCurrentBoard",

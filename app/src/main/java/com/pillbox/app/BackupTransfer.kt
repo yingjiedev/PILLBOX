@@ -43,6 +43,7 @@ internal class BackupTransfer(private val app: PillboxApplication) {
         val file = try {
             BackupFile.encrypt(payload, password)
         } finally {
+            password.fill('\u0000')
             payload.fill(0)
         }
         check(uri.scheme == "content")
@@ -53,7 +54,11 @@ internal class BackupTransfer(private val app: PillboxApplication) {
     suspend fun inspect(uri: Uri, password: CharArray): RestoreDraft = withContext(Dispatchers.IO) {
         check(uri.scheme == "content")
         val stream = app.contentResolver.openInputStream(uri) ?: throw IOException()
-        val payload = stream.use { BackupFile.decrypt(it, password) }
+        val payload = try {
+            stream.use { BackupFile.decrypt(it, password) }
+        } finally {
+            password.fill('\u0000')
+        }
         val incoming = try {
             BackupCodec.decode(payload)
         } finally {

@@ -18,7 +18,7 @@ object BackupFile {
     private const val NONCE_BYTES = 12
     private const val TAG_BYTES = 16
     private const val HEADER_BYTES = 8 + SALT_BYTES + NONCE_BYTES
-    private const val MAX_CONTENT = 16 * 1024 * 1024
+    private const val MAX_CONTENT = BackupCodec.MAX_PLAINTEXT_BYTES
     private const val MAX_FILE = HEADER_BYTES + MAX_CONTENT + TAG_BYTES
     private const val ROUNDS = 600_000
 

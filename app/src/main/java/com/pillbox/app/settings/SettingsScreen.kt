@@ -96,6 +96,7 @@ fun SettingsScreen(
     periodStorageState: StorageState = StorageState.SAVED,
     onOrganizeCards: (() -> Unit)? = null,
     onPrivacy: (() -> Unit)? = null,
+    onBackup: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -194,6 +195,15 @@ fun SettingsScreen(
                     onClick = onOrganizeCards,
                 )
             }
+            if (onBackup != null) {
+                SettingsRow(
+                    icon = EntrySymbol.Backup,
+                    title = "备份与恢复",
+                    summary = "保存加密文件，或从已有文件恢复记录",
+                    modifier = Modifier.testTag("backup-settings"),
+                    onClick = onBackup,
+                )
+            }
             SettingsRow(
                 icon = EntrySymbol.About,
                 title = "关于有时",
@@ -227,7 +237,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "药板、服药记录、出血与症状记录、专注会话和提醒设置都会被删除，" +
-                        "且无法恢复。应用锁与私密显示设置会保留。",
+                        "且无法恢复。应用锁、私密显示设置和另存的备份文件会保留。",
                 )
             },
             confirmButton = {
@@ -416,7 +426,7 @@ private fun AboutContent(
     SettingsRow(
         icon = EntrySymbol.Privacy,
         title = "本机数据",
-        summary = "服药、出血、症状与专注记录仅保存在本机，不参与云备份与设备迁移。",
+        summary = "记录保存在本机，不参与云备份与设备迁移。你可以在设置里手动导出加密备份。",
     )
     PillboxCard {
         TextButton(

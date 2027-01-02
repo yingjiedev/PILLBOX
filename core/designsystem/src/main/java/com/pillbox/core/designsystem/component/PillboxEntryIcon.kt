@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
@@ -35,6 +36,7 @@ enum class EntrySymbol(val image: ImageVector, val background: Color) {
     Cards(Icons.Rounded.Dashboard, PillboxColor.EntryBlue),
     Update(Icons.Rounded.SystemUpdate, PillboxColor.EntryBlue),
     Privacy(Icons.Rounded.Shield, PillboxColor.EntryTeal),
+    Backup(Icons.Rounded.Folder, PillboxColor.EntryViolet),
 }
 
 @Composable
