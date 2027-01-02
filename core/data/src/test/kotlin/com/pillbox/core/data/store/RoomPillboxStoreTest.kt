@@ -55,6 +55,38 @@ class RoomPillboxStoreTest {
     }
 
     @Test
+    fun conflictingCutoffIsRejectedBeforePublishingOrWritingASnapshot() = runTest {
+        val boards = FakeBoardStore(listOf(board), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        val before = store.records.value
+        val truncated = board.copy(lastPlannedDate = log.date.minusDays(1))
+        assertFalse(store.save(before.copy(boards = listOf(truncated))))
+        store.awaitPendingWrites()
+        assertEquals(before, store.records.value)
+        assertEquals(board, boards.currentBoard())
+        assertEquals(log, logs.logs[log.id])
+    }
+
+    @Test
+    fun loadDoesNotHideOrDeleteAStoredLogBeyondTheCutoff() = runTest {
+        val ended = board.copy(lastPlannedDate = log.date.minusDays(1))
+        val boards = FakeBoardStore(listOf(ended), ended.id)
+        val logs = FakeLogStore(listOf(log))
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        assertEquals(StorageState.LOAD_FAILED, store.storageState.value)
+        assertFalse(store.save(PillboxRecords()))
+        assertEquals(log, logs.logs[log.id])
+        boards.upsertBoard(board)
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(listOf(log), store.records.value.logs)
+    }
+
+    @Test
     fun savePersistsSnapshotAndDeletesRemovedLogs() = runTest {
         val boards = FakeBoardStore(emptyList(), null)
         val logs = FakeLogStore(emptyList())

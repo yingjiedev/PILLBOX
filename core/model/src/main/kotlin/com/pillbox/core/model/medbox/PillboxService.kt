@@ -111,7 +111,7 @@ class PillboxService(
         val data = records
         val board = data.boardOn(today) ?: data.currentBoard() ?: return null
         val logs = data.logs.filter { it.boardId == board.id }.associateBy { it.date }
-        val slots = (1..board.pillCount).map { index ->
+        val slots = (1..board.plannedCount).map { index ->
             val planDate = checkNotNull(board.dateOf(index))
             PillboxThumbnailSlot(
                 index = index,
@@ -154,6 +154,25 @@ class PillboxService(
             is WriteResult.Ok -> if (result.value === data) WriteResult.Ok(preview.corrected)
                 else commit(result.value, preview.corrected)
         }
+    }
+
+    @Synchronized
+    fun previewEndPlan(boardId: String, lastDate: LocalDate, scheduled: ReminderPlan?): WriteResult<EndPlanPreview> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        return records.previewEndPlan(boardId, lastDate, clock.now().atZone(clock.zone()), scheduled)
+    }
+
+    @Synchronized
+    fun confirmEndPlan(preview: EndPlanPreview, scheduled: ReminderPlan?): WriteResult<PlanEnd> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val data = records
+        val result = data.confirmEndPlan(preview, clock.now().atZone(clock.zone()), scheduled)
+        if (result is WriteResult.Error) return result
+        if (data.currentBoard()?.lastPlannedDate == preview.end.lastDate) return result
+        val boards = data.boards.map { board ->
+            if (board.id == preview.board.id) board.copy(lastPlannedDate = preview.end.lastDate) else board
+        }
+        return commit(data.copy(boards = boards), preview.end)
     }
 
     /** [date] 对应第 [index] 粒，可从手头已开封的药板开始记录。 */
@@ -237,7 +256,7 @@ class PillboxService(
                 if (slot != null && slot.editable && slot.log == null) put(today, slot.boardId)
             }
             val completed = data.logs.filter { it.boardId == current.id }.mapTo(mutableSetOf()) { it.date }
-            for (index in 1..current.pillCount) {
+            for (index in 1..current.plannedCount) {
                 val date = checkNotNull(current.dateOf(index))
                 if (date in first..through && date !in completed) put(date, current.id)
             }
@@ -377,7 +396,7 @@ class PillboxService(
 
     private fun PillboxRecords.slotsOf(board: PillBoard, today: LocalDate): List<PillSlot> {
         val logs = logs.filter { it.boardId == board.id }.associateBy { it.date }
-        return (1..board.pillCount).map { index ->
+        return (1..board.plannedCount).map { index ->
             val planDate = checkNotNull(board.dateOf(index))
             PillSlot(
                 index = index,

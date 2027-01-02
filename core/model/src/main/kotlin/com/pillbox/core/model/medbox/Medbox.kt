@@ -7,6 +7,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * 漏服、补服与调整用药的引导文案。
@@ -49,6 +50,7 @@ enum class PillKind {
  * @param pillCount 药板容量，首版为 28。
  * @param activeCount 前 [activeCount] 粒为活性片，其余为安慰剂。
  * @param createdAt 创建时点。
+ * @param lastPlannedDate 用户选择的最后一个记录计划日，含当天。未指定时覆盖整板。
  */
 data class PillBoard(
     val id: String,
@@ -56,18 +58,26 @@ data class PillBoard(
     val pillCount: Int = DEFAULT_PILL_COUNT,
     val activeCount: Int = DEFAULT_ACTIVE_COUNT,
     val createdAt: Instant,
+    val lastPlannedDate: LocalDate? = null,
 ) {
-    /** 药板覆盖的最后一天。 */
-    val endDate: LocalDate get() = startDate.plusDays((pillCount - 1).toLong())
+    /** 计划覆盖的粒数。提前结束计划不改变药板容量和药片类型。 */
+    val plannedCount: Int = lastPlannedDate?.let {
+        val offset = ChronoUnit.DAYS.between(startDate, it)
+        require(offset in 0L until pillCount.toLong()) { "截止日超出药板日期范围" }
+        offset.toInt() + 1
+    } ?: pillCount
+
+    /** 记录计划覆盖的最后一天。 */
+    val endDate: LocalDate get() = lastPlannedDate ?: startDate.plusDays((pillCount - 1).toLong())
 
     /** 该日期对应的粒序；不在本板内时为 null。 */
     fun indexOf(date: LocalDate): Int? {
-        val offset = java.time.temporal.ChronoUnit.DAYS.between(startDate, date)
-        if (offset < 0 || offset >= pillCount) return null
+        val offset = ChronoUnit.DAYS.between(startDate, date)
+        if (offset < 0 || offset >= plannedCount) return null
         return (offset + 1).toInt()
     }
 
-    /** 该粒序对应的日期。 */
+    /** 整板该粒序对应的原日期，含已结束计划之后的粒序，供变更预览使用。 */
     fun dateOf(index: Int): LocalDate? {
         if (index < 1 || index > pillCount) return null
         return startDate.plusDays((index - 1).toLong())

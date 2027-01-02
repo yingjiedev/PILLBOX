@@ -15,7 +15,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * 本地数据库表结构，版本 1。
+ * 本地数据库表结构。
  *
  * 字段语义见 [docs/storage.md](https://github.com/yingjiedev/PILLBOX/blob/main/docs/storage.md)
  * 与 [跨模块约定 §2](https://github.com/yingjiedev/PILLBOX/blob/main/docs/module-contracts.md)。
@@ -38,6 +38,8 @@ data class BoardEntity(
     val activeCount: Int,
     @ColumnInfo(name = "created_at")
     val createdAt: Instant,
+    @ColumnInfo(name = "last_planned_date")
+    val lastPlannedDate: LocalDate? = null,
 )
 
 @Entity(
