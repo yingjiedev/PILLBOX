@@ -105,6 +105,7 @@ fun TodayScreen(
                                 MedicationTask(
                                     overview.medication, onMarkTaken, onUndo,
                                     if (configured) onOpenMedbox else onCreateBoard, reminderWarning, nextReminder, onOpenReminder,
+                                    onOpenRecord = { onOpenPillDate(today) },
                                 )
                                 medicationError?.let {
                                     Text(

@@ -136,6 +136,49 @@ class PillboxSchemaTest {
     }
 
     @Test
+    fun v1ThroughV4KeepAllDomainsWithoutInferringNotTakenDates() {
+        for (from in 1..4) verifyAllDomainsMigration(from, to = 5)
+    }
+
+    @Test
+    fun interruptedNotTakenMigrationRollsBackTheNewTableAndCanRetry() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL("INSERT INTO boards VALUES ('old', '2028-02-20', 28, 24, 1796083200000, '2028-03-01')")
+            db.execSQL("INSERT INTO medication_logs VALUES ('log', 'old', '2028-02-29', 1835433600123, 480)")
+            db.execSQL("INSERT INTO app_settings VALUES (0, 'old', 1, '21:00', 0)")
+        }
+        var created = false
+        val interrupted = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_4_5.migrate(db)
+                db.execSQL("INSERT INTO not_taken_marks VALUES ('old', '2028-02-28')")
+                created = true
+                error("模拟新增标记表后中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 5, true, interrupted) }.isFailure)
+        assertTrue(created)
+        helper.runMigrationsAndValidate(TEST_DB, 5, true, *PillboxMigrations.ALL).use { db ->
+            val marks = snapshot(db, "not_taken_marks", "board_id, date")
+            assertEquals(listOf("board_id", "date"), marks.columns)
+            assertTrue(marks.rows.isEmpty())
+            db.query(
+                """SELECT b.last_planned_date, l.date, l.taken_at, l.offset_minutes, s.reminder_time
+                   FROM boards b JOIN medication_logs l ON b.id = l.board_id
+                   JOIN app_settings s ON s.current_board_id = b.id WHERE s.id = 0""",
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("2028-03-01", it.getString(0))
+                assertEquals("2028-02-29", it.getString(1))
+                assertEquals(1835433600123L, it.getLong(2))
+                assertEquals(480, it.getInt(3))
+                assertEquals("21:00", it.getString(4))
+                assertTrue(!it.moveToNext())
+            }
+        }
+    }
+
+    @Test
     fun interruptedPlanEndMigrationRollsBackTheColumnAndCanRetry() {
         helper.createDatabase(TEST_DB, 3).use { db ->
             db.execSQL("INSERT INTO boards VALUES ('old', '2028-02-20', 28, 24, 1796083200000)")
@@ -198,7 +241,11 @@ class PillboxSchemaTest {
             "app_settings" to "id",
         )
         val before = helper.createDatabase(dbName, from).use { db ->
-            db.execSQL("INSERT INTO boards VALUES ('board_old', '2026-12-04', 28, 24, 1796083200000)")
+            db.execSQL(
+                """INSERT INTO boards (id, start_date, pill_count, active_count, created_at)
+                   VALUES ('board_old', '2026-12-04', 28, 24, 1796083200000)""",
+            )
+            if (from >= 4) db.execSQL("UPDATE boards SET last_planned_date='2026-12-31' WHERE id='board_old'")
             db.execSQL("INSERT INTO medication_logs VALUES ('dose_old', 'board_old', '2026-12-31', 1798723200000, 480)")
             db.execSQL("INSERT INTO bleeding_periods VALUES ('bleed_old', '2026-12-29', '2027-01-02')")
             db.execSQL("INSERT INTO symptom_days VALUES ('2026-12-31', 'NONE', NULL, 'MEDIUM', 'GOOD')")
@@ -241,9 +288,10 @@ class PillboxSchemaTest {
             if (to >= 4) {
                 db.query("SELECT last_planned_date FROM boards WHERE id = 'board_old'").use {
                     assertTrue(it.moveToFirst())
-                    assertTrue(it.isNull(0))
+                    if (from >= 4) assertEquals("2026-12-31", it.getString(0)) else assertTrue(it.isNull(0))
                 }
             }
+            if (to >= 5) assertTrue(snapshot(db, "not_taken_marks", "board_id, date").rows.isEmpty())
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }
     }

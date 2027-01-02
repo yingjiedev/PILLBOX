@@ -72,6 +72,24 @@ data class MedicationLogEntity(
     val offsetMinutes: Int,
 )
 
+/** 仅保存明确选择的计划日，不为未服用生成实际时点。 */
+@Entity(
+    tableName = "not_taken_marks",
+    primaryKeys = ["board_id", "date"],
+    foreignKeys = [
+        ForeignKey(
+            entity = BoardEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["board_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+)
+data class NotTakenMarkEntity(
+    @ColumnInfo(name = "board_id") val boardId: String,
+    @ColumnInfo(name = "date") val date: LocalDate,
+)
+
 @Entity(
     tableName = "bleeding_periods",
     indices = [Index(value = ["start_date"])],

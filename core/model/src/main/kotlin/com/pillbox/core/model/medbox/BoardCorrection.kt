@@ -7,7 +7,7 @@ import java.time.LocalDate
 
 /** 同一计划日更正前后的粒序。日期落出新板时不允许提交。 */
 data class BoardCorrectionRecord(
-    val log: MedicationLog,
+    val log: PillDayRecord,
     val originalIndex: Int,
     val correctedIndex: Int?,
 )
@@ -53,7 +53,7 @@ fun PillboxRecords.previewBoardCorrection(
             else -> other.startDate <= corrected.endDate
         }
     }
-    val affected = logs.filter { it.boardId == boardId }.mapNotNull { log ->
+    val affected = dayRecords.filter { it.boardId == boardId }.toList().mapNotNull { log ->
         val before = board.indexOf(log.date) ?: return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
         val after = corrected.indexOf(log.date)
         if (before == after) null else BoardCorrectionRecord(log, before, after)

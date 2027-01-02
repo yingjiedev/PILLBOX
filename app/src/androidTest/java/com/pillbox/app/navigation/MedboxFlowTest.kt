@@ -645,6 +645,58 @@ class MedboxFlowTest {
         if (narrow) compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun explicitNotTakenNeedsConfirmationAndCanBeUndone() {
+        launchAt("2027-01-25T02:00:00Z", startingIndex = 25)
+        val original = store.records.value
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithContentDescription("第 25 粒，2027-01-25，安慰剂，未记录")
+            .performScrollTo().performClick()
+        fun show(label: String) = compose.onNodeWithText(label).showEndPlanNode()
+        show("标记未服用").assertHeightIsAtLeast(48.dp)
+        captureBoard("captureNotTaken", "not-taken-qa", "not-taken-entry", false)
+        show("标记未服用").performClick()
+        show("这一天未服用？")
+        captureBoard("captureNotTaken", "not-taken-qa", "not-taken-confirm", false)
+        show("取消").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(original, store.records.value)
+        show("标记未服用").performClick()
+        show("确认未服用").assertHeightIsAtLeast(48.dp).performClick()
+        show("未服用")
+        assertEquals(1, store.records.value.notTaken.size)
+        assertEquals(original.logs, store.records.value.logs)
+        show("关闭").performClick()
+        compose.onNodeWithText("今天未服用").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 25 粒，2027-01-25，安慰剂，未服用").performScrollTo()
+        captureBoard("captureNotTaken", "not-taken-qa", "not-taken-board", false)
+        compose.onNodeWithText("已服用 0 天 · 未服用 1 天").performScrollTo().assertIsDisplayed()
+        openTab(PillboxTab.TODAY)
+        compose.onNodeWithText("未服用").performScrollTo().assertIsDisplayed()
+        captureBoard("captureNotTaken", "not-taken-qa", "not-taken-today", false)
+        compose.onNodeWithText("撤销记录").performScrollTo().performClick()
+        compose.onNodeWithText("今日未记录").assertExists()
+        assertEquals(original, store.records.value)
+    }
+
+    @Test
+    fun explicitNotTakenReplacesAndRestoresTakenWithLargeText() {
+        launchAt("2027-01-25T02:00:00Z", startingIndex = 25, narrow = true)
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("更正记录").performScrollTo().performClick()
+        compose.onNodeWithText("标记未服用").showEndPlanNode().performClick()
+        compose.onNodeWithText("原服用时间将被移除", substring = true).showEndPlanNode()
+        val confirm = compose.onNodeWithText("确认未服用").showEndPlanNode()
+        captureBoard("captureNotTaken", "not-taken-qa", "not-taken-confirm", true)
+        confirm.performClick()
+        assertEquals(0, store.records.value.logs.size)
+        assertEquals(1, store.records.value.notTaken.size)
+        compose.onNodeWithText("标记已服用").showEndPlanNode().performClick()
+        assertEquals(1, store.records.value.logs.size)
+        assertEquals(0, store.records.value.notTaken.size)
+        compose.onNodeWithText("实际服用 2027-01-25 10:00:00").showEndPlanNode()
+    }
+
     private fun launchAt(
         instant: String,
         startingIndex: Int? = null,

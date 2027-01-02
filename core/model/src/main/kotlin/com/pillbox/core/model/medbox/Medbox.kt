@@ -99,6 +99,18 @@ data class PillBoard(
     }
 }
 
+/** 两种明确的记录共用计划日归属。只有实际服用记录才有服用时点。 */
+sealed interface PillDayRecord {
+    val boardId: String
+    val date: LocalDate
+}
+
+/** 用户明确选择的未服用标记，不从缺少打卡、提醒过期或时间流逝推断。 */
+data class NotTakenMark(
+    override val boardId: String,
+    override val date: LocalDate,
+) : PillDayRecord
+
 /**
  * 服药记录。
  *
@@ -112,11 +124,11 @@ data class PillBoard(
  */
 data class MedicationLog(
     val id: String,
-    val boardId: String,
-    val date: LocalDate,
+    override val boardId: String,
+    override val date: LocalDate,
     val takenAt: Instant,
     val offsetMinutes: OffsetMinutes,
-)
+) : PillDayRecord
 
 /** 编辑器只显示到秒。原样保存时保留原始精度，回拨当天更正时优先使用原偏移。 */
 fun resolveMedicationTime(local: LocalDateTime, zone: ZoneId, original: OffsetDateTime?): OffsetDateTime? {
@@ -175,6 +187,9 @@ sealed interface PillRecordState {
 
     /** 尚未记录。 */
     data object NotRecorded : PillRecordState
+
+    /** 用户已明确标记未服用。 */
+    data object NotTaken : PillRecordState
 
     /** 已服用。 */
     data class Taken(

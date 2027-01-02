@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,9 +70,13 @@ internal fun HistoricalPillDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val color = if (taken) PillboxColor.Recorded else PillboxColor.OnSurfaceMuted
-                                Icon(if (taken) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                    null, Modifier.size(18.dp), tint = color)
-                                Text(if (taken) "已服用" else "未记录", color = color)
+                                val icon = when {
+                                    taken -> Icons.Outlined.CheckCircle
+                                    slot.notTaken -> Icons.Outlined.RemoveCircleOutline
+                                    else -> Icons.Outlined.RadioButtonUnchecked
+                                }
+                                Icon(icon, null, Modifier.size(18.dp), tint = color)
+                                Text(slot.status(slot.date), color = color)
                             }
                         }
                         RecordPair(stacked, title, status)

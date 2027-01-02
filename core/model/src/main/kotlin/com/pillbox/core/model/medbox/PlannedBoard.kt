@@ -54,7 +54,7 @@ fun PillboxRecords.setContinuous(
         val plan = successor() ?: return WriteResult.Error(Reason.OVERLAPPING_BOARD)
         if (plan.next.startDate <= today) return unavailable
         if (enabled) return WriteResult.Ok(this)
-        if (logs.any { it.boardId == plan.next.id }) return unavailable
+        if (dayRecords.any { it.boardId == plan.next.id }) return unavailable
         return WriteResult.Ok(copy(boards = boards - plan.next))
     }
     if (!enabled) return WriteResult.Ok(this)
@@ -62,7 +62,7 @@ fun PillboxRecords.setContinuous(
     val start = current.nextStart() ?: return invalid
     if (today >= start) return unavailable
     val next = current.following(start, createdAt)
-    if (boards.any { it.id == next.id } || logs.any { it.boardId == next.id }) return unavailable
+    if (boards.any { it.id == next.id } || dayRecords.any { it.boardId == next.id }) return unavailable
     return WriteResult.Ok(copy(boards = boards + next))
 }
 
@@ -77,7 +77,7 @@ fun PillboxRecords.rollContinuous(today: LocalDate, createdAt: Instant): Pillbox
     val steps = ChronoUnit.DAYS.between(next.startDate, today) / BOARD_DAYS + 1
     if (steps * BOARD_DAYS > ChronoUnit.DAYS.between(next.startDate, LAST_START)) return this
     val ids = boards.mapTo(mutableSetOf()) { it.id }
-    logs.mapTo(ids) { it.boardId }
+    dayRecords.mapTo(ids) { it.boardId }
     val updated = boards.toMutableList()
     var active = next
     repeat(steps.toInt()) {
@@ -104,7 +104,7 @@ fun PillboxRecords.plannedReminderDates(
     val data = rollContinuous(today, Instant.EPOCH)
     val current = data.boards.singleOrNull { it.id == data.currentBoardId } ?: return emptyMap()
     if (current.startDate.year < 1 || current.startDate > LAST_START) return emptyMap()
-    val completed = logs.asSequence().filter { it.date in first..through }.mapTo(mutableSetOf()) { it.boardId to it.date }
+    val completed = data.dayRecords.filter { it.date in first..through }.mapTo(mutableSetOf()) { it.boardId to it.date }
     return buildMap {
         if (first == today && today < current.startDate) {
             val previous = data.boards.filter { it.startDate < current.startDate }.maxByOrNull { it.startDate }

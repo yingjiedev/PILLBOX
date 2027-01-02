@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.store.RoomPillboxStore
+import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillboxRecords
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
@@ -56,6 +57,7 @@ class PillboxStorageClearTest {
         created.boards.upsertBoard(SampleData.boardA())
         created.boards.setCurrentBoard(SampleData.boardA().id)
         created.medicationLogs.upsertLog(SampleData.baseDoseLog())
+        created.medicationLogs.upsertNotTaken(NotTakenMark(SampleData.boardA().id, SampleData.BASE_DATE.minusDays(1)))
         created.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
         created.symptomDays.upsertSymptom(SampleData.baseSymptom())
         created.focusSessions.upsertSession(SampleData.baseFocusSession())
@@ -73,6 +75,7 @@ class PillboxStorageClearTest {
 
         assertNull(created.boards.currentBoard())
         assertTrue(created.boards.boards().isEmpty())
+        assertTrue(created.medicationLogs.notTakenMarks().isEmpty())
         assertTrue(
             created.medicationLogs.logsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty(),
         )

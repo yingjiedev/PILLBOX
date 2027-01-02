@@ -1,12 +1,14 @@
 package com.pillbox.core.data.store
 
 import androidx.room.withTransaction
+import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.toDomain
 import com.pillbox.core.data.db.toEntity
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.medbox.MedicationLog
+import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.period.BleedingPeriod
 import com.pillbox.core.model.period.SymptomDay
@@ -63,6 +65,17 @@ class RoomMedicationLogStore(private val db: PillboxDatabase) : MedicationLogSto
 
     override suspend fun deleteLog(id: String) {
         db.medicationLogDao().delete(id)
+    }
+
+    override suspend fun notTakenMarks(): Set<NotTakenMark> =
+        db.medicationLogDao().allNotTaken().mapTo(mutableSetOf()) { NotTakenMark(it.boardId, it.date) }
+
+    override suspend fun upsertNotTaken(mark: NotTakenMark) {
+        db.medicationLogDao().putNotTaken(NotTakenMarkEntity(mark.boardId, mark.date))
+    }
+
+    override suspend fun deleteNotTaken(mark: NotTakenMark) {
+        db.medicationLogDao().deleteNotTaken(mark.boardId, mark.date)
     }
 }
 

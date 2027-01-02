@@ -52,6 +52,7 @@ interface BoardDao {
         DELETE FROM boards
         WHERE id = :boardId AND start_date > :currentEnd
           AND NOT EXISTS (SELECT 1 FROM medication_logs WHERE board_id = :boardId)
+          AND NOT EXISTS (SELECT 1 FROM not_taken_marks WHERE board_id = :boardId)
           AND EXISTS (
               SELECT 1 FROM boards c JOIN app_settings s ON c.id = s.current_board_id
               WHERE s.id = 0 AND c.id = :currentBoardId AND c.start_date < boards.start_date
@@ -85,6 +86,7 @@ interface MedicationLogDao {
      */
     @Transaction
     suspend fun putKeepingId(log: MedicationLogEntity): MedicationLogEntity {
+        deleteNotTaken(log.boardId, log.date)
         val existing = onDate(log.boardId, log.date)
         val stable = if (existing != null) log.copy(id = existing.id) else log
         put(stable)
@@ -93,6 +95,24 @@ interface MedicationLogDao {
 
     @Query("DELETE FROM medication_logs WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("SELECT * FROM not_taken_marks ORDER BY board_id, date")
+    suspend fun allNotTaken(): List<NotTakenMarkEntity>
+
+    @Query("DELETE FROM not_taken_marks WHERE board_id = :boardId AND date = :date")
+    suspend fun deleteNotTaken(boardId: String, date: LocalDate)
+
+    @Query("DELETE FROM medication_logs WHERE board_id = :boardId AND date = :date")
+    suspend fun deleteOnDate(boardId: String, date: LocalDate)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNotTaken(mark: NotTakenMarkEntity)
+
+    @Transaction
+    suspend fun putNotTaken(mark: NotTakenMarkEntity) {
+        deleteOnDate(mark.boardId, mark.date)
+        insertNotTaken(mark)
+    }
 }
 
 @Dao
@@ -196,6 +216,9 @@ interface SettingsDao {
 @Dao
 interface MaintenanceDao {
 
+    @Query("DELETE FROM not_taken_marks")
+    suspend fun deleteNotTakenMarks()
+
     @Query("DELETE FROM medication_logs")
     suspend fun deleteMedicationLogs()
 
@@ -217,6 +240,7 @@ interface MaintenanceDao {
     /** 完成全局清除后，药盒写队列只清理本模块晚到的旧写入。 */
     @Transaction
     suspend fun clearMedicationData() {
+        deleteNotTakenMarks()
         deleteMedicationLogs()
         resetMedicationSettings()
         deleteBoards()
@@ -227,6 +251,7 @@ interface MaintenanceDao {
 
     @Transaction
     suspend fun clearAll() {
+        deleteNotTakenMarks()
         deleteMedicationLogs()
         deleteFocusSessions()
         deleteSymptomDays()

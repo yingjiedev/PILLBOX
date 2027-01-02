@@ -19,6 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         BoardEntity::class,
         MedicationLogEntity::class,
+        NotTakenMarkEntity::class,
         BleedingPeriodEntity::class,
         SymptomDayEntity::class,
         FocusSessionEntity::class,
@@ -46,7 +47,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 4
+        const val VERSION: Int = 5
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -90,6 +91,20 @@ object PillboxMigrations {
         }
     }
 
+    /** 旧库没有主动确认的未服用日期。保留原库，不将空白日回填为未服用，也不降级至 v4。 */
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """CREATE TABLE not_taken_marks (
+                    board_id TEXT NOT NULL,
+                    date TEXT NOT NULL,
+                    PRIMARY KEY(board_id, date),
+                    FOREIGN KEY(board_id) REFERENCES boards(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+                )""",
+            )
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

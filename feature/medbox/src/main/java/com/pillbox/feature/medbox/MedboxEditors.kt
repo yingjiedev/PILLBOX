@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -114,7 +115,8 @@ fun BoardEditor(
 
 @Composable
 internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, onClose: () -> Unit) {
-    val original = slot.log?.actualTime()
+    val expected = remember(slot.boardId, slot.date) { slot.dayRecord }
+    val original = (expected as? MedicationLog)?.actualTime()
     val originalTimeText = original?.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     var dateText by rememberSaveable { mutableStateOf((original?.toLocalDate() ?: slot.date).toString()) }
     var timeText by rememberSaveable { mutableStateOf(originalTimeText.orEmpty()) }
@@ -169,7 +171,7 @@ internal fun RecordEditor(slot: PillSlot, clock: Clock, module: PillboxService, 
                         val local = LocalDateTime.of(date, time)
                         val actual = resolveMedicationTime(local, zone, original)
                         if (actual == null) "该钟点在所选日期的本地时区中不存在，请核对时间。"
-                        else module.recordTaken(slot.date, actual).errorText()
+                        else module.recordTaken(slot.boardId, slot.date, actual, expected).recordErrorText()
                     }
                 }
                 // 失败时也收起键盘，避免遮住提示。保留输入，便于就地修正。
@@ -194,6 +196,11 @@ private fun parseDate(value: String): LocalDate? = runCatching { LocalDate.parse
     .getOrNull()?.takeIf { it.year in 1..9999 }
 
 internal fun MedicationLog.actualTime(): OffsetDateTime = takenAt.atOffset(ZoneOffset.ofTotalSeconds(offsetMinutes * 60))
+
+internal fun WriteResult<*>.recordErrorText(): String? =
+    if (this is WriteResult.Error && reason == Reason.BOARD_CHANGE_UNAVAILABLE) {
+        "药板或记录已变化，请重新打开计划日核对。"
+    } else errorText()
 
 internal fun WriteResult<*>.errorText(): String? = when (this) {
     is WriteResult.Ok -> null

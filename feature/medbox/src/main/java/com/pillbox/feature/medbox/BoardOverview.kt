@@ -89,7 +89,7 @@ internal fun BoardOverview(
     onShowRecords: () -> Unit,
     onReminder: (() -> Unit)?,
     reminderState: ReminderUiState?,
-    onMark: ((LocalDate) -> String?)?,
+    onMark: ((PillSlot) -> String?)?,
 ) {
     val board = view.board ?: return
     val current = view.todaySlot?.takeIf { view.isCurrent }
@@ -137,7 +137,7 @@ private fun TodayDose(
     settings: ReminderSettings,
     reminderState: ReminderUiState?,
     onReminder: (() -> Unit)?,
-    onMark: ((LocalDate) -> String?)?,
+    onMark: ((PillSlot) -> String?)?,
     onOpenDate: (LocalDate) -> Unit,
 ) {
     var error by remember(slot) { mutableStateOf<String?>(null) }
@@ -189,10 +189,10 @@ private fun TodayDose(
         val action: @Composable () -> Unit = {
             if (slot != null && slot.editable && onMark != null) {
                 PillboxLightButton(
-                    text = if (actual == null) "标记已服用" else "更正记录",
+                    text = if (slot.recorded) "更正记录" else "标记已服用",
                     style = LightButtonStyle.Compact,
                     onClick = {
-                        if (actual == null) error = onMark(slot.date) else onOpenDate(slot.date)
+                        if (slot.recorded) onOpenDate(slot.date) else error = onMark(slot)
                     },
                     modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
                 )

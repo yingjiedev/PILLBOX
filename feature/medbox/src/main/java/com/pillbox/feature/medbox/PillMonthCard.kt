@@ -55,6 +55,9 @@ internal fun PillMonthCard(
                 Text("这个月没有服药计划。")
             } else {
                 Text("已记录 ${review.recordedDays} 天 · 未记录 ${review.unrecordedDays} 天")
+                if (review.notTakenDays > 0) {
+                    Text("已服用 ${review.takenDays} 天 · 未服用 ${review.notTakenDays} 天")
+                }
                 Text("未来计划 ${review.futureDays} 天")
                 Text(
                     "按计划日期统计到今天，未记录不代表漏服。",
@@ -84,7 +87,7 @@ private fun PillCalendar(review: PillMonthReview, onSelect: (LocalDate) -> Unit)
     val offset = month.atDay(1).dayOfWeek.value - 1
     val byDay = review.slots.associateBy { it.date.dayOfMonth }
     val style = MaterialTheme.typography.labelSmall
-    val cellWidth = with(LocalDensity.current) { style.fontSize.toDp() * 3.6f }
+    val cellWidth = with(LocalDensity.current) { style.fontSize.toDp() * (if (review.notTakenDays > 0) 4.2f else 3.6f) }
     SevenColumnGrid(
         minCellWidth = cellWidth,
         selectedColumn = if (month == YearMonth.from(review.today)) review.today.dayOfWeek.value - 1 else null,
@@ -120,7 +123,11 @@ private fun PillCalendar(review: PillMonthReview, onSelect: (LocalDate) -> Unit)
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(day.toString(), style = MaterialTheme.typography.bodyMedium)
-                            Text(status, style = style)
+                            if (slot.notTaken) {
+                                Text("−$status", style = style, color = PillboxColor.Accent)
+                            } else {
+                                Text(status, style = style)
+                            }
                         }
                     }
                 }
