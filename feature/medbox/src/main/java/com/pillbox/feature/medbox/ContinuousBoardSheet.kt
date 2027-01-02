@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.medbox.PillBoard
-import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillSlot
+import java.time.Instant
 import java.time.LocalDate
 
 /** 日期始终取自实际计划。只有开关提交变更，收起面板不再次写入。 */
@@ -143,7 +143,7 @@ private fun StartCaption() {
 }
 
 @Composable
-private fun PocketDate(date: LocalDate) {
+internal fun PocketDate(date: LocalDate) {
     val numeral = SpanStyle(fontFamily = FontFamily.Serif, fontSize = 36.sp)
     Text(
         buildAnnotatedString {
@@ -201,17 +201,18 @@ private fun DateAndPocket(
 }
 
 @Composable
-private fun MiniPocket(next: LocalDate, modifier: Modifier) {
+internal fun MiniPocket(start: LocalDate, modifier: Modifier, index: Int = 1) {
     BoxWithConstraints(modifier.clearAndSetSemantics { }) {
-        // 纸套仅用于示意，不读写下一板的真实记录，也不重复播报七个装饰药片。
-        val slots = remember(next) {
-            (1..7).map { index ->
-                PillSlot(index, next.plusDays(index - 1L), PillKind.ACTIVE, null, "illustration", false)
+        // 纸套只映射计划位置，不读写实际记录，也不重复播报装饰药片。
+        val slots = remember(start) {
+            val board = PillBoard("illustration", start, createdAt = Instant.EPOCH)
+            (1..board.pillCount).map { i ->
+                PillSlot(i, checkNotNull(board.dateOf(i)), board.kindOf(i), null, board.id, false)
             }
         }
         val miniature = Density(LocalDensity.current.density * (maxWidth / 324.dp), 1f)
         CompositionLocalProvider(LocalDensity provides miniature) {
-            MedboxSleeve(slots, slots.first(), Modifier.rotate(-7f))
+            MedboxSleeve(slots, slots[index - 1], Modifier.rotate(-7f))
         }
     }
 }

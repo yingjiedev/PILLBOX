@@ -22,6 +22,37 @@ class PillboxServiceTest {
     private val service = PillboxService(clock, store)
 
     @Test
+    fun previewMatchesSavedBoardAtEveryPositionIncludingLeapDayAndYearBoundary() {
+        for (date in listOf(LocalDate.of(2027, 1, 2), LocalDate.of(2028, 2, 29))) {
+            for (index in 1..28) {
+                val plan = checkNotNull(initialBoardPlan(date, index))
+                val records = InMemoryPillboxStore()
+                val board = PillboxService(clock, records).createBoard(date, index, plan.canContinue(clock.today())).value()
+                assertEquals(index, board.indexOf(date))
+                assertEquals(plan.startDate, board.startDate)
+                assertEquals(plan.endDate, board.endDate)
+                assertEquals(plan.endDate.plusDays(1), records.records.value.boards.last().startDate)
+                assertTrue(records.records.value.dayRecords.none())
+                assertTrue(plan.canContinue(plan.endDate))
+                assertFalse(plan.canContinue(plan.endDate.plusDays(1)))
+            }
+        }
+    }
+
+    @Test
+    fun initialBoardMustFitEntirelyWithinBackupYears() {
+        val invalid = WriteResult.Error(Reason.INVALID_BOARD_START)
+        for (date in listOf(LocalDate.MIN, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31), LocalDate.MAX)) {
+            assertEquals(invalid, service.createBoard(date, 2))
+        }
+        assertTrue(store.records.value.boards.isEmpty())
+        val last = LocalDate.of(9999, 12, 31)
+        assertFalse(checkNotNull(initialBoardPlan(last, 28)).canContinue(clock.today()))
+        assertTrue(checkNotNull(initialBoardPlan(last.minusDays(28), 28)).canContinue(clock.today()))
+        assertEquals(last, service.createBoard(last, 28).value().endDate)
+    }
+
+    @Test
     fun editingOverlapsPreservesTheOriginalOffsetAndGapsRejectNewTimes() {
         val zone = ZoneId.of("America/New_York")
         val second = OffsetDateTime.parse("2026-11-01T01:30:00-05:00")
