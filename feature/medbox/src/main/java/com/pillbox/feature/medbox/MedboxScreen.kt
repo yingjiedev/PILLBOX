@@ -426,11 +426,11 @@ private fun BoardStatsCard(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stack = with(LocalDensity.current) { maxWidth < 244.sp.toDp() }
-                val stats = listOf(
-                    "活性粉片" to "$activeTaken / $activeTotal",
-                    "安慰白片" to "$placeboTaken / $placeboTotal",
-                    reminderTitle to reminderTime,
-                )
+                val stats = buildList {
+                    add("活性粉片" to "$activeTaken / $activeTotal")
+                    if (placeboTotal > 0) add("安慰白片" to "$placeboTaken / $placeboTotal")
+                    add(reminderTitle to reminderTime)
+                }
                 if (stack) {
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         stats.forEach { (label, value) ->

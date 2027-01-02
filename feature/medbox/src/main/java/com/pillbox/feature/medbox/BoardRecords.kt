@@ -91,6 +91,14 @@ internal fun BoardRecords(
         Spacer(Modifier.size(6.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cellSize = with(LocalDensity.current) { (30.sp.toDp() + 14.dp).coerceAtLeast(48.dp) }
+            if (board.plannedCount < 7) {
+                FlowRow(Modifier.fillMaxWidth()) {
+                    view.slots.forEach { slot ->
+                        RecordCell(slot, today, Modifier.size(cellSize)) { onOpenDate(slot.date) }
+                    }
+                }
+                return@BoxWithConstraints
+            }
             // 窄屏优先保留七个完整触控区域，宽度有余量时与纸套两侧对齐。
             val inset = ((maxWidth - cellSize * 7) / 2).coerceIn(0.dp, 6.dp)
             Box(Modifier.padding(horizontal = inset)) {

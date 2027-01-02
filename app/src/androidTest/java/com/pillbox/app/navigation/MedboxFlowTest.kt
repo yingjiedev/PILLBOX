@@ -353,6 +353,8 @@ class MedboxFlowTest {
         endPlanButton("确认结束记录计划").performClick()
         compose.onNodeWithText("记录至 1月2日", substring = true).performScrollTo().assertIsDisplayed()
         captureEndPlan("result", narrow)
+        compose.onNodeWithText("0 / 0").assertDoesNotExist()
+        compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
         compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
         entry.assertDoesNotExist()
         val ended = board.copy(lastPlannedDate = today)
