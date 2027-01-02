@@ -30,15 +30,21 @@ data class TodayOverview(
      * 会话被更正或删除后，今日页与专注页读同一份记录，周合计同步更新。
      */
     val focusWeek: FocusWeekSummary,
+    /** 未传入时保留原有的最近一次补记入口。 */
+    val yesterdayReview: YesterdayReview? = null,
 ) {
+    val yesterdayPrompt: YesterdayPrompt? get() = yesterdayReview?.prompt
+
+    /** 已单独处理昨天时，历史入口只指向更早的日期，忽略昨天也不会重新显示它。 */
+    val backfillDate: LocalDate?
+        get() = if (yesterdayReview == null) medication.backfillDate else yesterdayReview.earlierDate
 
     companion object {
 
         /**
          * 由三个模块的摘要与药板缩略图汇总出今日页视图模型。
          *
-         * 摘要之外的输入只有药板缩略图：它提供今天粒序之外的
-         * 历史粒记录状态，用来判断有没有可以补记的昨天。
+         * 当日缩略图只覆盖一块药板。昨日提示使用独立的按日查询结果，支持跨板和计划结束。
          */
         fun of(
             medication: PillTodaySummary,
@@ -46,12 +52,14 @@ data class TodayOverview(
             focus: FocusTodaySummary,
             thumbnail: PillboxThumbnail?,
             focusWeek: FocusWeekSummary,
+            yesterdayReview: YesterdayReview? = null,
         ): TodayOverview = TodayOverview(
             medication = MedicationOverview.of(medication, thumbnail),
             period = period,
             focus = focus,
             thumbnail = thumbnail,
             focusWeek = focusWeek,
+            yesterdayReview = yesterdayReview,
         )
     }
 }
