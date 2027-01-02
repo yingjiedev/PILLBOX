@@ -64,7 +64,7 @@ internal fun TodayHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillboxPageTitle("今日", Modifier.weight(1f))
-        IconButton(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+        IconButton(onSettings, Modifier.size(48.dp)) { Icon(Icons.Outlined.Settings, "设置") }
         if (onQuick != null) IconButton(onQuick) { Icon(Icons.Outlined.Add, "快速记录") }
     }
 
