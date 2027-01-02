@@ -69,6 +69,9 @@ internal class AppPrivacyGate(
         }
     }
 
+    val acceptsActions: Boolean
+        get() = foreground && model.state.value.canEnter && !activity.isFinishing && !activity.isDestroyed
+
     fun resumed() {
         foreground = true
         canLock = hasCredential()

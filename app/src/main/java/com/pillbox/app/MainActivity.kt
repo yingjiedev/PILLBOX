@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.pillbox.app.reminder.FocusNotifications
+import com.pillbox.app.reminder.FocusTimerNotification
 import com.pillbox.app.reminder.OPEN_REFILL
 import com.pillbox.app.reminder.ReminderNotifier
 import com.pillbox.app.reminder.ReminderIntents
@@ -26,6 +27,7 @@ import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.reminder.PermissionState
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
         app.reminderScheduler.requestPermission {
             app.focusNotifications.refreshStatus()
             app.focus.refreshAlert()
+            app.syncFocusTimer()
             if (showWarning) showAlertWarning()
         }
     }
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.focus.awaitLoaded()
             app.focus.refreshAlert()
+            app.syncFocusTimer()
         }
         lifecycleScope.launch(Dispatchers.IO) {
             app.pillbox.awaitLoaded()
@@ -116,6 +120,26 @@ class MainActivity : ComponentActivity() {
             pendingEntry = false
             openDate.value = dateToOpen(intent)
             openFocus.value = intent.action == FocusNotifications.OPEN_FOCUS
+            if (openFocus.value) {
+                val source = intent
+                val command = Intent(source)
+                lifecycleScope.launch {
+                    app.focus.awaitLoaded()
+                    // 系统移除锁屏时会短暂暂停并再次恢复 Activity。仅等本次入口获得焦点，
+                    // 不复用导航消耗后清空的 Intent，也不在验证界面或后台操作计时。
+                    var remaining = 40
+                    while (intent === source && remaining-- > 0 &&
+                        (!hasWindowFocus() || !privacy.acceptsActions || !app.focusTimer.isUnlocked())
+                    ) {
+                        delay(50)
+                    }
+                    if (intent !== source || !hasWindowFocus() || !privacy.acceptsActions || !app.focusStore.isLoaded) return@launch
+                    val running = app.focus.todaySummary().running
+                    val action = app.focusTimer.consumeAction(command, running) ?: return@launch
+                    if (action.pause) app.focus.pause(action.sessionId) else app.focus.resume(action.sessionId)
+                    app.syncFocusTimer()
+                }
+            }
             openRefill.value = intent.action == OPEN_REFILL
         }
         if (mounted) return
@@ -159,6 +183,14 @@ class MainActivity : ComponentActivity() {
                             alertSettings = {
                                 FocusAlertSettings(
                                     alerts = app.focusNotifications,
+                                    timer = app.focusTimer,
+                                    onOpenTimer = {
+                                        if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {
+                                            checkCountdownPermission(showWarning = false)
+                                        } else {
+                                            app.reminderScheduler.openChannel(FocusTimerNotification.CHANNEL)
+                                        }
+                                    },
                                     onRefresh = app.focus::refreshAlert,
                                     onOpenSound = {
                                         if (app.reminderScheduler.permissionState() == PermissionState.NOT_REQUESTED) {

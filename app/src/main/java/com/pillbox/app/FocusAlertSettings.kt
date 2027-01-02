@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pillbox.app.reminder.FocusNotifications
+import com.pillbox.app.reminder.FocusTimerNotification
+import androidx.compose.ui.platform.testTag
 import com.pillbox.core.designsystem.component.ReminderActionButton
 import com.pillbox.core.designsystem.component.ReminderBell
 import com.pillbox.core.designsystem.component.ReminderChannelControls
@@ -37,6 +39,8 @@ internal fun FocusAlertSettings(
     onRefresh: () -> Unit,
     onOpenSound: () -> Unit,
     onExact: () -> Unit,
+    timer: FocusTimerNotification? = null,
+    onOpenTimer: () -> Unit = {},
 ) {
     val state by alerts.status.collectAsState()
     var show by rememberSaveable { mutableStateOf(false) }
@@ -100,6 +104,29 @@ internal fun FocusAlertSettings(
                     }
                 }
                 ReminderChannelControls(channelLabel, onOpenSound, alerts::sendTest)
+            }
+        }
+        if (timer != null) {
+            val enabled by timer.enabled.collectAsState()
+            HorizontalDivider(color = PillboxColor.Divider)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("focus-timer-setting")
+                    .toggleable(value = enabled, role = Role.Switch, onValueChange = timer::setEnabled),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("显示计时通知", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "静音显示计时，解锁后可暂停或继续。结束专注需回到应用确认。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PillboxColor.OnSurfaceMuted,
+                    )
+                }
+                Switch(checked = enabled, onCheckedChange = null)
+            }
+            if (enabled && !timer.allowed) {
+                Text("计时通知不可用，仍可在应用内计时。", color = PillboxColor.OnSurfaceVariant)
+                ReminderActionButton("开启计时通知", onClick = onOpenTimer)
             }
         }
     }
