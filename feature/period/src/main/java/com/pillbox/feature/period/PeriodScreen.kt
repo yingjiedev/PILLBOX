@@ -204,6 +204,7 @@ fun PeriodScreen(
                 expanded = expanded,
                 periods = records.periods,
                 amounts = records.amounts,
+                noteDates = records.notes.keys,
                 estimatedDates = estimatedDates,
                 onSelect = { selected = it },
                 onMonth = ::showMonth,
@@ -222,6 +223,8 @@ fun PeriodScreen(
                     } else result.errorMessage()
                 },
                 symptom = selectedSymptom,
+                note = records.notes[selected],
+                onNote = { date, text -> period.setNote(date, text) is WriteResult.Ok },
                 message = message,
                 onEdit = { editingId = it.id },
                 onEnd = { requestChange(it, it.copy(endDate = selected)) },

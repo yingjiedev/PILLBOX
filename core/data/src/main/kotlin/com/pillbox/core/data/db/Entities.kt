@@ -112,6 +112,15 @@ data class BleedingAmountEntity(
     val amount: BleedingAmount,
 )
 
+/** 备注独立于出血区间和快记。诊断字符串不包含日期、正文或长度。 */
+@Entity(tableName = "private_notes")
+class PrivateNoteEntity(
+    @PrimaryKey val date: LocalDate,
+    val body: String,
+) {
+    override fun toString(): String = "PrivateNoteEntity([redacted])"
+}
+
 @Entity(tableName = "symptom_days")
 data class SymptomDayEntity(
     @PrimaryKey

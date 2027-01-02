@@ -22,6 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NotTakenMarkEntity::class,
         BleedingPeriodEntity::class,
         BleedingAmountEntity::class,
+        PrivateNoteEntity::class,
         SymptomDayEntity::class,
         FocusSessionEntity::class,
         AppSettingsEntity::class,
@@ -40,6 +41,8 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     abstract fun bleedingAmountDao(): BleedingAmountDao
 
+    abstract fun privateNoteDao(): PrivateNoteDao
+
     abstract fun symptomDayDao(): SymptomDayDao
 
     abstract fun focusSessionDao(): FocusSessionDao
@@ -50,7 +53,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 6
+        const val VERSION: Int = 7
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -115,6 +118,15 @@ object PillboxMigrations {
         }
     }
 
+    /** 历史日期均无备注，不从其他记录生成正文。保留原库，仅回退到兼容 v7 的构建。 */
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE private_notes (date TEXT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+    )
 }

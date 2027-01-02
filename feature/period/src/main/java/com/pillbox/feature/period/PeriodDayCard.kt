@@ -46,6 +46,7 @@ import com.pillbox.core.model.contract.label
 import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SymptomDay
 import java.time.LocalDate
 
@@ -58,6 +59,8 @@ internal fun PeriodDayCard(
     amount: BleedingAmount?,
     onAmount: (LocalDate, BleedingAmount?) -> Unit,
     symptom: SymptomDay?,
+    note: PrivateNote?,
+    onNote: (LocalDate, String?) -> Boolean,
     message: String?,
     onEdit: (BleedingPeriod) -> Unit,
     onEnd: (BleedingPeriod) -> Unit,
@@ -159,6 +162,10 @@ internal fun PeriodDayCard(
                 )
             }
             SymptomSummary(symptom)
+        }
+        // 时区回拨可能让已有的备注落在未来日期。允许回看和更正，不能预填新日期。
+        if (!readOnly || note != null) {
+            PrivateNoteRow(date, note) { text -> onNote(date, text) }
         }
     }
 }

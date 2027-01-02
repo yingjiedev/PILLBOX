@@ -115,6 +115,20 @@ class PeriodService(
     override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
         records.periods.overlapping(from, to, clock.today())
 
+    /** 备注归属用户选择的日历日。仅显式传入 null 才删除，空白草稿不得覆盖原文。 */
+    fun setNote(date: LocalDate, text: String?): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val current = records
+        if (text != null && (text.isBlank() || (date > clock.today() && date !in current.notes))) {
+            return WriteResult.Error(Reason.INVALID_RANGE)
+        }
+        val note = text?.trim()?.let(::PrivateNote)
+        if (current.notes[date] == note) return WriteResult.Ok(Unit)
+        val updated = if (note == null) current.notes - date else current.notes + (date to note)
+        if (!store.save(current.copy(notes = updated))) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
     fun setAmount(date: LocalDate, amount: BleedingAmount?): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         val current = records

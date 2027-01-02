@@ -10,24 +10,31 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -49,6 +56,8 @@ import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.PeriodRecords
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.period.PeriodStore
+import com.pillbox.core.model.period.PrivateNote
 import com.pillbox.core.model.period.SleepLevel
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.testing.InMemoryFocusStore
@@ -195,9 +204,168 @@ class PeriodSymptomFlowTest {
         compose.onNodeWithTag("amount-confirm").assertIsDisplayed()
     }
 
-    /** 仅显式指定 captureAmount 时截取合成样本，图片保存在测试应用私有目录。 */
-    private fun captureAmount(name: String) {
-        if (InstrumentationRegistry.getArguments().getString("captureAmount") != "true") return
+    private val currentNote = "傍晚散步了一会儿，回来后早早休息。"
+    private val previousNote = "下午在窗边读完了那本书。"
+    private val noteSample = amountSample.copy(
+        amounts = amountSample.amounts + (amountDay to BleedingAmount.MODERATE),
+        notes = mapOf(previousDay to PrivateNote(previousNote), amountDay to PrivateNote(currentNote)),
+    )
+
+    @Test
+    fun noteIsHiddenOnEntryAndWhenChangingDates() {
+        openNoteDay()
+        compose.onAllNodesWithTag("note-marker", useUnmergedTree = true).assertCountEquals(2)
+        noteAction("visibility").assert(hasContentDescription("显示备注"))
+        assertNoteHidden()
+        captureNote("entry")
+        noteAction("visibility").performClick()
+        compose.onNodeWithTag("note-body").performScrollTo().assertIsDisplayed().assertTextEquals(currentNote)
+        captureNote("visible")
+        noteAction("visibility").assert(hasContentDescription("隐藏备注")).performClick()
+        assertNoteHidden()
+
+        // 展开时直接切换到另一个有备注的日期，两日的正文都应重新隐藏。
+        noteAction("visibility").performClick()
+        tapDay("2027 年 1 月 24 日，周日，已记录出血，出血量少量，有私密备注")
+        assertNoteHidden()
+        noteAction("visibility").performClick()
+        compose.onNodeWithTag("note-body").assertTextEquals(previousNote)
+        tapDay("2027 年 1 月 25 日，周一，今天，已记录出血，出血量中等，有私密备注")
+        assertNoteHidden()
+        assertEquals(noteSample, periodStore.records.value)
+    }
+
+    @Test
+    fun noteWarnsBeforeDiscardAndNeverSavesDraft() {
+        openNoteDay()
+        noteAction("edit").assert(hasContentDescription("编辑私密备注")).performClick()
+        val input = compose.onNodeWithTag("note-input")
+        input.assert(hasText(currentNote))
+        captureNote("edit")
+        val draft = "改成明天再去散步。"
+        input.performTextReplacement(draft)
+        noteAction("cancel").performClick()
+        val resume = noteAction("continue")
+        captureNote("discard")
+        resume.performClick()
+        input.assert(hasText(draft))
+        assertEquals(noteSample, periodStore.records.value)
+        noteAction("cancel").performClick()
+        noteAction("discard").performClick()
+        input.assertDoesNotExist()
+        assertNoteHidden(draft)
+        assertEquals(noteSample, periodStore.records.value)
+        noteAction("edit").performClick()
+        input.assert(hasText(currentNote))
+    }
+
+    @Test
+    fun noteDeletionKeepsOtherDatesBleedingAmountsAndSymptoms() {
+        openNoteDay()
+        noteAction("edit").performClick()
+        noteAction("delete").performClick()
+        noteAction("cancel-delete").performClick()
+        compose.onNodeWithTag("note-input").assert(hasText(currentNote))
+        assertEquals(noteSample, periodStore.records.value)
+        noteAction("delete").performClick()
+        val confirm = noteAction("confirm-delete")
+        captureNote("delete")
+        confirm.performClick()
+        noteAction("add")
+        compose.onNodeWithTag("note-visibility").assertDoesNotExist()
+        compose.onAllNodesWithTag("note-marker", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithContentDescription("2027 年 1 月 25 日，周一，今天，已记录出血，出血量中等")
+            .assertIsSelected()
+        assertNoteHidden()
+        assertEquals(noteSample.copy(notes = noteSample.notes - amountDay), periodStore.records.value)
+    }
+
+    @Test
+    fun noteCanBeCreatedWithoutBleedingAndRetriedAfterFailure() {
+        val rejectFirstWrite = object : PeriodStore by periodStore {
+            private var rejected = false
+            override fun save(records: PeriodRecords): Boolean {
+                if (rejected) return periodStore.save(records)
+                rejected = true
+                return false
+            }
+        }
+        launchAt("2027-01-25T02:00:00Z", store = rejectFirstWrite)
+        openTab(PillboxTab.PERIOD)
+        noteAction("add").performClick()
+        val input = compose.onNodeWithTag("note-input")
+        input.performTextReplacement("  ")
+        compose.onNodeWithTag("note-save").assertIsNotEnabled()
+        input.performTextReplacement(currentNote)
+        captureNote("typing")
+        noteAction("save").performTouchInput { click() }
+        compose.onNodeWithTag("note-error").assertExists()
+        input.assert(hasText(currentNote))
+        assertEquals(PeriodRecords(), periodStore.records.value)
+        input.assertIsNotFocused()
+        // 不靠语义点击或测试滚动绕过键盘，等重试按钮整个进入可见区域。
+        compose.waitUntil(timeoutMillis = 5_000) {
+            val button = compose.onNodeWithTag("note-retry").fetchSemanticsNode()
+            button.boundsInRoot.height >= button.size.height - 1f
+        }
+        val retry = noteAction("retry")
+        captureNote("failure")
+        retry.performTouchInput { click() }
+        noteAction("visibility")
+        assertNoteHidden()
+        assertEquals(PeriodRecords(notes = mapOf(amountDay to PrivateNote(currentNote))), periodStore.records.value)
+    }
+
+    @Test
+    fun noteRemainsAccessibleOnNarrowLargeText() {
+        openNoteDay(narrow = true)
+        noteAction("visibility").performClick()
+        compose.onNodeWithTag("note-body").performScrollTo().assertTextEquals(currentNote)
+        captureNote("narrow")
+        noteAction("edit").performClick()
+        val corrected = "散步后读了一会儿书。"
+        compose.onNodeWithTag("note-input").performTextReplacement(corrected)
+        noteAction("save").performClick()
+        assertNoteHidden(corrected)
+        noteAction("visibility").performClick()
+        compose.onNodeWithTag("note-body").performScrollTo().assertTextEquals(corrected)
+        assertEquals(
+            noteSample.copy(notes = noteSample.notes + (amountDay to PrivateNote(corrected))),
+            periodStore.records.value,
+        )
+    }
+
+    private fun openNoteDay(narrow: Boolean = false) {
+        periodStore.save(noteSample)
+        launchAt("2027-01-25T02:00:00Z", narrow)
+        openTab(PillboxTab.PERIOD)
+    }
+
+    private fun noteAction(name: String): SemanticsNodeInteraction {
+        val node = compose.onNodeWithTag("note-$name")
+        // 日期卡可能在视口底部只露出按钮上沿；确认弹窗则可能没有滚动父节点。
+        if (name == "add" || name == "edit" || name == "visibility" || !node.isDisplayed()) node.performScrollTo()
+        return node.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    /** 收起后包括日历、摘要和未合并的读屏节点在内，均不应包含任一天的正文。 */
+    private fun assertNoteHidden(vararg additional: String) {
+        compose.onNodeWithTag("note-body").assertDoesNotExist()
+        for (text in listOf(currentNote, previousNote) + additional) {
+            compose.onAllNodes(
+                hasText(text, substring = true) or hasContentDescription(text, substring = true),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+        }
+    }
+
+    private fun captureAmount(name: String) = capturePeriodFixture("captureAmount", "amount", name)
+
+    private fun captureNote(name: String) = capturePeriodFixture("captureNote", "note", name)
+
+    /** 仅在显式指定对应参数时截取合成样本，图片保存在测试应用私有目录。 */
+    private fun capturePeriodFixture(flag: String, prefix: String, name: String) {
+        if (InstrumentationRegistry.getArguments().getString(flag) != "true") return
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         instrumentation.waitForIdleSync()
@@ -205,8 +373,8 @@ class PeriodSymptomFlowTest {
         SystemClock.sleep(600)
         val frame = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
-            val dir = File(instrumentation.targetContext.filesDir, "amount-qa").apply { mkdirs() }
-            File(dir, "amount-$name.png").outputStream().use {
+            val dir = File(instrumentation.targetContext.filesDir, "$prefix-qa").apply { mkdirs() }
+            File(dir, "$prefix-$name.png").outputStream().use {
                 check(frame.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         } finally {
@@ -578,7 +746,7 @@ class PeriodSymptomFlowTest {
             .assertIsDisplayed()
     }
 
-    private fun launchAt(instant: String, narrow: Boolean = false) {
+    private fun launchAt(instant: String, narrow: Boolean = false, store: PeriodStore = periodStore) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
         compose.setContent {
             val density = LocalDensity.current
@@ -588,7 +756,7 @@ class PeriodSymptomFlowTest {
                         PillboxApp(
                             storage = app.storage,
                             pillbox = PillboxService(clock, pillboxStore),
-                            period = PeriodService(clock, periodStore),
+                            period = PeriodService(clock, store),
                             focus = FocusService(clock, InMemoryFocusStore()),
                             medicationClock = clock,
                         )

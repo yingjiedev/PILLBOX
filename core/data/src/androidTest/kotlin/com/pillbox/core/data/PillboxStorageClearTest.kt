@@ -9,6 +9,7 @@ import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.medbox.NotTakenMark
 import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.period.BleedingAmount
+import com.pillbox.core.model.period.PrivateNote
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import com.pillbox.core.model.privacy.PrivacySettings
@@ -61,6 +62,7 @@ class PillboxStorageClearTest {
         created.medicationLogs.upsertNotTaken(NotTakenMark(SampleData.boardA().id, SampleData.BASE_DATE.minusDays(1)))
         created.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
         created.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.MODERATE)
+        created.privateNotes.upsertNote(SampleData.BASE_DATE, PrivateNote("合成备注"))
         created.symptomDays.upsertSymptom(SampleData.baseSymptom())
         created.focusSessions.upsertSession(SampleData.baseFocusSession())
         created.reminderSettings.upsertSettings(
@@ -88,6 +90,7 @@ class PillboxStorageClearTest {
         )
         assertNull(created.symptomDays.symptomOn(SampleData.BASE_DATE))
         assertTrue(created.bleedingAmounts.amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
+        assertTrue(created.privateNotes.notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
         assertTrue(created.focusSessions.sessionsOn(SampleData.BASE_DATE).isEmpty())
 
         assertEquals(ReminderSettings(enabled = false, time = null), created.reminderSettings.settings())
@@ -111,6 +114,8 @@ class PillboxStorageClearTest {
         disk.focusSessions.upsertSession(SampleData.baseFocusSession())
         disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
         disk.bleedingAmounts.upsertAmount(date, BleedingAmount.SPOTTING)
+        disk.privateNotes.upsertNote(date.minusDays(10), PrivateNote("合成独立备注"))
+        disk.privateNotes.upsertNote(date, PrivateNote("合成当日备注"))
         disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
         disk.clearPeriodData()
         disk.clearPeriodData()
@@ -119,6 +124,7 @@ class PillboxStorageClearTest {
         val reopened = PillboxStorage.create(context, scheduler)
         storage = reopened
         assertTrue(reopened.bleedingAmounts.amountsIn(date, date).isEmpty())
+        assertTrue(reopened.privateNotes.notesIn(date.minusDays(10), date).isEmpty())
         assertTrue(reopened.bleedingPeriods.periodsOverlapping(date, date).isEmpty())
         assertNull(reopened.symptomDays.symptomOn(date))
         assertEquals(board, reopened.boards.currentBoard())
@@ -160,6 +166,7 @@ class PillboxStorageClearTest {
             disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
             disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
             disk.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.LIGHT)
+            disk.privateNotes.upsertNote(SampleData.BASE_DATE, PrivateNote("合成新备注"))
             disk.focusSessions.upsertSession(SampleData.baseFocusSession())
             disk.privacySettings.upsertSettings(PrivacySettings(true))
         } finally {
@@ -172,6 +179,10 @@ class PillboxStorageClearTest {
         assertTrue(restored.boards.boards().isEmpty())
         assertNull(restored.medicationLogs.logOn(board.id, SampleData.BASE_DATE))
         assertEquals(SampleData.baseSymptom(), restored.symptomDays.symptomOn(SampleData.BASE_DATE))
+        assertEquals(
+            mapOf(SampleData.BASE_DATE to PrivateNote("合成新备注")),
+            restored.privateNotes.notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE),
+        )
         assertEquals(
             mapOf(SampleData.BASE_DATE to BleedingAmount.LIGHT),
             restored.bleedingAmounts.amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE),
