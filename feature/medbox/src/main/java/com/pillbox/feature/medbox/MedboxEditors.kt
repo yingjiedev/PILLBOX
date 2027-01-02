@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.CalendarDateField
 import com.pillbox.core.model.clock.Clock
@@ -50,62 +48,33 @@ fun BoardEditor(
     onClose: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    val firstAllowed = previous?.endDate?.plusDays(1)
-    var dateText by rememberSaveable { mutableStateOf((firstAllowed ?: today).toString()) }
-    var indexText by rememberSaveable { mutableStateOf("1") }
+    if (previous == null) {
+        InitialBoardSheet(today, module, onClose, onSaved)
+        return
+    }
+    val firstAllowed = previous.endDate.plusDays(1)
+    var dateText by rememberSaveable { mutableStateOf(firstAllowed.toString()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val date = parseDate(dateText)
-    val index = indexText.toIntOrNull()?.takeIf { it in 1..PillBoard.DEFAULT_PILL_COUNT }
-
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (previous == null) "建立药板" else "确认下一板") },
+        title = { Text("确认下一板") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (previous == null) {
-                    Text("选定开始记录的日期和当天对应的粒序。已开封的药板也可以从当前粒开始记录。")
-                } else {
-                    Text("请确认下一板第 1 粒的日期。")
-                    Text("换板后仍可在历史药板中补记、更正或撤销服药记录。")
-                }
-                CalendarDateField(if (previous == null) "开始记录日期" else "下一板第 1 粒日期", dateText, firstAllowed ?: today) {
+                Text("请确认下一板第 1 粒的日期。")
+                Text("换板后仍可在历史药板中补记、更正或撤销服药记录。")
+                CalendarDateField("下一板第 1 粒日期", dateText, firstAllowed) {
                     dateText = it
                     error = null
                 }
-                if (previous == null) {
-                    OutlinedTextField(
-                        value = indexText,
-                        onValueChange = {
-                            indexText = it
-                            error = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("当天粒序（1–28）") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                    )
-                    if (date != null && index != null) {
-                        Text("第 1 粒计划日期 ${date.minusDays((index - 1).toLong())}")
-                        if (date.plusDays((PillBoard.DEFAULT_PILL_COUNT - index).toLong()) >= today) {
-                            Text("每板结束后自动接续记录计划，可在药盒关闭。不会自动打卡。", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                } else {
-                    Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
-                }
+                Text(MEDICATION_GUIDANCE, style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                error = when {
-                    date == null -> "请输入有效日期，格式为 YYYY-MM-DD。"
-                    previous != null -> module.startNextBoard(previous.id, date).errorText()
-                    index == null -> "请输入 1 至 28 之间的粒序。"
-                    else -> module.createBoard(
-                        date, index, continuous = date.plusDays((PillBoard.DEFAULT_PILL_COUNT - index).toLong()) >= today,
-                    ).errorText()
-                }
+                val date = parseDate(dateText)
+                error = if (date == null) "请输入有效日期，格式为 YYYY-MM-DD。"
+                    else module.startNextBoard(previous.id, date).errorText()
                 if (error == null) onSaved()
             }) { Text("保存药板") }
         },

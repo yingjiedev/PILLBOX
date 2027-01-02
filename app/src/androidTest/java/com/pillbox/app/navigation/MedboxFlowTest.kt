@@ -42,7 +42,9 @@ import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FixedClock
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
+import com.pillbox.core.model.medbox.PillboxRecords
 import com.pillbox.core.model.medbox.PillboxService
+import com.pillbox.core.model.medbox.PillboxStore
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
@@ -112,18 +114,88 @@ class MedboxFlowTest {
         launchAt("2028-02-29T02:00:00Z")
         openTab(PillboxTab.MEDBOX)
         tap("建立药板")
-        compose.onNodeWithContentDescription("选择开始记录日期").performScrollTo()
-            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        setupControl("选择开始记录日期").performClick()
         compose.onNodeWithContentDescription("2028年2月28日，星期一").performScrollTo().performClick()
-        tap("返回输入")
-        compose.onNodeWithText("2028-02-29").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("选择开始记录日期").performScrollTo().performClick()
+        compose.pressSystemBack()
+        compose.onNodeWithText("2月29日 — 3月27日").assertIsDisplayed()
+        setupControl("选择开始记录日期").performClick()
         compose.onNodeWithContentDescription("2028年2月29日，星期二").assertIsSelected()
+        compose.onNodeWithContentDescription("2028年2月28日，星期一").performScrollTo().performClick()
         tap("选用日期")
-        compose.onNodeWithText("2028-02-29").performScrollTo().assertIsDisplayed()
-        tap("取消")
+        compose.onNodeWithText("2月28日 — 3月26日").assertIsDisplayed()
+        compose.pressSystemBack()
+        compose.onNodeWithText("保存药板").assertDoesNotExist()
         compose.onNodeWithText("还没有设置药板").performScrollTo().assertIsDisplayed()
+        assertEquals(PillboxRecords(), store.records.value)
     }
+
+    @Test
+    fun boardSetupPreviewsCrossYearAndRetriesWithoutTakingPills() {
+        val failOnce = object : PillboxStore by store {
+            var attempts = 0
+            override fun save(records: PillboxRecords) = ++attempts > 1 && store.save(records)
+        }
+        launchAt("2027-01-02T02:00:00Z", pillStore = failOnce)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("建立药板").performScrollTo().assertIsDisplayed()
+        captureSetup("empty")
+        tap("建立药板")
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("当天第 1 粒").assertIsDisplayed()
+        setupControl("减少一粒").assertIsNotEnabled()
+        compose.onNodeWithText("1月2日 — 1月29日").assertIsDisplayed()
+        compose.onNodeWithText("每板自动接续，可在药盒关闭。不会自动打卡。").assertExists()
+        captureSetup("default")
+        val plus = setupControl("增加一粒")
+        repeat(14) { plus.performClick() }
+        compose.onNodeWithContentDescription("当天第 15 粒").assertIsDisplayed()
+        compose.onNodeWithText("2026年12月19日 — 2027年1月15日").assertIsDisplayed()
+        captureSetup("opened")
+        val save = compose.onNodeWithText("保存药板").assertHeightIsAtLeast(48.dp)
+        save.performClick()
+        compose.onNodeWithText("保存失败，请重试。").assertIsDisplayed()
+        compose.onNodeWithContentDescription("当天第 15 粒").assertExists()
+        assertEquals(PillboxRecords(), store.records.value)
+        captureSetup("error")
+        save.performClick()
+        compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
+        captureSetup("result")
+        val records = store.records.value
+        assertEquals(listOf(LocalDate.of(2026, 12, 19), LocalDate.of(2027, 1, 16)), records.boards.map { it.startDate })
+        assertEquals(PillboxRecords(boards = records.boards, currentBoardId = records.boards.first().id), records)
+    }
+
+    @Test
+    fun narrowBoardSetupCanStartAtLastPillWithoutContinuingAnEndedBoard() {
+        launchAt("2028-02-29T02:00:00Z", narrow = true)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("建立药板").performScrollTo().performClick()
+        setupControl("关闭建立药板")
+        compose.onNodeWithText("保存药板").assertIsDisplayed()
+        captureSetup("default", narrow = true)
+        setupControl("选择开始记录日期").performClick()
+        compose.onNodeWithContentDescription("2028年2月28日，星期一").performScrollTo().performClick()
+        tap("选用日期")
+        val plus = setupControl("增加一粒")
+        repeat(27) { plus.performClick() }
+        plus.assertIsNotEnabled()
+        setupControl("减少一粒").performClick()
+        compose.onNodeWithContentDescription("当天第 27 粒").assertIsDisplayed()
+        plus.performClick()
+        compose.onNodeWithContentDescription("当天第 28 粒").assertIsDisplayed()
+        compose.onNodeWithText("2月1日 — 2月28日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本板已结束，不会自动接续或打卡。").performScrollTo().assertIsDisplayed()
+        captureSetup("ended", narrow = true)
+        compose.onNodeWithText("保存药板").showEndPlanNode().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("保存药板").assertDoesNotExist()
+        assertEquals(LocalDate.of(2028, 2, 1), store.records.value.boards.single().startDate)
+    }
+
+    private fun setupControl(label: String) = compose.onNodeWithContentDescription(label)
+        .showEndPlanNode().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+
+    private fun captureSetup(name: String, narrow: Boolean = false) =
+        captureBoard("captureSetup", "setup-qa", name, narrow)
 
     @Test
     fun createsAnOpenedPackAndShowsMarkAndUndoOnToday() {
@@ -131,7 +203,8 @@ class MedboxFlowTest {
         compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed()
         openTab(PillboxTab.MEDBOX)
         tap("建立药板")
-        compose.onNodeWithText("当天粒序（1–28）").performTextReplacement("13")
+        val plus = setupControl("增加一粒")
+        repeat(12) { plus.performClick() }
         tap("保存药板")
 
         compose.onNodeWithText("今天未记录").performScrollTo().assertIsDisplayed()
@@ -709,9 +782,10 @@ class MedboxFlowTest {
         openReminder: Boolean = false,
         narrow: Boolean = false,
         standardWidth: Boolean = false,
+        pillStore: PillboxStore = store,
     ) {
         val clock = FixedClock(Instant.parse(instant), ZoneId.of("Asia/Shanghai"))
-        val pillbox = PillboxService(clock, store)
+        val pillbox = PillboxService(clock, pillStore)
         val focus = FocusService(clock, InMemoryFocusStore())
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         compose.setContent {

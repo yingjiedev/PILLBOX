@@ -8,7 +8,6 @@ import com.pillbox.core.model.contract.WriteResult.Reason
 import com.pillbox.core.model.reminder.ReminderPlan
 import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.model.store.DataClearTarget
-import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -266,12 +265,7 @@ class PillboxService(
     @Synchronized
     fun createBoard(date: LocalDate, index: Int, continuous: Boolean = false): WriteResult<PillBoard> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
-        if (index !in 1..PillBoard.DEFAULT_PILL_COUNT) return WriteResult.Error(Reason.INVALID_BOARD_START)
-        val start = try {
-            date.minusDays((index - 1).toLong())
-        } catch (_: DateTimeException) {
-            return WriteResult.Error(Reason.INVALID_BOARD_START)
-        }
+        val start = initialBoardPlan(date, index)?.startDate ?: return WriteResult.Error(Reason.INVALID_BOARD_START)
         val data = records
         data.currentBoard()?.let { current ->
             return if (current.startDate == start && data.previousBoard() == null) {
