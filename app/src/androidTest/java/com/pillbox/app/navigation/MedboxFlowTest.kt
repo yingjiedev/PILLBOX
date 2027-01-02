@@ -626,7 +626,13 @@ class MedboxFlowTest {
         captureBoard("captureContinuity", "continuity-qa", "continuity-entry", narrow)
         entry.performClick()
         val toggle = compose.onNodeWithTag("continuous-board-switch")
-        toggle.performScrollTo().assertIsOff().assertHeightIsAtLeast(48.dp).performClick()
+        toggle.performScrollTo().assertIsOff().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        if (!narrow) {
+            compose.onNodeWithText("自动接续下一板").performTouchInput { click() }
+            toggle.assertIsOff()
+            assertEquals(before, store.records.value)
+        }
+        toggle.performClick()
         toggle.assertIsOn()
         val next = before.boards.single().endDate.plusDays(1)
         assertEquals(next, store.records.value.boards.last().startDate)
