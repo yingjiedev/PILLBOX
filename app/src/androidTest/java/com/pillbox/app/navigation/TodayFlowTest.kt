@@ -993,6 +993,22 @@ class TodayFlowTest {
     }
 
     @Test
+    fun todayCardsHiddenKeepActiveTimerAndReminderWarningReachable() = withCardPreferences("") {
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val focusStore = InMemoryFocusStore()
+        assertTrue(FocusService(clock, focusStore).start(1500) is WriteResult.Ok)
+        launch(
+            clock, startingIndex = 25, setup = {}, focusStore = focusStore,
+            scheduler = FakeReminderScheduler(com.pillbox.core.model.reminder.PermissionState.DENIED),
+        )
+        compose.onNodeWithTag("today-home-reminder").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("today-home-running").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("暂停").performScrollTo().assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
     fun todayCardsPreferenceSurvivesReopenAndClearsToDefault() = withCardPreferences {
         val cards = listOf(TodayCard.FOCUS, TodayCard.PERIOD)
         val saved = com.pillbox.app.TodayCardPreferences(app)
@@ -1362,13 +1378,14 @@ class TodayFlowTest {
         focusStore: InMemoryFocusStore = InMemoryFocusStore(
             listOf(SampleData.completedFocusSessionOn(clock.today(), clock)),
         ),
+        scheduler: FakeReminderScheduler = FakeReminderScheduler(),
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): PillboxService {
         var control: ReminderCoordinator? = null
         val pillbox = PillboxService(clock, store) { control?.refresh() }
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         setup(pillbox)
-        val reminder = ReminderCoordinator(clock, FakeReminderScheduler(), pillbox)
+        val reminder = ReminderCoordinator(clock, scheduler, pillbox)
         control = reminder
         reminder.refresh()
         val period = PeriodService(clock, periodStore)

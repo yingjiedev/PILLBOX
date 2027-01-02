@@ -106,7 +106,7 @@ fun TodayScreen(
             Column(
                 Modifier.fillMaxWidth().heightIn(min = viewport)
                     .padding(top = PageHeaderTopInset, bottom = if (compact) 0.dp else 5.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = if (visibleCards.size < 2) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
             ) {
                 Column {
                     TodayHeader(
