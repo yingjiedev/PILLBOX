@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -153,10 +156,11 @@ private fun NoteEditor(
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
+        val retryFocus = remember { FocusRequester() }
         fun submit() {
             // 使用对话框自己的窗口，失败时给反馈和重试操作留出空间。
             keyboard?.hide()
-            focus.clearFocus()
+            focus.clearFocus(force = true)
             if (onSave(if (step == NoteStep.DELETE) null else draft)) onClose() else failed = true
         }
         Surface(
@@ -211,7 +215,14 @@ private fun NoteEditor(
                             }
                             NoteAction("取消", if (deleting) "note-cancel-delete" else "note-cancel", onClick = ::dismiss)
                             when {
-                                failed -> NoteAction("重试", "note-retry", destructive = deleting, onClick = ::submit)
+                                failed -> {
+                                    NoteAction(
+                                        "重试", "note-retry", destructive = deleting,
+                                        modifier = Modifier.focusRequester(retryFocus), onClick = ::submit,
+                                    )
+                                    // 键盘导航模式下，清空焦点后系统可能重新选中第一个输入框。
+                                    LaunchedEffect(Unit) { retryFocus.requestFocus() }
+                                }
                                 deleting -> NoteAction("确认删除", "note-confirm-delete", destructive = true, onClick = ::submit)
                                 else -> NoteAction("保存", "note-save", enabled = draft.isNotBlank(), onClick = ::submit)
                             }
@@ -229,11 +240,12 @@ private fun NoteAction(
     tag: String,
     enabled: Boolean = true,
     destructive: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     TextButton(
         onClick = onClick, enabled = enabled,
-        modifier = Modifier.testTag(tag).widthIn(min = 48.dp).heightIn(min = 48.dp),
+        modifier = modifier.testTag(tag).widthIn(min = 48.dp).heightIn(min = 48.dp),
     ) {
         if (destructive) Text(label, color = MaterialTheme.colorScheme.error) else Text(label)
     }
