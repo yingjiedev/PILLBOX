@@ -1,5 +1,6 @@
 package com.pillbox.feature.today
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -77,7 +80,13 @@ fun TodayScreen(
     pillReady: Boolean = true,
     periodReady: Boolean = true,
     visibleCards: List<TodayCard> = TodayCard.entries,
+    hideToday: Boolean = false,
 ) {
+    // 私密模式只需要日期、入口和排列。摘要、可写操作和已展开的对话框都不进入组合树。
+    if (hideToday) {
+        PrivateToday(today, visibleCards, onOpenSettings, onOpenMedbox, onOpenPeriod, onOpenFocus, modifier)
+        return
+    }
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
     var datePicker by rememberSaveable { mutableStateOf<DatePickerMode?>(null) }
     // 只保留选中的本地日期，返回时从各模块重新读取记录。
@@ -228,6 +237,43 @@ fun TodayScreen(
                 onQuickPeriod(today, PeriodSection.SYMPTOMS)
             },
         )
+    }
+}
+
+@Composable
+private fun PrivateToday(
+    today: LocalDate,
+    visibleCards: List<TodayCard>,
+    onOpenSettings: () -> Unit,
+    onOpenMedbox: () -> Unit,
+    onOpenPeriod: () -> Unit,
+    onOpenFocus: () -> Unit,
+    modifier: Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize().testTag("today-private"), contentAlignment = Alignment.TopCenter) {
+        val artworkHeight = (maxHeight - 494.dp).coerceIn(88.dp, 186.dp)
+        Column(
+            Modifier.widthIn(max = 560.dp).pillboxPageScroll(rememberScrollState())
+                .padding(horizontal = calendarPageInset()).padding(top = PageHeaderTopInset, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                TodayHeader(today, onOpenSettings, onQuick = null, onChooseDate = null, artworkHeight = artworkHeight)
+            }
+            visibleCards.distinct().forEach { card ->
+                val (symbol, title, open) = when (card) {
+                    TodayCard.MEDBOX -> Triple(EntrySymbol.Medbox, "药盒", onOpenMedbox)
+                    TodayCard.PERIOD -> Triple(EntrySymbol.Period, "经期", onOpenPeriod)
+                    TodayCard.FOCUS -> Triple(EntrySymbol.Focus, "专注", onOpenFocus)
+                }
+                TaskCard(
+                    Modifier.testTag("today-private-${card.name}").clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button, onClickLabel = "打开$title", onClick = open),
+                ) {
+                    TaskTitle(symbol, title, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                }
+            }
+        }
     }
 }
 

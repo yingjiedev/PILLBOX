@@ -55,6 +55,19 @@ class TodayWidgetTest {
     }
 
     @Test
+    fun appLockOverridesTheWidgetPreferenceIncludingItsSpokenAction() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            for (status in WidgetStatus.entries) {
+                val view = TodayWidget.views(app, 0, status, hidden = false, locked = true)
+                    .apply(app, FrameLayout(app))
+                assertEquals("打开查看", view.findViewById<TextView>(R.id.widget_status).text.toString())
+                assertEquals("打开有时，查看今日", view.contentDescription.toString())
+                assertEquals(view.contentDescription, view.findViewById<View>(R.id.widget_privacy).contentDescription)
+            }
+        }
+    }
+
+    @Test
     fun visibleAndSpokenLabelsAreGenericAndPrivacySwitchIsIndependent() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             for (size in listOf(110, 156, 230)) {

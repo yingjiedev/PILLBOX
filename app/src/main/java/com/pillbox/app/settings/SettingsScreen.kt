@@ -95,6 +95,7 @@ fun SettingsScreen(
     pillStorageState: StorageState = StorageState.SAVED,
     periodStorageState: StorageState = StorageState.SAVED,
     onOrganizeCards: (() -> Unit)? = null,
+    onPrivacy: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -175,6 +176,15 @@ fun SettingsScreen(
                     }
                 },
             )
+            if (onPrivacy != null) {
+                SettingsRow(
+                    icon = EntrySymbol.Privacy,
+                    title = "应用锁与私密显示",
+                    summary = "系统验证、最近任务预览和今日页详情",
+                    modifier = Modifier.testTag("privacy-settings"),
+                    onClick = onPrivacy,
+                )
+            }
             if (onOrganizeCards != null) {
                 SettingsRow(
                     icon = EntrySymbol.Cards,
@@ -217,7 +227,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     "药板、服药记录、出血与症状记录、专注会话和提醒设置都会被删除，" +
-                        "且无法恢复。",
+                        "且无法恢复。应用锁与私密显示设置会保留。",
                 )
             },
             confirmButton = {

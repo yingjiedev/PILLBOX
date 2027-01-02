@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import com.pillbox.app.AppPrivacyPreferences
 import com.pillbox.app.MainActivity
 import com.pillbox.app.PillboxApplication
 import com.pillbox.app.R
@@ -44,7 +45,10 @@ internal object TodayWidget {
     private var revision = 0L
     private var completed = 0L
     private var clearing = false
-    private data class Face(val status: WidgetStatus, val hidden: Boolean)
+    private data class Face(val status: WidgetStatus, val hidden: Boolean, val locked: Boolean = false)
+    // 锁定期间保留用户为每个小组件选择的显示方式，读取失败也不显示记录。
+    private fun locked(context: Context) =
+        runCatching { AppPrivacyPreferences.read(context).locked }.getOrDefault(true)
     private val rendered = mutableMapOf<Int, Face>()
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -69,6 +73,7 @@ internal object TodayWidget {
     }
 
     private fun changeVisibility(context: Context, id: Int, hidden: Boolean?): Boolean = synchronized(gate) {
+        if (locked(context)) return@synchronized false
         val manager = AppWidgetManager.getInstance(context)
         val owner = provider(context)
         val valid = runCatching {
@@ -158,10 +163,11 @@ internal object TodayWidget {
     private suspend fun render(context: Context, ticket: Long) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(provider(context))
+        val protected = locked(context)
         val read = synchronized(gate) {
             if (ticket != revision) return
             rendered.keys.retainAll(ids.toSet())
-            !clearing && ids.any { !isHidden(context, it) }
+            !protected && !clearing && ids.any { !isHidden(context, it) }
         }
         runCatching { scheduleWidgetMidnight(context, read) }
         if (ids.isEmpty()) return
@@ -170,9 +176,9 @@ internal object TodayWidget {
             // 慢查询返回前可能已切换隐私、清空或跨日，旧结果不能覆盖新版本。
             if (ticket != revision) return@synchronized
             ids.forEach { id ->
-                val hidden = isHidden(context, id)
+                val hidden = protected || isHidden(context, id)
                 val safe = if (hidden || clearing) WidgetStatus.OPEN else status
-                publish(context, manager, id, Face(safe, hidden))
+                publish(context, manager, id, Face(safe, hidden, protected))
             }
         }
 
@@ -200,7 +206,7 @@ internal object TodayWidget {
     private fun publish(context: Context, manager: AppWidgetManager, id: Int, face: Face) {
         if (rendered[id] == face) return
         try {
-            manager.updateAppWidget(id, views(context, id, face.status, face.hidden))
+            manager.updateAppWidget(id, views(context, id, face.status, face.hidden, face.locked))
             rendered[id] = face
         } catch (_: Exception) {
             rendered.remove(id)
@@ -209,8 +215,8 @@ internal object TodayWidget {
         }
     }
 
-    internal fun views(context: Context, id: Int, status: WidgetStatus, hidden: Boolean): RemoteViews {
-        val visible = if (hidden) WidgetStatus.OPEN else status
+    internal fun views(context: Context, id: Int, status: WidgetStatus, hidden: Boolean, locked: Boolean = false): RemoteViews {
+        val visible = if (locked || hidden) WidgetStatus.OPEN else status
         val label = context.getString(visible.text)
         val description = if (visible == WidgetStatus.OPEN) context.getString(R.string.widget_today_open)
             else context.getString(R.string.widget_today_status_open, label)
@@ -226,10 +232,14 @@ internal object TodayWidget {
             setImageViewResource(R.id.widget_symbol, visible.symbol)
             setContentDescription(R.id.widget_root, description)
             setOnClickPendingIntent(R.id.widget_root, click)
-            setImageViewResource(R.id.widget_privacy, if (hidden) R.drawable.widget_eye_off else R.drawable.widget_eye)
-            val action = if (hidden) R.string.widget_today_reveal else R.string.widget_today_hide
+            setImageViewResource(R.id.widget_privacy, if (locked || hidden) R.drawable.widget_eye_off else R.drawable.widget_eye)
+            val action = when {
+                locked -> R.string.widget_today_open
+                hidden -> R.string.widget_today_reveal
+                else -> R.string.widget_today_hide
+            }
             setContentDescription(R.id.widget_privacy, context.getString(action))
-            setOnClickPendingIntent(R.id.widget_privacy, privacyIntent(context, id, create = true))
+            setOnClickPendingIntent(R.id.widget_privacy, if (locked) click else privacyIntent(context, id, create = true))
         }
     }
 
