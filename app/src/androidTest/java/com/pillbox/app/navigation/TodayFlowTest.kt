@@ -432,6 +432,8 @@ class TodayFlowTest {
     fun backfillsFromTheAccessibleDateButtonAndRefreshesToday() {
         launchAt("2026-12-07T02:00:00Z", startingIndex = 13, setup = ::seedS4)
         val initialLogs = store.records.value.logs
+        // 12 月 6 日已记录，12 月 5 日仍用原来的历史补记入口。
+        compose.onNodeWithContentDescription("忽略昨天的提示").assertDoesNotExist()
 
         // 合并后的语义节点保留完整日期，作为读屏可聚焦的按钮。
         val dateButton = compose.onNodeWithText("2026 年 12 月 5 日未记录，去补记")
@@ -500,7 +502,7 @@ class TodayFlowTest {
         val pillbox = launchAt("2026-12-22T02:00:00Z", startingIndex = 28)
         val board = store.records.value.boards.single()
 
-        compose.onNodeWithText("2026 年 12 月 21 日未记录，去补记").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("昨天未记录，2026-12-21，查看").performScrollTo().performClick()
         tap("补记服药")
         compose.onNodeWithText("实际服用时间").performTextReplacement("18:42")
         compose.runOnIdle {
@@ -515,6 +517,118 @@ class TodayFlowTest {
         compose.onNodeWithText("第 28 粒 · 安慰剂").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("2026 年 12 月 20 日未记录，去补记").performScrollTo().assertIsDisplayed()
         assertEquals(board.id, store.records.value.logs.single().boardId)
+    }
+
+    private fun yesterdayAction(date: String) = compose.onNodeWithContentDescription("昨天未记录，$date，查看")
+
+    private fun captureYesterday(name: String) {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureYesterday") != "true") return
+        val source = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(450)
+        val bitmap = checkNotNull(source.uiAutomation.takeScreenshot())
+        val dir = java.io.File(source.targetContext.filesDir, "yesterday-qa").apply { mkdirs() }
+        java.io.File(dir, "$name.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        bitmap.recycle()
+    }
+
+    private fun checkYesterdayActions(date: String) {
+        val review = yesterdayAction(date).performScrollTo().assertIsDisplayed().assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        val ignore = compose.onNodeWithContentDescription("忽略昨天的提示")
+            .performScrollTo().assertIsDisplayed().assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        val primary = compose.onNodeWithText("标记已服用").getUnclippedBoundsInRoot()
+        val open = review.getUnclippedBoundsInRoot()
+        val close = ignore.getUnclippedBoundsInRoot()
+        assertTrue("昨日提示应位于今日打卡按钮下方", primary.bottom <= open.top)
+        assertTrue("查看与忽略的触控区域不能重叠", open.right <= close.left || open.bottom <= close.top)
+    }
+
+    private fun closePillAndReturnHome() {
+        tap("关闭")
+        compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.pressSystemBack()
+        compose.onNodeWithText("今日未记录").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun yesterdayPromptOpensPreviousBoardAndReturnsWithoutWriting() {
+        val yesterday = LocalDate.of(2026, 12, 5)
+        launchAt("2026-12-06T02:00:00Z") { service ->
+            val old = (service.createBoard(yesterday, 28) as WriteResult.Ok).value
+            assertTrue(service.startNextBoard(old.id, yesterday.plusDays(1)) is WriteResult.Ok)
+        }
+        val before = store.records.value
+        compose.onNodeWithText("第 1 粒 · 活性片").performScrollTo().assertIsDisplayed()
+        checkYesterdayActions(yesterday.toString())
+        compose.onNodeWithText("2026 年 12 月 5 日未记录，去补记").assertDoesNotExist()
+        yesterdayAction(yesterday.toString()).performTouchInput { click() }
+        compose.onNodeWithText("2026年12月5日").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("第 28 粒 · 安慰剂").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("补记服药").assertHasClickAction()
+        captureYesterday("yesterday-cross")
+        closePillAndReturnHome()
+        yesterdayAction(yesterday.toString()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2026 年 12 月 4 日未记录，去补记").performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun ignoringYesterdayKeepsEarlierBackfillAndAllRecords() {
+        val service = launchAt("2027-01-25T02:00:00Z", startingIndex = 25)
+        val before = store.records.value
+        val today = LocalDate.of(2027, 1, 25)
+        val schedule = service.reminderPlan(today, today.plusDays(6))
+        checkYesterdayActions("2027-01-24")
+        captureYesterday("yesterday-entry")
+        compose.onNodeWithContentDescription("忽略昨天的提示").performTouchInput { click() }
+        yesterdayAction("2027-01-24").assertDoesNotExist()
+        compose.onNodeWithContentDescription("忽略昨天的提示").assertDoesNotExist()
+        compose.onNodeWithText("今日未记录").performScrollTo().assertIsDisplayed()
+        captureYesterday("yesterday-ignored")
+        compose.onNodeWithText("2027 年 1 月 24 日未记录，去补记").assertDoesNotExist()
+        compose.onNodeWithText("2027 年 1 月 23 日未记录，去补记").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("计划日期 2027-01-23").performScrollTo().assertIsDisplayed()
+        closePillAndReturnHome()
+        yesterdayAction("2027-01-24").assertDoesNotExist()
+        assertEquals(before, store.records.value)
+        assertEquals(schedule, service.reminderPlan(today, today.plusDays(6)))
+    }
+
+    @Test
+    fun narrowYesterdayPromptHidesAfterConfirmedNotTaken() {
+        val clock = FixedClock(Instant.parse("2026-12-06T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val service = launch(
+            clock, startingIndex = 12, setup = {},
+            modifier = Modifier.sizeIn(maxWidth = 320.dp), fontScale = 2f,
+        )
+        val before = store.records.value
+        val yesterday = clock.today().minusDays(1)
+        checkYesterdayActions(yesterday.toString())
+        captureYesterday("yesterday-narrow")
+        yesterdayAction(yesterday.toString()).performScrollTo().performTouchInput { click() }
+        compose.onNodeWithText("计划日期 2026-12-05").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("标记未服用").performScrollTo().assertIsDisplayed().performClick()
+        val confirm = compose.onNodeWithText("确认未服用")
+        if (!confirm.isDisplayed()) confirm.performScrollTo()
+        confirm.assertIsDisplayed().performClick()
+        compose.onNode(hasText("未服用") and hasAnyAncestor(isDialog())).assertExists()
+        closePillAndReturnHome()
+        yesterdayAction(yesterday.toString()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("忽略昨天的提示").assertDoesNotExist()
+        assertEquals(before.logs, store.records.value.logs)
+        val mark = store.records.value.notTaken.single()
+        assertEquals(yesterday, mark.date)
+        assertEquals(before.currentBoardId, mark.boardId)
+        compose.onNodeWithText("2026 年 12 月 4 日未记录，去补记").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(service.undo(mark.boardId, mark.date) is WriteResult.Ok) }
+        yesterdayAction(yesterday.toString()).performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
     }
 
     @Test
@@ -555,6 +669,7 @@ class TodayFlowTest {
         launchAt("2026-11-25T02:00:00Z", startingIndex = 1)
 
         compose.onNodeWithText("第 1 粒 · 活性片").assertIsDisplayed()
+        compose.onNodeWithContentDescription("忽略昨天的提示").assertDoesNotExist()
         compose.onNodeWithText("未记录，去补记", substring = true).assertDoesNotExist()
     }
 

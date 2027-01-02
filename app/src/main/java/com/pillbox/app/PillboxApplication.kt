@@ -103,6 +103,7 @@ class PillboxApplication : Application() {
                             throw failure
                         } finally {
                             withContext(NonCancellable + Dispatchers.IO) {
+                                if (deleted) getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
                                 refillScheduler.finishClear(deleted)
                                 if (!deleted) refillScheduler.refresh()
                             }
@@ -153,3 +154,5 @@ class PillboxApplication : Application() {
         const val TAG = "PillboxStorage"
     }
 }
+
+internal const val YESTERDAY_PREFS = "today_yesterday_prompt"
