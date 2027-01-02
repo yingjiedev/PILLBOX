@@ -12,10 +12,25 @@ data class PlannedBoard(val current: PillBoard, val next: PillBoard)
 
 private val BOARD_DAYS = PillBoard.DEFAULT_PILL_COUNT.toLong()
 private val LAST_START = LocalDate.of(9999, 12, 31).minusDays(BOARD_DAYS - 1)
+private val LAST_CONTINUOUS_START = LAST_START.minusDays(BOARD_DAYS)
+
+/** 首板预览和保存共用同一段本地日期，整板都需要能写入备份。 */
+class InitialBoardPlan internal constructor(val startDate: LocalDate) {
+    val endDate: LocalDate = startDate.plusDays(BOARD_DAYS - 1)
+
+    fun canContinue(today: LocalDate): Boolean = endDate >= today && startDate <= LAST_CONTINUOUS_START
+}
+
+fun initialBoardPlan(date: LocalDate, index: Int): InitialBoardPlan? {
+    if (index !in 1..PillBoard.DEFAULT_PILL_COUNT || date.year !in 1..9999) return null
+    val start = date.minusDays(index - 1L)
+    if (start.year < 1 || start > LAST_START) return null
+    return InitialBoardPlan(start)
+}
 
 private fun PillBoard.nextStart(): LocalDate? {
     if (lastPlannedDate != null || pillCount != PillBoard.DEFAULT_PILL_COUNT) return null
-    if (startDate.year < 1 || startDate > LAST_START.minusDays(BOARD_DAYS)) return null
+    if (startDate.year < 1 || startDate > LAST_CONTINUOUS_START) return null
     return endDate.plusDays(1)
 }
 

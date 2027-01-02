@@ -68,25 +68,44 @@ fun CalendarDateField(
         supportingText = { Text(if (maximum == null) "YYYY-MM-DD" else "YYYY-MM-DD · 不晚于 $maximum") },
         singleLine = true,
     )
-    val selected = draft ?: return
+    CalendarDateDialog(
+        title = "选择$label",
+        initial = draft ?: return,
+        lastDate = last,
+        dismissLabel = "返回输入",
+        onDismiss = { draft = null },
+        onConfirm = {
+            onValueChange(it.toString())
+            draft = null
+        },
+    )
+}
+
+@Composable
+fun CalendarDateDialog(
+    title: String,
+    initial: LocalDate,
+    lastDate: LocalDate = LastPickerMonth.atEndOfMonth(),
+    dismissLabel: String = "取消",
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+) {
+    var selected by rememberSaveable(initial) { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = { draft = null },
-        title = { Text("选择$label", style = MaterialTheme.typography.titleLarge) },
+        onDismissRequest = onDismiss,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             LocalDayPicker(
                 selected = selected,
-                lastDate = last,
+                lastDate = lastDate,
                 actionLabel = "选择年月",
-                onSelect = { draft = it },
+                onSelect = { selected = it },
             )
         },
         confirmButton = {
-            TextButton(onClick = {
-                onValueChange(selected.toString())
-                draft = null
-            }) { Text("选用日期") }
+            TextButton(onClick = { onConfirm(selected) }) { Text("选用日期") }
         },
-        dismissButton = { TextButton(onClick = { draft = null }) { Text("返回输入") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel) } },
     )
 }
 

@@ -212,9 +212,17 @@ class ReminderRetryFlowTest {
         reminderIcon("请先建立药板").performClick()
         compose.onNodeWithText("去建立药板").assertIsDisplayed().performClick()
         compose.onNodeWithText("保存药板").assertIsDisplayed()
-        compose.onNodeWithText("取消").performClick()
-        compose.onNodeWithText("完成").performClick()
+        captureHealthScreenshot("setup-reminder")
+        compose.onNodeWithContentDescription("增加一粒").performClick()
+        compose.onNodeWithContentDescription("关闭建立药板").performClick()
+        compose.onNodeWithText("去建立药板").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("当天第 1 粒").assertIsDisplayed()
         assertEquals(before, store.records.value)
+        compose.onNodeWithText("保存药板").performClick()
+        compose.onNode(hasText("每日提醒") and isToggleable()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("完成").performClick()
+        assertEquals(2, store.records.value.boards.size)
+        assertEquals(before.reminderSettings, store.records.value.reminderSettings)
     }
 
     @Test

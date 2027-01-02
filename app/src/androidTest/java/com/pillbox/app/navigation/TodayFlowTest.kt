@@ -122,7 +122,7 @@ class TodayFlowTest {
         compose.onNodeWithText("创建药板").assertExists()
         captureHealthScreenshot("today-empty")
         compose.onNodeWithText("创建药板").performScrollTo().assertIsDisplayed().performClick()
-        tap("取消")
+        compose.onNodeWithContentDescription("关闭建立药板").assertHeightIsAtLeast(48.dp).performClick()
         // 未建药板时不显示药板缩略图。
         compose.onNodeWithContentDescription("药板缩略图", substring = true)
             .assertDoesNotExist()
@@ -130,8 +130,16 @@ class TodayFlowTest {
         compose.onNodeWithContentDescription("快速记录").performClick()
         compose.onNodeWithText("补记服药").assertDoesNotExist()
         compose.onNodeWithText("建立药板").assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("当天粒序（1–28）").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("当天第 1 粒").assertIsDisplayed()
+        captureHealthScreenshot("setup-today")
         assertTrue(store.records.value.boards.isEmpty())
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithContentDescription("选择开始记录日期")
+            .performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.onNodeWithText("保存药板").assertIsDisplayed().performClick()
+        compose.onNodeWithText("第 1 粒 · 活性片").assertIsDisplayed()
+        assertEquals(LocalDate.of(2026, 12, 7), store.records.value.boards.first().startDate)
+        assertTrue(store.records.value.logs.isEmpty())
     }
 
     @Test
