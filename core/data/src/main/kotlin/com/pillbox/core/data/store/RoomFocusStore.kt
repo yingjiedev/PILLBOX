@@ -1,6 +1,7 @@
 package com.pillbox.core.data.store
 
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusStatus
 import com.pillbox.core.model.focus.FocusStorageState
 import com.pillbox.core.model.focus.FocusStore
 import com.pillbox.core.model.store.FocusSessionStore
@@ -49,6 +50,29 @@ class RoomFocusStore(
     // 加载和清除必须成功后才能处理后续写入。单条失败不阻塞其他 id。
     private var barrier: Operation? = Operation.Load()
     private val pending = linkedMapOf<String, Operation.Change>()
+    private var restoring = false
+
+    suspend fun <R> duringRestore(block: suspend () -> R): R {
+        synchronized(lock) {
+            check(!restoring && progress.value == FocusStorageState.SAVED)
+            check(state.value.none { it.status == FocusStatus.RUNNING })
+            restoring = true
+            progress.value = FocusStorageState.LOADING
+        }
+        var committed = false
+        try {
+            return block().also { committed = true }
+        } finally {
+            submit {
+                restoring = false
+                if (committed) {
+                    state.value = emptyList()
+                    barrier = Operation.Load()
+                }
+            }
+            if (committed) awaitLoaded()
+        }
+    }
 
     init {
         submit { }
@@ -68,6 +92,7 @@ class RoomFocusStore(
     override fun delete(id: String) = change(id, null)
 
     private fun change(id: String, session: FocusSession?) = submit {
+        check(!restoring)
         if (progress.value == FocusStorageState.LOAD_FAILED) return
         pending.remove(id)
         pending[id] = Operation.Change(id, session)
@@ -76,6 +101,7 @@ class RoomFocusStore(
     }
 
     override fun clear() = submit {
+        check(!restoring)
         pending.clear()
         barrier = Operation.Clear()
         state.value = emptyList()
@@ -151,6 +177,7 @@ class RoomFocusStore(
     }
 
     private fun publishProgress() {
+        if (restoring) return
         val failed = barrier?.takeIf { it.failed } ?: pending.values.firstOrNull { it.failed }
         progress.value = when {
             failed != null -> failed.failure

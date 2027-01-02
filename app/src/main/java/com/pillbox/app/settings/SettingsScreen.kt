@@ -94,6 +94,7 @@ fun SettingsScreen(
     loadClearCounts: (suspend () -> ClearCounts)? = null,
     onOrganizeCards: (() -> Unit)? = null,
     onPrivacy: (() -> Unit)? = null,
+    onBackup: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -226,6 +227,15 @@ fun SettingsScreen(
                     summary = "调整显示顺序，隐藏不常用的卡片",
                     modifier = Modifier.testTag("today-card-settings"),
                     onClick = onOrganizeCards,
+                )
+            }
+            if (onBackup != null) {
+                SettingsRow(
+                    icon = EntrySymbol.Backup,
+                    title = "备份与恢复",
+                    summary = "保存加密文件，或从已有文件恢复记录",
+                    modifier = Modifier.testTag("backup-settings"),
+                    onClick = onBackup,
                 )
             }
             SettingsRow(
@@ -371,7 +381,7 @@ private fun AboutContent(
     SettingsRow(
         icon = EntrySymbol.Privacy,
         title = "本机数据",
-        summary = "服药、出血、症状与专注记录仅保存在本机，不参与云备份与设备迁移。",
+        summary = "记录保存在本机，不参与云备份与设备迁移。你可以在设置里手动导出加密备份。",
     )
     PillboxCard {
         TextButton(

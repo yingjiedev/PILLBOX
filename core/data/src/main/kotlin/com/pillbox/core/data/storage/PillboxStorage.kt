@@ -65,6 +65,8 @@ class PillboxStorage private constructor(
     val dataOwner: PillboxDataOwner,
 ) {
 
+    val backups = com.pillbox.core.data.backup.RoomBackup(database)
+
     /** 关闭数据库；仅测试或进程退出时调用。 */
     fun close() {
         database.close()

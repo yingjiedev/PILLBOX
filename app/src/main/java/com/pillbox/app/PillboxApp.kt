@@ -54,6 +54,7 @@ import com.pillbox.app.navigation.PillboxBottomBar
 import com.pillbox.app.navigation.PillboxTab
 import com.pillbox.app.settings.SettingsScreen
 import com.pillbox.app.settings.PrivacyControls
+import com.pillbox.app.settings.BackupScreen
 import com.pillbox.app.update.UpdateDialog
 import com.pillbox.app.update.updateViewModel
 import com.pillbox.core.data.storage.PillboxStorage
@@ -447,8 +448,20 @@ fun PillboxApp(
                             )
                             return@composable
                         }
+                        var backup by rememberSaveable { mutableStateOf(false) }
+                        if (backup) {
+                            BackupScreen(
+                                onBack = { backup = false },
+                                onRestored = {
+                                    cards = cardPreferences.read()
+                                    dataGeneration.intValue++
+                                },
+                            )
+                            return@composable
+                        }
                         SettingsScreen(
                             onPrivacy = privacy?.let { { editingPrivacy = true } },
+                            onBackup = { backup = true },
                             onOrganizeCards = { editingCards = true },
                             privacySettings = storage.privacySettings,
                             onCheckUpdates = updates?.let { it::checkManually },
