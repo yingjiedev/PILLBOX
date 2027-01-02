@@ -113,7 +113,10 @@ class PillboxApplication : Application() {
                             throw failure
                         } finally {
                             withContext(NonCancellable + Dispatchers.IO) {
-                                if (deleted) getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
+                                if (deleted) {
+                                    getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
+                                    TodayCardPreferences(this@PillboxApplication).clear()
+                                }
                                 refillScheduler.finishClear(deleted)
                                 if (!deleted) refillScheduler.refresh()
                             }

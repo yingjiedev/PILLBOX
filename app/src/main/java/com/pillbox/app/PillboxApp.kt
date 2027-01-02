@@ -87,6 +87,8 @@ import com.pillbox.feature.medbox.MedboxScreen
 import com.pillbox.feature.medbox.ReminderUiState
 import com.pillbox.feature.medbox.rememberReminderUiState
 import com.pillbox.feature.period.PeriodScreen
+import com.pillbox.feature.today.TodayCard
+import com.pillbox.feature.today.TodayCardSheet
 import com.pillbox.feature.today.TodayScreen
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -146,6 +148,9 @@ fun PillboxApp(
 
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
+    val appContext = LocalContext.current.applicationContext
+    val cardPreferences = remember(appContext) { TodayCardPreferences(appContext) }
+    var cards by remember(cardPreferences) { mutableStateOf(cardPreferences.read()) }
     DisposableEffect(storage, pillbox, period, focus, reminder) {
         val targets = listOf(
             DataClearTarget { pillbox.onDataCleared() },
@@ -154,7 +159,10 @@ fun PillboxApp(
             // 清除后重新排期：没有药板时应当取消全部提醒。
             DataClearTarget { reminder?.refresh() },
             // 所有模块复位完成后统一触发一次重组。
-            DataClearTarget { dataGeneration.intValue++ },
+            DataClearTarget {
+                cards = TodayCard.entries
+                dataGeneration.intValue++
+            },
         )
         targets.forEach(storage.dataOwner::register)
         onDispose { targets.forEach(storage.dataOwner::unregister) }
@@ -301,6 +309,7 @@ fun PillboxApp(
                                 BoardEditor(null, today, pillbox, onClose = { creating = false }, onSaved = { creating = false })
                             }
                             TodayDestination(
+                                visibleCards = cards,
                                 onCountdownStarted = onCountdownStarted,
                                 onCreateBoard = { creating = true },
                                 clock = medicationClock,
@@ -416,7 +425,9 @@ fun PillboxApp(
                         }
                     }
                     composable(PillboxRoute.SETTINGS) {
+                        var editingCards by remember { mutableStateOf(false) }
                         SettingsScreen(
+                            onOrganizeCards = { editingCards = true },
                             privacySettings = storage.privacySettings,
                             onCheckUpdates = updates?.let { it::checkManually },
                             dataOwner = storage.dataOwner,
@@ -425,6 +436,17 @@ fun PillboxApp(
                             periodStorageState = periodState,
                             onBack = { navController.popBackStack() },
                         )
+                        if (editingCards) {
+                            TodayCardSheet(
+                                initial = cards,
+                                onSave = { next ->
+                                    val saved = cardPreferences.save(next)
+                                    if (saved) cards = next
+                                    saved
+                                },
+                                onDismiss = { editingCards = false },
+                            )
+                        }
                     }
                 }
             }
@@ -545,6 +567,7 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
  */
 @Composable
 private fun TodayDestination(
+    visibleCards: List<TodayCard>,
     onCountdownStarted: () -> Unit,
     onCreateBoard: () -> Unit,
     clock: Clock,
@@ -595,6 +618,7 @@ private fun TodayDestination(
     }
 
     TodayScreen(
+        visibleCards = visibleCards,
         review = remember(revision, today, pillState, periodReady, focusReady, pillbox, period, focus) {
             { date: LocalDate -> reviewDay(date, pillbox, period, focus, today) }
         },

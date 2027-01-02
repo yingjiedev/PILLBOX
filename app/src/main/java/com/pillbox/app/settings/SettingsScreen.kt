@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -93,6 +94,7 @@ fun SettingsScreen(
     focusStorageState: FocusStorageState = FocusStorageState.SAVED,
     pillStorageState: StorageState = StorageState.SAVED,
     periodStorageState: StorageState = StorageState.SAVED,
+    onOrganizeCards: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -173,6 +175,15 @@ fun SettingsScreen(
                     }
                 },
             )
+            if (onOrganizeCards != null) {
+                SettingsRow(
+                    icon = EntrySymbol.Cards,
+                    title = "整理今日卡片",
+                    summary = "调整显示顺序，隐藏不常用的卡片",
+                    modifier = Modifier.testTag("today-card-settings"),
+                    onClick = onOrganizeCards,
+                )
+            }
             SettingsRow(
                 icon = EntrySymbol.About,
                 title = "关于有时",
@@ -414,6 +425,7 @@ private fun SettingsRow(
     icon: EntrySymbol,
     title: String,
     summary: String,
+    modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -421,7 +433,7 @@ private fun SettingsRow(
     val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     PillboxCard {
         Row(
-            Modifier.fillMaxWidth().then(action).heightIn(min = 72.dp).padding(16.dp),
+            modifier.fillMaxWidth().then(action).heightIn(min = 72.dp).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

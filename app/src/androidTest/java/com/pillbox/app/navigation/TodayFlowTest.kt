@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
@@ -79,11 +80,14 @@ import com.pillbox.core.model.reminder.ReminderSettings
 import com.pillbox.core.testing.FakeReminderScheduler
 import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.testing.SampleData
+import com.pillbox.feature.today.TodayCard
+import com.pillbox.feature.today.TodayCardSheet
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -967,21 +971,256 @@ class TodayFlowTest {
         }
     }
 
-    private fun captureDay(name: String) {
-        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureDay") != "true") return
+    private fun captureDay(name: String) = captureTodayUi("captureDay", "day", name)
+
+    private fun captureCards(name: String) = captureTodayUi("captureCards", "cards", name)
+
+    private fun captureTodayUi(argument: String, group: String, name: String) {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString(argument) != "true") return
         val source = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         source.waitForIdleSync()
         android.os.SystemClock.sleep(450)
         val bitmap = checkNotNull(source.uiAutomation.takeScreenshot())
         try {
-            val dir = java.io.File(source.targetContext.filesDir, "day-qa").apply { mkdirs() }
-            java.io.File(dir, "day-$name.png").outputStream().use {
+            val dir = java.io.File(source.targetContext.filesDir, "$group-qa").apply { mkdirs() }
+            java.io.File(dir, "$group-$name.png").outputStream().use {
                 check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             }
         } finally {
             bitmap.recycle()
         }
+    }
+
+    @Test
+    fun todayCardsHiddenKeepActiveTimerAndReminderWarningReachable() = withCardPreferences("") {
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val focusStore = InMemoryFocusStore()
+        assertTrue(FocusService(clock, focusStore).start(1500) is WriteResult.Ok)
+        launch(
+            clock, startingIndex = 25, setup = {}, focusStore = focusStore,
+            scheduler = FakeReminderScheduler(com.pillbox.core.model.reminder.PermissionState.DENIED),
+        )
+        compose.onNodeWithTag("today-home-reminder").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("today-home-running").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("暂停").performScrollTo().assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun todayCardsPreferenceSurvivesReopenAndClearsToDefault() = withCardPreferences {
+        val cards = listOf(TodayCard.FOCUS, TodayCard.PERIOD)
+        val saved = com.pillbox.app.TodayCardPreferences(app)
+        kotlinx.coroutines.runBlocking { assertTrue(saved.save(cards)) }
+        val reopened = com.pillbox.app.TodayCardPreferences(app)
+        assertEquals(cards, reopened.read())
+        reopened.clear()
+        assertEquals(TodayCard.entries, com.pillbox.app.TodayCardPreferences(app).read())
+    }
+
+    @Test
+    fun todayCardsReorderAndHideKeepHistoryAndReminder() = withCardPreferences { preferences ->
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val date = clock.today()
+        val periodBefore = PeriodRecords(
+            periods = listOf(SampleData.ongoingBleedingSince(date)),
+            symptoms = listOf(SymptomDay(date, pain = PainLevel.MILD)),
+            notes = mapOf(date to PrivateNote("合成备注")),
+        )
+        val period = InMemoryPeriodStore(periodBefore)
+        val sessions = listOf(SampleData.completedFocusSessionOn(date, clock))
+        val focus = InMemoryFocusStore(sessions)
+        val pills = launch(
+            clock, startingIndex = 25,
+            setup = { service ->
+                val actual = OffsetDateTime.parse("2027-01-25T09:00:00+08:00")
+                assertTrue(service.recordTaken(date, actual) is WriteResult.Ok)
+            },
+            periodStore = period, focusStore = focus,
+        )
+        val before = store.records.value
+        val plan = pills.reminderPlan(date, date.plusDays(6))
+        openCardSettings(captureEntry = true)
+        compose.onNodeWithTag("today-card-up-MEDBOX").assertIsNotEnabled()
+        compose.onNodeWithTag("today-card-down-FOCUS").assertIsNotEnabled()
+        captureCards("default")
+        cardAction("up-FOCUS").performClick()
+        cardAction("down-MEDBOX").performClick()
+        cardAction("hide-PERIOD").performClick()
+        assertCardPosition("FOCUS", "第 1 位，共 2 张")
+        assertCardPosition("PERIOD", "已隐藏")
+        assertTrue(!preferences.contains("visible"))
+        captureCards("draft")
+        saveCardsAndReturn()
+        assertEquals("FOCUS,MEDBOX", preferences.getString("visible", null))
+        compose.onNodeWithTag("today-home-PERIOD").assertDoesNotExist()
+        val first = compose.onNodeWithTag("today-home-FOCUS").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithTag("today-home-MEDBOX").getUnclippedBoundsInRoot()
+        assertTrue("专注卡应在药盒卡之前", first.top < second.top || first.top == second.top && first.left < second.left)
+        captureCards("result")
+        assertEquals(before, store.records.value)
+        assertEquals(plan, pills.reminderPlan(date, date.plusDays(6)))
+        assertEquals(periodBefore, period.records.value)
+        assertEquals(sessions, focus.sessions.value)
+    }
+
+    @Test
+    fun todayCardsAllHiddenCanRestoreOneAndResetDefaults() = withCardPreferences { preferences ->
+        launchAt("2027-01-25T02:00:00Z", startingIndex = 25)
+        val before = store.records.value
+        openCardSettings()
+        TodayCard.entries.forEach { cardAction("hide-${it.name}").performClick() }
+        compose.onNodeWithText("已全部隐藏").assertExists()
+        saveCardsAndReturn()
+        assertEquals("", preferences.getString("visible", null))
+        TodayCard.entries.forEach { compose.onNodeWithTag("today-home-${it.name}").assertDoesNotExist() }
+        compose.onNodeWithText("已隐藏全部卡片").performScrollTo().assertIsDisplayed()
+        val restore = compose.onNodeWithTag("today-home-restore").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        captureCards("hidden")
+        restore.performClick()
+        cardAction("settings").performClick()
+        cardAction("show-PERIOD").performClick()
+        saveCardsAndReturn()
+        assertEquals("PERIOD", preferences.getString("visible", null))
+        compose.onNodeWithTag("today-home-PERIOD").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("today-home-MEDBOX").assertDoesNotExist()
+        compose.onNodeWithTag("today-home-FOCUS").assertDoesNotExist()
+        openCardSettings()
+        cardAction("reset").performClick()
+        assertEquals("PERIOD", preferences.getString("visible", null))
+        assertCardPosition("MEDBOX", "第 1 位，共 3 张")
+        assertCardPosition("PERIOD", "第 2 位，共 3 张")
+        assertCardPosition("FOCUS", "第 3 位，共 3 张")
+        saveCardsAndReturn()
+        assertEquals("MEDBOX,PERIOD,FOCUS", preferences.getString("visible", null))
+        TodayCard.entries.forEach { compose.onNodeWithTag("today-home-${it.name}").assertExists() }
+        compose.onNodeWithTag("today-home-restore").assertDoesNotExist()
+        captureCards("restored")
+        assertEquals(before, store.records.value)
+    }
+
+    @Test
+    fun todayCardsNarrowLargeTextCancelsUnsavedDraft() = withCardPreferences("PERIOD,FOCUS") { preferences ->
+        val clock = FixedClock(Instant.parse("2027-01-25T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        launch(clock, startingIndex = 25, setup = {}) { content ->
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f),
+            ) { content() }
+        }
+        compose.onNodeWithTag("today-home-MEDBOX").assertDoesNotExist()
+        openCardSettings()
+        cardAction("up-FOCUS").performClick()
+        cardAction("hide-PERIOD").performClick()
+        cardAction("reset")
+        captureCards("narrow")
+        cardAction("show-MEDBOX").performClick()
+        cardAction("done")
+        captureCards("narrow-bottom")
+        compose.pressSystemBack()
+        compose.onNodeWithTag("today-card-sheet").assertDoesNotExist()
+        assertEquals("PERIOD,FOCUS", preferences.getString("visible", null))
+        cardAction("settings").performClick()
+        assertCardPosition("PERIOD", "第 1 位，共 2 张")
+        assertCardPosition("FOCUS", "第 2 位，共 2 张")
+        assertCardPosition("MEDBOX", "已隐藏")
+        compose.pressSystemBack()
+        returnFromCardSettings()
+        compose.onNodeWithTag("today-home-MEDBOX").assertDoesNotExist()
+        compose.onNodeWithTag("today-home-PERIOD").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("today-home-FOCUS").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun todayCardsFailedSaveRetainsDraftAndRetries() {
+        val presented = mutableStateOf(true)
+        val firstAttempt = CompletableDeferred<Boolean>()
+        val attempts = mutableListOf<List<TodayCard>>()
+        compose.setContent {
+            PillboxTheme {
+                if (presented.value) TodayCardSheet(
+                    initial = TodayCard.entries,
+                    onSave = { cards ->
+                        attempts.add(cards)
+                        if (attempts.size == 1) firstAttempt.await() else true
+                    },
+                    onDismiss = { presented.value = false },
+                )
+            }
+        }
+        cardAction("hide-MEDBOX").performClick()
+        cardAction("up-FOCUS").performClick()
+        cardAction("done").performClick()
+        try {
+            compose.onNodeWithTag("today-card-done").assertIsNotEnabled().assert(hasText("正在保存"))
+            compose.onNodeWithTag("today-card-reset").assertIsNotEnabled()
+            compose.onNodeWithTag("today-card-show-MEDBOX").assertIsNotEnabled()
+        } finally {
+            firstAttempt.complete(false)
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("today-card-error")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("today-card-error").performScrollTo().assertIsDisplayed()
+        assertCardPosition("FOCUS", "第 1 位，共 2 张")
+        assertCardPosition("MEDBOX", "已隐藏")
+        val retry = cardAction("done").assert(hasText("重试保存"))
+        captureCards("error")
+        retry.performClick()
+        awaitCardSheetDismissed()
+        val expected = listOf(TodayCard.FOCUS, TodayCard.PERIOD)
+        assertEquals(listOf(expected, expected), attempts)
+    }
+
+    /** 只替换目标键。即使用例中途失败，也还原原来的卡片顺序或未设置状态。 */
+    private fun withCardPreferences(
+        initial: String? = null,
+        block: (android.content.SharedPreferences) -> Unit,
+    ) {
+        val preferences = app.getSharedPreferences("today_cards", android.content.Context.MODE_PRIVATE)
+        val previous = preferences.getString("visible", null)
+        try {
+            check(preferences.edit().putString("visible", initial).commit())
+            block(preferences)
+        } finally {
+            check(preferences.edit().putString("visible", previous).commit())
+        }
+    }
+
+    private fun openCardSettings(captureEntry: Boolean = false) {
+        compose.onNodeWithContentDescription("设置").performScrollTo().assertIsDisplayed().performClick()
+        val entry = cardAction("settings")
+        if (captureEntry) captureCards("entry")
+        entry.performClick()
+        compose.onNodeWithTag("today-card-sheet").assertIsDisplayed()
+    }
+
+    private fun cardAction(part: String) =
+        compose.onNodeWithTag("today-card-$part").performScrollTo().assertIsDisplayed()
+            .assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+
+    private fun assertCardPosition(card: String, expected: String) {
+        compose.onNode(
+            hasAnyAncestor(hasTestTag("today-card-row-$card")) and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected),
+        ).assertExists()
+    }
+
+    private fun awaitCardSheetDismissed() {
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("today-card-sheet")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun saveCardsAndReturn() {
+        cardAction("done").performClick()
+        awaitCardSheetDismissed()
+        returnFromCardSettings()
+    }
+
+    private fun returnFromCardSettings() {
+        compose.onNodeWithContentDescription("返回").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("快速记录").assertExists()
     }
 
     @Test
@@ -1139,13 +1378,14 @@ class TodayFlowTest {
         focusStore: InMemoryFocusStore = InMemoryFocusStore(
             listOf(SampleData.completedFocusSessionOn(clock.today(), clock)),
         ),
+        scheduler: FakeReminderScheduler = FakeReminderScheduler(),
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): PillboxService {
         var control: ReminderCoordinator? = null
         val pillbox = PillboxService(clock, store) { control?.refresh() }
         startingIndex?.let { pillbox.createBoard(clock.today(), it) }
         setup(pillbox)
-        val reminder = ReminderCoordinator(clock, FakeReminderScheduler(), pillbox)
+        val reminder = ReminderCoordinator(clock, scheduler, pillbox)
         control = reminder
         reminder.refresh()
         val period = PeriodService(clock, periodStore)
