@@ -171,6 +171,8 @@ private fun GoalEditor(progress: FocusGoalProgress, onSave: suspend (FocusGoal) 
         }
     }
 
+    // Dialog 有单独的窗口，保留打开它的页面所用的字号。
+    val largeText = LocalDensity.current.fontScale > 1.2f
     Dialog(onDismissRequest = { if (!busy) onClose() }) {
         Surface(
             modifier = Modifier.imePadding(), shape = MaterialTheme.shapes.extraLarge, color = PillboxColor.Surface,
@@ -183,7 +185,7 @@ private fun GoalEditor(progress: FocusGoalProgress, onSave: suspend (FocusGoal) 
                 Text("每日专注目标", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     // 大字号采用非线性缩放，不能用一个很大的 sp 值推算按钮和输入框总宽。
-                    val stack = LocalDensity.current.fontScale > 1.2f || maxWidth < 256.dp
+                    val stack = largeText || LocalDensity.current.fontScale > 1.2f || maxWidth < 256.dp
                     val current: @Composable () -> Unit = {
                         Text(
                             FocusGoalProgress(FocusGoal(), progress.totalSeconds).dailyLabel,
