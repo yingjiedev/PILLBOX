@@ -91,6 +91,7 @@ fun MedboxScreen(
         mutableStateOf(requestedDate?.takeIf { view.hasRequestedDate }?.toString())
     }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
+    var endingBoard by rememberSaveable { mutableStateOf<String?>(null) }
     var showReminderSheet by rememberSaveable { mutableStateOf(false) }
     val reminderBell: (@Composable () -> Unit)? = if (reminder == null) null else {
         {
@@ -239,6 +240,13 @@ fun MedboxScreen(
                 },
             )
 
+            if (view.isCurrent && board.lastPlannedDate != null) {
+                Text(
+                    "记录至 ${board.endDate.recordLabel(today)} · 本板后续提醒已取消",
+                    Modifier.padding(horizontal = 8.dp),
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
             if (view.canStartNextBoard) {
                 PillboxPrimaryButton(
                     text = "确认下一板",
@@ -254,6 +262,12 @@ fun MedboxScreen(
                 settings = view.reminderSettings,
                 onShowGuidance = { showGuidance = true },
             )
+            if (view.isCurrent && board.lastPlannedDate == null && board.endDate >= today) {
+                TextButton(
+                    onClick = { endingBoard = board.id },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("结束记录计划") }
+            }
 
             PillMonthCard(
                 review = review,
@@ -320,6 +334,14 @@ fun MedboxScreen(
                     modifier = Modifier.bringIntoViewRequester(reminderPanel).focusRequester(reminderFocus),
                 )
             }
+        }
+    }
+
+    if (board != null && board.id == endingBoard && view.isCurrent && board.lastPlannedDate == null) {
+        EndPlanScreen(board, today, module, reminder, onDismiss = { endingBoard = null }) {
+            endingBoard = null
+            selectedDate = null
+            scope.launch { scrollState.scrollTo(0) }
         }
     }
 

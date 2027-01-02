@@ -1,5 +1,7 @@
 package com.pillbox.app.navigation
 
+import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
@@ -8,13 +10,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,6 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
@@ -35,6 +43,7 @@ import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -284,6 +293,112 @@ class MedboxFlowTest {
         compose.onNodeWithText("实际服用 2026-12-22 10:00:00").assertIsDisplayed()
         tap("关闭")
         assertEquals(LocalDate.parse("2026-12-22"), store.records.value.logs.single().date)
+    }
+
+    @Test
+    fun endPlanRequiresConfirmationAndKeepsHistory() = checkEndPlan(narrow = false)
+
+    @Test
+    fun endPlanRemainsReachableWithLargeText() = checkEndPlan(narrow = true)
+
+    private fun checkEndPlan(narrow: Boolean) {
+        launchAt("2027-01-02T02:00:00Z", startingIndex = 2, narrow = narrow)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
+        val today = LocalDate.of(2027, 1, 2)
+        val before = store.records.value
+        val board = before.boards.single()
+        assertEquals(today.minusDays(1), board.startDate)
+        assertEquals(LocalDate.of(2027, 1, 28), board.endDate)
+        assertEquals(today, before.logs.single().date)
+
+        val entry = compose.onNodeWithText("结束记录计划")
+        entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureEndPlan("entry", narrow)
+        entry.performClick()
+        compose.onNodeWithText("核对计划").assertIsDisplayed()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
+        compose.onNodeWithText("已有记录和补记入口").assertExists()
+        captureEndPlan("preview", narrow)
+        endPlanButton("修改").performClick()
+        val field = compose.onNode(hasSetTextAction() and hasText("最后记录日"))
+        field.assert(hasText(today.toString())).performTextReplacement("2026-12-31")
+        endPlanButton("选用").assertIsNotEnabled()
+        compose.onNodeWithText("请选择本板范围内的日期").showEndPlanNode()
+        captureEndPlan("invalid", narrow)
+        assertEquals(before, store.records.value)
+        endPlanButton("取消").performClick()
+
+        // 取消无效草稿后仍以今天为准。截止日提前到打卡之前时不能确认。
+        endPlanButton("返回修改").performClick()
+        field.assert(hasText(today.toString())).performTextReplacement(board.startDate.toString())
+        endPlanButton("选用").performClick()
+        compose.onNodeWithText("1月2日已有记录，请调整最后记录日。").showEndPlanNode()
+        endPlanButton("确认结束记录计划").assertIsNotEnabled()
+        assertEquals(before, store.records.value)
+
+        // 选用新日期只刷新预览，退出核对页不写入。
+        endPlanButton("返回修改").performClick()
+        field.performTextReplacement(today.plusDays(1).toString())
+        endPlanButton("选用").performClick()
+        compose.onNodeWithText("1月4日至1月28日的计划").assertExists()
+        compose.onNodeWithContentDescription("返回药盒").showEndPlanNode()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        entry.performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+
+        entry.performClick()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
+        endPlanButton("确认结束记录计划").performClick()
+        compose.onNodeWithText("记录至 1月2日", substring = true).performScrollTo().assertIsDisplayed()
+        captureEndPlan("result", narrow)
+        compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
+        entry.assertDoesNotExist()
+        val ended = board.copy(lastPlannedDate = today)
+        assertEquals(before.copy(boards = listOf(ended)), store.records.value)
+        compose.onNodeWithContentDescription("第 2 粒，2027-01-02，活性片，已服用", substring = true)
+            .assertExists()
+    }
+
+    private fun SemanticsNodeInteraction.showEndPlanNode(): SemanticsNodeInteraction {
+        // 弹窗的固定按钮没有滚动父节点，窄屏中的内容则需先滚入视口。
+        if (!isDisplayed()) performScrollTo()
+        return assertIsDisplayed()
+    }
+
+    private fun endPlanButton(label: String) = compose.onNodeWithText(label).showEndPlanNode()
+        .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+
+    /** 只在显式启用时截取合成数据。等待窗口呈现且相邻两帧一致，避免截到弹窗动画。 */
+    private fun captureEndPlan(name: String, narrow: Boolean) {
+        if (InstrumentationRegistry.getArguments().getString("captureEndPlan") != "true") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(600)
+        val automation = instrumentation.uiAutomation
+        var frame = checkNotNull(automation.takeScreenshot())
+        try {
+            repeat(16) {
+                SystemClock.sleep(150)
+                val next = checkNotNull(automation.takeScreenshot())
+                val stable = frame.sameAs(next)
+                frame.recycle()
+                frame = next
+                if (stable) {
+                    val dir = File(instrumentation.targetContext.filesDir, "end-plan-qa").apply { mkdirs() }
+                    val prefix = if (narrow) "narrow-" else ""
+                    File(dir, "$prefix$name.png").outputStream().use { output ->
+                        check(frame.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                    return
+                }
+            }
+            error("截图未稳定：$name")
+        } finally {
+            frame.recycle()
+        }
     }
 
     @Test
