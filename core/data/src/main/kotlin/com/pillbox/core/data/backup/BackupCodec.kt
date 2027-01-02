@@ -8,6 +8,7 @@ import com.pillbox.core.data.db.CommonSymptomEntity
 import com.pillbox.core.data.db.CommonSymptomPreferenceEntity
 import com.pillbox.core.data.db.EndCheckDeferralEntity
 import com.pillbox.core.data.db.FocusSessionEntity
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.MedicationLogEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PrivateNoteEntity
@@ -29,6 +30,7 @@ import java.time.LocalTime
  * PBXC 内容版本独立于 Room 与外层文件版本。字段按 writeSnapshot 固定顺序写入，大端整数。
  * 数组及 UTF-8 文本以有符号 int 标注元素数及字节数，枚举按名称保存。布尔和可空标志
  * 仅接受单字节 0/1。日期用 epoch day，时点用 UTC 秒与纳秒，提醒时间用日内纳秒。
+ * 第 3 版在每条专注记录末追加可空标签标识，随后是标签目录，再写设置。
  * 第 2 版在每条专注记录前增加 manual 标志。手动补记存提交时点，不写结束时点。
  * 第 1 版全为计时会话，没有标志字节，起止时点均必填。
  */
@@ -36,10 +38,10 @@ object BackupCodec {
     const val MAX_PLAINTEXT_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: BackupSnapshot): ByteArray = checked {
-        require(snapshot.sessions.size <= MAX_ROWS)
+        require(snapshot.sessions.size <= MAX_ROWS && snapshot.focusTags.size <= MAX_ROWS)
         val portable = snapshot.copy(sessions = snapshot.sessions.filterNot {
             it.status == FocusStatus.RUNNING && !it.manual
-        })
+        }).withoutMissingTags()
         val size = checkedSize(portable)
         val output = ByteBuffer.allocate(size)
         Writer(output).writeSnapshot(portable)
@@ -53,7 +55,7 @@ object BackupCodec {
         val snapshot = Reader(input).readSnapshot()
         require(!input.hasRemaining())
         snapshot.validateRelations()
-        snapshot
+        snapshot.withoutMissingTags()
     }
 
     /** 合并前后均可调用。运行中的本机会话须由调用方留在当前设备，不参与合并。 */
@@ -77,10 +79,11 @@ object BackupCodec {
 }
 
 private const val MAGIC = 0x50425843 // PBXC
-private const val VERSION = 2
+private const val VERSION = 3
 private const val MAX_ROWS = 150_000
 private const val MAX_ID_BYTES = 256
 private const val MAX_NAME_BYTES = 32
+private const val MAX_TAG_BYTES = 16 * 4 // 16 个 Unicode 码点的 UTF-8 上限
 private const val MAX_NOTE_BYTES = 1024 * 1024
 
 /** 第一遍只计数，检查上限后一次分配准确大小，避免扩容及额外的整份明文拷贝。 */
@@ -155,6 +158,11 @@ private class Writer(private val output: ByteBuffer?) {
             int(it.activeSeconds)
             name(it.status.name)
             optional(it.targetSeconds, ::int)
+            optional(it.tagId, ::id)
+        }
+        rows(s.focusTags) {
+            id(it.id)
+            text(it.name, MAX_TAG_BYTES)
         }
         // 单例主键、设备计时字段和通知详情开关不属于可跨设备迁移的内容。
         optional(s.settings.currentBoardId, ::id)
@@ -229,7 +237,7 @@ private class Reader(private val input: ByteBuffer) {
     fun readSnapshot(): BackupSnapshot {
         require(int() == MAGIC)
         val version = int()
-        require(version == 1 || version == VERSION)
+        require(version in 1..VERSION)
         return BackupSnapshot(
             boards = rows { BoardEntity(id(), date(), int(), int(), instant(), optional(::date)) },
             logs = rows { MedicationLogEntity(id(), id(), date(), instant(), int()) },
@@ -253,8 +261,10 @@ private class Reader(private val input: ByteBuffer) {
                     id = id(), date = date(), startedAt = instant(), offsetMinutes = int(),
                     endedAt = if (manual) null else instant(), activeSeconds = int(),
                     status = FocusStatus.valueOf(name()), targetSeconds = optional(::int), manual = manual,
+                    tagId = if (version >= 3) optional(::id) else null,
                 )
             },
+            focusTags = if (version >= 3) rows { FocusTagEntity(id(), text(MAX_TAG_BYTES)) } else emptyList(),
             settings = AppSettingsEntity(
                 currentBoardId = optional(::id),
                 reminderEnabled = flag(),

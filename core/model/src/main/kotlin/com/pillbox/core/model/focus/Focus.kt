@@ -62,6 +62,8 @@ data class FocusSession(
     val deadlineNanos: Long? = null,
     /** 手动补记只有归属日和时长，历史计时会话默认为 false。 */
     val manual: Boolean = false,
+    /** 仅保存标签标识。空值和目录已删除的标识均按无标签展示，不改变历史时长。 */
+    val tagId: String? = null,
 ) {
     /** 手动补记不提供起止钟点，避免把提交时点当成专注时间展示。 */
     val displayStartedAt: Instant?
@@ -100,6 +102,8 @@ data class RunningSession(
     val elapsedSeconds: Int,
     val state: RunningState,
     val targetSeconds: Int? = null,
+    /** 跨午夜或恢复后仍使用本轮开始时选择的标签。 */
+    val tagId: String? = null,
 )
 
 /** 运行态。 */

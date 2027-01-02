@@ -93,6 +93,13 @@ class FocusService(
     override fun weekSummary(date: LocalDate): FocusWeekSummary =
         FocusWeeklyStats.summarize(sessions, date)
 
+    /** null 选全部，空串选无标签（包括已删除的标签）。今日进度和计时始终使用完整记录。 */
+    fun reviewSessions(tags: List<FocusTag>, filter: String?): List<FocusSession> {
+        if (filter == null) return sessions
+        val known = tags.mapTo(hashSetOf()) { it.id }
+        return sessions.filter { it.tagId?.takeIf(known::contains).orEmpty() == filter }
+    }
+
     /** 与日、周统计共用当前快照，不另存月合计。 */
     fun monthSummary(month: YearMonth): FocusMonthSummary =
         FocusMonthlyStats.summarize(sessions, month)
@@ -216,8 +223,11 @@ class FocusService(
      * 手动补记已完成的专注。打开表单时生成一次 [requestId]，重复提交沿用同一个标识。
      * 已接收的写入由 [retryStorage] 重试落库。补记不恢复、结算或改动正在计时的会话。
      */
+    fun addManual(requestId: String, date: LocalDate, minutes: Int): WriteResult<FocusSession> =
+        addManual(requestId, date, minutes, null)
+
     @Synchronized
-    fun addManual(requestId: String, date: LocalDate, minutes: Int): WriteResult<FocusSession> {
+    fun addManual(requestId: String, date: LocalDate, minutes: Int, tagId: String?): WriteResult<FocusSession> {
         if (!store.isLoaded || storageState.value == FocusStorageState.CLEAR_FAILED || requestId.isBlank()) {
             return WriteResult.Error(Reason.WRITE_FAILED)
         }
@@ -227,7 +237,7 @@ class FocusService(
         sessions.firstOrNull { it.id == requestId }?.let { prior ->
             // 已保存的原请求即使在切换时区后重试，也不重算归属日或覆盖后续更正。
             val sameRequest = prior.manual && prior.status == FocusStatus.COMPLETED &&
-                prior.date == date && prior.activeSeconds == seconds
+                prior.date == date && prior.activeSeconds == seconds && prior.tagId == tagId
             return if (sameRequest) WriteResult.Ok(prior) else WriteResult.Error(Reason.WRITE_FAILED)
         }
         val submitted = clock.now().atZone(clock.zone())
@@ -240,17 +250,22 @@ class FocusService(
             activeSeconds = seconds,
             status = FocusStatus.COMPLETED,
             manual = true,
+            tagId = tagId,
         )
         store.save(entry)
         return WriteResult.Ok(entry)
     }
 
-    override fun start(presetSeconds: Int): WriteResult<FocusSession> = startSession(presetSeconds)
+    override fun start(presetSeconds: Int): WriteResult<FocusSession> = start(presetSeconds, null)
 
-    fun startFree(): WriteResult<FocusSession> = startSession(null)
+    fun start(presetSeconds: Int, tagId: String?): WriteResult<FocusSession> = startSession(presetSeconds, tagId)
+
+    fun startFree(): WriteResult<FocusSession> = startFree(null)
+
+    fun startFree(tagId: String?): WriteResult<FocusSession> = startSession(null, tagId)
 
     @Synchronized
-    private fun startSession(targetSeconds: Int?): WriteResult<FocusSession> {
+    private fun startSession(targetSeconds: Int?, tagId: String?): WriteResult<FocusSession> {
         ensureRestored()
         // 已有会话时重复开始返回同一段，便于安全重试。
         currentSession()?.let { return WriteResult.Ok(it) }
@@ -271,6 +286,7 @@ class FocusService(
             status = FocusStatus.RUNNING,
             paused = false,
             targetSeconds = targetSeconds,
+            tagId = tagId,
         )
         runningId = session.id
         lastSettledId = null
@@ -393,11 +409,11 @@ class FocusService(
     /**
      * 更正一段已结束的会话。
      *
-     * 只开放归属日与累计时长两项：
      * - 计时会话改归属日时整段平移到该日期，开始钟点保持不变，
      *   因此「归属日 = 开始时刻所在的本地日期」仍然成立。
      * - 计时会话改累计时长时，结束时刻按「开始 + 新时长」重算，暂停时间不单独还原。
-     * - 手动补记不含起止钟点，只更新归属日和整分钟时长。
+     * - 手动补记不含起止钟点，时长以整分钟为单位。
+     * - 只有明确更改标签时才替换或清空原标签。
      *
      * 运行中与已取消的会话不能更正：前者由计时流程持有，后者本就不计入合计。
      */
@@ -419,12 +435,13 @@ class FocusService(
         if (edit.date > clock.today()) {
             return WriteResult.Error(Reason.FUTURE_SESSION)
         }
+        val tagId = if (edit.changeTag) edit.tagId else existing.tagId
         if (existing.manual) {
             if (edit.activeSeconds % 60 != 0 || edit.activeSeconds / 60 !in MANUAL_FOCUS_MINUTES) {
                 return WriteResult.Error(Reason.INVALID_DURATION)
             }
             if (storageState.value == FocusStorageState.CLEAR_FAILED) return WriteResult.Error(Reason.WRITE_FAILED)
-            val updated = existing.copy(date = edit.date, activeSeconds = edit.activeSeconds)
+            val updated = existing.copy(date = edit.date, activeSeconds = edit.activeSeconds, tagId = tagId)
             if (updated != existing) store.save(updated)
             return WriteResult.Ok(updated)
         }
@@ -448,8 +465,9 @@ class FocusService(
             startedAt = startedAt,
             endedAt = endedAt,
             activeSeconds = edit.activeSeconds,
+            tagId = tagId,
         )
-        store.save(updated)
+        if (updated != existing) store.save(updated)
         return WriteResult.Ok(updated)
     }
 
@@ -493,6 +511,7 @@ class FocusService(
             try {
                 alerts?.reset()
             } finally {
+                // 平台撤回失败也不能跳过清除屏障，否则在途写入可能恢复已删除的会话。
                 store.clear()
             }
         }
@@ -554,6 +573,7 @@ class FocusService(
                     elapsedSeconds = elapsedSeconds(it, liveDuration().seconds),
                     state = if (it.paused) RunningState.PAUSED else RunningState.RUNNING,
                     targetSeconds = it.targetSeconds,
+                    tagId = it.tagId,
                 )
             },
             carryOver = carryOver,

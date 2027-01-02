@@ -67,6 +67,7 @@ internal fun FocusMonth(
     today: LocalDate,
     selectedDate: LocalDate?,
     historyDates: List<LocalDate>,
+    filtered: Boolean,
     onSelectMonth: (YearMonth) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     details: @Composable () -> Unit,
@@ -80,7 +81,7 @@ internal fun FocusMonth(
     Column(Modifier.fillMaxWidth()) {
         MonthControls(month, current, onSelectMonth)
         Box(Modifier.padding(horizontal = 8.dp)) {
-            ReviewTotal(summary.totalSeconds, summary.sessionCount, summary.activeDayCount, monthly = true)
+            ReviewTotal(summary.totalSeconds, summary.sessionCount, summary.activeDayCount, monthly = true, filtered = filtered)
         }
         Spacer(Modifier.height(8.dp))
         MonthHeatmap(month, today, selection, stats, dates, onSelectDate)

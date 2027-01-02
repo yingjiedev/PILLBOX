@@ -51,6 +51,8 @@ import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
+import com.pillbox.core.model.focus.FocusTag
+import com.pillbox.core.model.focus.FocusTagStore
 import com.pillbox.core.model.focus.FocusWeek
 import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningSession
@@ -123,7 +125,11 @@ internal fun FocusReview(
     selectedDate: LocalDate?,
     sessions: List<FocusSession>,
     running: RunningSession?,
-    onAddManual: (String, LocalDate, Int) -> String?,
+    tags: List<FocusTag>,
+    tagStore: FocusTagStore,
+    tagFilter: String?,
+    onTagFilter: (String?) -> Unit,
+    onAddManual: (String, LocalDate, Int, String?) -> String?,
     onEdit: (FocusSession) -> Unit,
     onDelete: (FocusSession) -> Unit,
     todaySection: @Composable (onViewHistory: () -> Unit) -> Unit,
@@ -166,7 +172,14 @@ internal fun FocusReview(
                 initialDate = day,
                 today = today,
                 onCancel = { adding = null },
-                onSave = onAddManual,
+                tags = tags,
+                tagStore = tagStore,
+                onSave = { id, date, minutes, tagId ->
+                    val failure = onAddManual(id, date, minutes, tagId)
+                    // 新记录不属于当前筛选时，回到全部，保证补记后可以直接核对。
+                    if (failure == null && tagFilter != null && tagFilter != tagId.orEmpty()) onTagFilter(null)
+                    failure
+                },
                 onSaved = { date ->
                     adding = null
                     if (origin == ManualOrigin.Month) {
@@ -197,9 +210,11 @@ internal fun FocusReview(
             onInfo = { showRules = true },
             modifier = Modifier.bringIntoViewRequester(heading),
         )
+        FocusTagFilter(tags, tagFilter, onTagFilter)
         val details: @Composable () -> Unit = {
             ReviewSessions(
                 sessions = sessions,
+                tags = tags,
                 running = running,
                 monthly = state.monthly,
                 firstSession = firstSession,
@@ -223,6 +238,7 @@ internal fun FocusReview(
                     state.select(it)
                     reveal = Reveal.InPlace
                 },
+                filtered = tagFilter != null,
                 details = details,
             )
         } else {
@@ -236,11 +252,13 @@ internal fun FocusReview(
                     state.select(if (it == selectedDate) null else it)
                     reveal = if (it == selectedDate) null else Reveal.InPlace
                 },
+                filtered = tagFilter != null,
                 details = details,
             )
             if (dates.isEmpty()) {
                 Text(
-                    "还没有历史记录", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+                    if (tagFilter == null) "还没有历史记录" else "这个标签下还没有记录",
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
                     color = PillboxColor.OnSurfaceMuted, style = MaterialTheme.typography.bodyMedium,
                 )
             } else {

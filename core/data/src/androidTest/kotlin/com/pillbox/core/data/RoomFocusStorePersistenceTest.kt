@@ -61,6 +61,63 @@ class RoomFocusStorePersistenceTest {
     }
 
     @Test
+    fun runningAndManualTagsSurviveReopenAndRetryAnUnconfirmedTagOnlyEdit() = runBlocking {
+        val clock = MutableClock(SampleData.at(2027, 1, 1, 0, 5), ZoneId.of("Asia/Shanghai"))
+        val timer = FakeMonotonicTimer()
+        val initial = RoomFocusStore(RoomFocusSessionStore(db))
+        val focus = FocusService(clock, initial, timer, bootCount = 3)
+        focus.awaitLoaded()
+        val running = (focus.start(60, "study") as WriteResult.Ok).value
+        val manual = (focus.addManual("m", clock.today().minusDays(1), 15, "read") as WriteResult.Ok).value
+        initial.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, initial.storageState.value)
+
+        db.close()
+        db = open()
+        val disk = RoomFocusSessionStore(db)
+        assertEquals(running, disk.runningSession())
+        assertEquals(listOf(manual), disk.sessionsOn(manual.date))
+        val store = RoomFocusStore(object : FocusSessionStore by disk {
+            var interrupt = true
+            override suspend fun upsertSession(session: FocusSession) {
+                disk.upsertSession(session)
+                if (session.tagId == "write" && interrupt) {
+                    interrupt = false
+                    error("模拟标签更正已提交但未收到确认")
+                }
+            }
+        })
+        val restored = FocusService(clock, store, timer, bootCount = 3)
+        restored.awaitLoaded()
+        val retag = FocusSessionEdit(manual.id, manual.date, manual.activeSeconds, "write", changeTag = true)
+        assertEquals(WriteResult.Ok(manual.copy(tagId = "write")), restored.updateSession(retag))
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(running, disk.runningSession())
+        repeat(2) { restored.retryStorage() }
+        store.awaitPendingWrites()
+        assertEquals(FocusStorageState.SAVED, store.storageState.value)
+        timer.advanceSeconds(60)
+        clock.advanceSeconds(60)
+        restored.flush()
+        store.awaitPendingWrites()
+
+        val finalStore = reopen()
+        val edited = FocusService(clock, finalStore, timer, bootCount = 3)
+        assertEquals(listOf(manual.copy(tagId = "write")), edited.sessionsOn(manual.date))
+        val completed = edited.sessionsOn(running.date).single()
+        assertEquals(FocusStatus.COMPLETED, completed.status)
+        assertEquals("study", completed.tagId)
+        val clearTag = FocusSessionEdit(completed.id, completed.date, completed.activeSeconds, changeTag = true)
+        assertEquals(WriteResult.Ok(completed.copy(tagId = null)), edited.updateSession(clearTag))
+        finalStore.awaitPendingWrites()
+        val rows = reopen().sessions.value.associateBy { it.id }
+        assertEquals(2, rows.size)
+        assertEquals(completed.copy(tagId = null), rows[completed.id])
+        assertEquals(manual.copy(tagId = "write"), rows[manual.id])
+    }
+
+    @Test
     fun manualEntryKeepsChosenDayAcrossZonesAndEditsWithoutInventingClockTimes() = runBlocking {
         val clock = MutableClock(SampleData.at(2028, 3, 1, 0, 10), ZoneId.of("Asia/Shanghai"))
         val leapDay = LocalDate.of(2028, 2, 29)

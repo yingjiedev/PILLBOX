@@ -175,6 +175,14 @@ data class SymptomDayEntity(
     val sleep: SleepLevel?,
 )
 
+@Entity(tableName = "focus_tags")
+data class FocusTagEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+) {
+    override fun toString(): String = "FocusTagEntity(…)"
+}
+
 @Entity(
     tableName = "focus_sessions",
     indices = [
@@ -210,6 +218,9 @@ data class FocusSessionEntity(
     /** 手动补记的 startedAt 是提交时点，归属日由用户选择，不生成计时起止钟点。 */
     @ColumnInfo(name = "manual", defaultValue = "0")
     val manual: Boolean = false,
+    /** 目录由本机管理，删除目录项后无需改写历史会话。 */
+    @ColumnInfo(name = "tag_id")
+    val tagId: String? = null,
 )
 
 /**

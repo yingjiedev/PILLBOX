@@ -3,6 +3,7 @@ package com.pillbox.core.data.storage
 import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
+import com.pillbox.core.data.db.FocusTagDao
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PillboxMigrations
 import com.pillbox.core.data.store.EndCheckStore
@@ -67,6 +68,8 @@ class PillboxStorage private constructor(
 
     val backups = com.pillbox.core.data.backup.RoomBackup(database)
 
+    val focusTags: FocusTagDao = database.focusTagDao()
+
     /** 关闭数据库；仅测试或进程退出时调用。 */
     fun close() {
         database.close()
@@ -112,6 +115,7 @@ class PillboxStorage private constructor(
                 PillboxDatabase.NAME,
             )
                 .addMigrations(*PillboxMigrations.ALL)
+                .addCallback(PillboxDatabase.SEED_FOCUS_TAGS)
                 .build()
 
             return PillboxStorage(
@@ -147,7 +151,7 @@ private class RoomBusinessDataCleaner(
         when (scope) {
             DataClearScope.MEDBOX -> dao.clearMedicationData()
             DataClearScope.PERIOD -> dao.clearPeriodData()
-            DataClearScope.FOCUS -> dao.deleteFocusSessions()
+            DataClearScope.FOCUS -> dao.clearFocusData()
             DataClearScope.ALL -> dao.clearAll()
         }
     }

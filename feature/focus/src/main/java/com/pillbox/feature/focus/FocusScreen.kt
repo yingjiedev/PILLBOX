@@ -89,6 +89,8 @@ import com.pillbox.core.model.focus.BreakState
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
+import com.pillbox.core.model.focus.FocusTag
+import com.pillbox.core.model.focus.FocusTagStore
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.FocusWeekSummary
 import com.pillbox.core.model.focus.RunningSession
@@ -113,12 +115,16 @@ fun FocusScreen(
     historyDates: List<LocalDate>,
     historyDate: LocalDate?,
     historySessions: List<FocusSession>,
-    onStart: (Int?) -> Boolean,
+    tags: List<FocusTag>,
+    tagStore: FocusTagStore,
+    tagFilter: String?,
+    onTagFilter: (String?) -> Unit,
+    onStart: (seconds: Int?, tagId: String?) -> Boolean,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onFinish: (String) -> Unit,
     onCancel: (String) -> Unit,
-    onAddManual: (requestId: String, date: LocalDate, minutes: Int) -> String?,
+    onAddManual: (requestId: String, date: LocalDate, minutes: Int, tagId: String?) -> String?,
     onEditSession: (FocusSession) -> Unit,
     onDeleteSession: (FocusSession) -> Unit,
     dailyGoal: FocusGoal,
@@ -143,7 +149,9 @@ fun FocusScreen(
         val compact = maxHeight < 590.dp || largeText
         // 短屏为页头目标和开始按钮预留空间，大字号允许页面滚动。
         val controlsHeight = if (largeText) 300.dp else (maxHeight - 280.dp).coerceIn(274.dp, 316.dp)
-        val diameter = minOf(maxWidth, 420.dp, (maxHeight - controlsHeight).coerceAtLeast(160.dp))
+        // 标签只占用待开始状态的空间。保留运行时的表盘尺寸和自由计时的拖动范围。
+        val tagSpace = if (running == null && mode == 0 && !largeText) 90.dp else 0.dp
+        val diameter = minOf(maxWidth, 420.dp, (maxHeight - controlsHeight - tagSpace).coerceAtLeast(160.dp))
         val inset = Modifier.padding(horizontal = 16.dp)
         LaunchedEffect(rest?.focusId, rest?.phase) {
             if (rest?.phase == BreakPhase.CHOICE || rest?.phase == BreakPhase.COMPLETED) {
@@ -188,9 +196,11 @@ fun FocusScreen(
                     mode = mode,
                     total = summary.totalSeconds,
                     hasGoal = dailyGoal.enabled,
-                    onStart = { seconds ->
+                    tags = tags,
+                    tagStore = tagStore,
+                    onStart = { seconds, tagId ->
                         // 只响应本次成功启动。计时刷新、恢复页面和浏览历史均保留滚动位置。
-                        if (onStart(seconds)) scope.launch { scrollState.scrollTo(0) }
+                        if (onStart(seconds, tagId)) scope.launch { scrollState.scrollTo(0) }
                     },
                 )
                 HealthKnowledgeEntry(HealthTopic.RELAX, today, modifier = inset)
@@ -198,6 +208,7 @@ fun FocusScreen(
                 RunningTimer(
                     diameter = diameter,
                     running = running,
+                    tag = tags.resolveTag(running.tagId),
                     today = today,
                     remainingSeconds = remaining,
                     onPause = { onPause(running.id) },
@@ -216,11 +227,15 @@ fun FocusScreen(
                 selectedDate = historyDate,
                 sessions = historySessions,
                 running = running,
+                tags = tags,
+                tagStore = tagStore,
+                tagFilter = tagFilter,
+                onTagFilter = onTagFilter,
                 onAddManual = onAddManual,
                 onEdit = onEditSession,
                 onDelete = onDeleteSession,
             ) { onViewHistory ->
-                Column(inset) { TodaySessionsCard(sessions, summary, onViewHistory) }
+                Column(inset) { TodaySessionsCard(sessions, summary, tags, onViewHistory) }
             }
         }
     }
@@ -290,8 +305,11 @@ private fun IdleTimer(
     mode: Int,
     total: Int,
     hasGoal: Boolean,
-    onStart: (Int?) -> Unit,
+    tags: List<FocusTag>,
+    tagStore: FocusTagStore,
+    onStart: (Int?, String?) -> Unit,
 ) {
+    var tagId by rememberSaveable { mutableStateOf<String?>(null) }
     var presetMinutes by rememberSaveable { mutableIntStateOf(DEFAULT_MINUTES) }
     var customMinutesInput by rememberSaveable { mutableStateOf("") }
     val minutes = if (mode == 0) presetMinutes else customMinutesInput.toIntOrNull()
@@ -407,9 +425,17 @@ private fun IdleTimer(
             )
         }
 
+        FocusTagPicker(
+            source = "start",
+            tags = tags,
+            store = tagStore,
+            selected = tagId,
+            modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).fillMaxWidth(),
+            onSelect = { tagId = it },
+        )
         PillboxLightButton(
             text = "开始专注",
-            onClick = { onStart(targetSeconds) },
+            onClick = { onStart(targetSeconds, tags.resolveTag(tagId)?.id) },
             enabled = valid,
             style = LightButtonStyle.Wide,
             leadingIcon = Icons.Filled.PlayArrow,
@@ -459,6 +485,7 @@ private fun MinuteOption(
 private fun RunningTimer(
     diameter: Dp,
     running: RunningSession,
+    tag: FocusTag?,
     today: LocalDate,
     remainingSeconds: Int?,
     onPause: () -> Unit,
@@ -497,6 +524,7 @@ private fun RunningTimer(
         if (largeText) {
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = PillboxColor.OnSurfaceVariant)
         }
+        if (tag != null) SessionTagLabel(tag, "tag-running-${running.id}")
 
         BoxWithConstraints(Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).fillMaxWidth()) {
             val buttonWidth = with(LocalDensity.current) { 16.sp.toDp() * 5 + 24.dp }

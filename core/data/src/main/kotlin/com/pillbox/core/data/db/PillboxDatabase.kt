@@ -6,6 +6,9 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+internal const val INSERT_DEFAULT_FOCUS_TAGS =
+    "INSERT INTO focus_tags (id, name) VALUES ('reading', '阅读'), ('study', '学习'), ('work', '工作')"
+
 /**
  * 本机健康记录数据库。
  *
@@ -29,6 +32,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EndCheckDeferralEntity::class,
         SymptomDayEntity::class,
         FocusSessionEntity::class,
+        FocusTagEntity::class,
         AppSettingsEntity::class,
     ],
     version = PillboxDatabase.VERSION,
@@ -55,16 +59,25 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     abstract fun focusSessionDao(): FocusSessionDao
 
+    abstract fun focusTagDao(): FocusTagDao
+
     abstract fun settingsDao(): SettingsDao
 
     abstract fun maintenanceDao(): MaintenanceDao
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 10
+        const val VERSION: Int = 11
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
+
+        /** 仅首次建库写入。再次打开空目录仍为空，尊重用户删除全部标签的选择。 */
+        val SEED_FOCUS_TAGS: RoomDatabase.Callback = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(INSERT_DEFAULT_FOCUS_TAGS)
+            }
+        }
     }
 }
 
@@ -177,9 +190,21 @@ object PillboxMigrations {
         }
     }
 
+    /**
+     * 旧记录没有标签，保留原有计时和补记数据。升级失败可在原库上重试。
+     * v10 无法读取升级后的库，需保留原库并使用兼容 v11 的构建回退。
+     */
+    val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE focus_sessions ADD COLUMN tag_id TEXT")
+            db.execSQL("CREATE TABLE focus_tags (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+            db.execSQL(INSERT_DEFAULT_FOCUS_TAGS)
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-        MIGRATION_8_9, MIGRATION_9_10,
+        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
     )
 }

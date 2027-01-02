@@ -214,6 +214,25 @@ interface SymptomDayDao {
 }
 
 @Dao
+abstract class FocusTagDao {
+    @Query("SELECT * FROM focus_tags ORDER BY rowid")
+    abstract suspend fun all(): List<FocusTagEntity>
+
+    @Query("DELETE FROM focus_tags")
+    protected abstract suspend fun deleteAll()
+
+    @Insert
+    protected abstract suspend fun insertAll(tags: List<FocusTagEntity>)
+
+    /** 允许空目录。若标识重复或写入中断，保留此前的完整目录。 */
+    @Transaction
+    open suspend fun replaceAll(tags: List<FocusTagEntity>) {
+        deleteAll()
+        if (tags.isNotEmpty()) insertAll(tags)
+    }
+}
+
+@Dao
 interface FocusSessionDao {
 
     @Query("SELECT * FROM focus_sessions WHERE date = :date ORDER BY started_at")
@@ -308,6 +327,20 @@ interface MaintenanceDao {
     @Query("DELETE FROM focus_sessions")
     suspend fun deleteFocusSessions()
 
+    @Query("DELETE FROM focus_tags")
+    suspend fun deleteFocusTags()
+
+    @Query(INSERT_DEFAULT_FOCUS_TAGS)
+    suspend fun insertDefaultFocusTags()
+
+    /** 清除模块时重置目录。清理队列里迟到的会话写入时仅调用 deleteFocusSessions。 */
+    @Transaction
+    suspend fun clearFocusData() {
+        deleteFocusSessions()
+        deleteFocusTags()
+        insertDefaultFocusTags()
+    }
+
     @Query("DELETE FROM symptom_days")
     suspend fun deleteSymptomDays()
 
@@ -354,7 +387,7 @@ interface MaintenanceDao {
     suspend fun clearAll() {
         deleteNotTakenMarks()
         deleteMedicationLogs()
-        deleteFocusSessions()
+        clearFocusData()
         clearPeriodData()
         deleteBoards()
         deleteSettings()

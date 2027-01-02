@@ -64,6 +64,7 @@ internal fun ReviewWeek(
     selected: LocalDate?,
     onWeek: (LocalDate) -> Unit,
     onSelect: (LocalDate) -> Unit,
+    filtered: Boolean,
     details: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -88,7 +89,7 @@ internal fun ReviewWeek(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下一周")
             }
         }
-        ReviewTotal(week.totalSeconds, week.sessionCount, week.days.count { it.sessionCount > 0 }, monthly = false)
+        ReviewTotal(week.totalSeconds, week.sessionCount, week.days.count { it.sessionCount > 0 }, monthly = false, filtered = filtered)
         val maximum = week.days.maxOfOrNull { it.totalSeconds } ?: 0
         val divider = PillboxColor.OnSurfaceMuted.copy(alpha = .16f)
         HorizontalDivider(color = divider)
@@ -115,10 +116,15 @@ internal fun ReviewWeek(
 }
 
 @Composable
-internal fun ReviewTotal(seconds: Int, sessions: Int, days: Int, monthly: Boolean) {
+internal fun ReviewTotal(seconds: Int, sessions: Int, days: Int, monthly: Boolean, filtered: Boolean) {
     if (sessions == 0) {
         Text(
-            if (monthly) "这个月还没有完成的专注记录。" else "这一周还没有完成的专注记录。",
+            when {
+                filtered && monthly -> "这个月没有符合筛选条件的已完成记录。"
+                filtered -> "这一周没有符合筛选条件的已完成记录。"
+                monthly -> "这个月还没有完成的专注记录。"
+                else -> "这一周还没有完成的专注记录。"
+            },
             modifier = Modifier.padding(vertical = 14.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = PillboxColor.OnSurfaceVariant,

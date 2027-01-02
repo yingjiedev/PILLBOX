@@ -3,6 +3,7 @@ package com.pillbox.core.data.backup
 import com.pillbox.core.data.db.BleedingPeriodEntity
 import com.pillbox.core.data.db.BoardEntity
 import com.pillbox.core.data.db.FocusSessionEntity
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.MedicationLogEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.SymptomDayEntity
@@ -11,6 +12,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.TreeMap
+import java.util.UUID
 
 /** 备份中可逐条处理的记录数与归属日范围。无记录时首尾日期均为空。 */
 data class BackupRange(val count: Int, val first: LocalDate?, val last: LocalDate?)
@@ -34,12 +37,14 @@ data class BackupPreview(
     val medicationWarning: String?,
     val addedCount: Int,
     val skippedCount: Int,
+    /** 目录项不属于按日期统计的专注记录。 */
+    val addedFocusTags: Int = 0,
 ) {
     override fun toString(): String = "BackupPreview(…)"
 }
 
 internal fun planBackup(local: BackupSnapshot, backup: BackupSnapshot, useBackup: Set<String>) =
-    BackupMerge(local, backup, useBackup).plan()
+    BackupMerge(local.withoutMissingTags(), backup.withoutMissingTags(), useBackup).plan()
 
 fun previewBackup(local: BackupSnapshot, backup: BackupSnapshot): BackupPreview =
     planBackup(local, backup, emptySet()).first
@@ -96,12 +101,15 @@ private class BackupMerge(
             medicationWarning = warning,
             addedCount = added,
             skippedCount = medication.count + period.count + focus.count - added,
+            addedFocusTags = result.focusTags.size - local.focusTags.size,
         ) to result
     }
 
     private fun combine(medication: BackupSnapshot): BackupSnapshot {
         // 即使尚未记录，用户主动设置过的提醒、显示顺序和提示偏好也优先保留。
-        val pristine = local == BackupSnapshot()
+        // 新库已有默认标签，仍应允许首次迁移提醒和卡片设置。
+        val pristine = local.copy(focusTags = emptyList()) == BackupSnapshot()
+        val tags = mergeFocusTags(local.focusTags, backup.focusTags)
         val periods = mergeRows(
             local.periods, backup.periods, { it.id }, { it.startDate }, "period", "出血区间",
         ) { it.description() }
@@ -137,13 +145,8 @@ private class BackupMerge(
             preferences = if (pristine) backup.preferences else local.preferences,
             threshold = threshold,
             deferrals = deferrals,
-            sessions = mergeRows(
-                local.sessions, backup.sessions, { it.id }, { it.date }, "focus", "专注记录",
-                // 同一补记仅提交时点或设备偏移不同，保留本机元数据，不展示两份相同的选择。
-                same = { a, b ->
-                    if (a.manual && b.manual) a.date == b.date && a.activeSeconds == b.activeSeconds else a == b
-                },
-            ) { it.description() },
+            sessions = mergeSessions(tags.incomingIds),
+            focusTags = tags.directory,
             settings = (if (pristine) backup.settings else local.settings).copy(
                 // 药板指针随药盒内容迁移。锁屏详情始终遵从本机选择。
                 currentBoardId = medication.settings.currentBoardId,
@@ -151,6 +154,24 @@ private class BackupMerge(
             ),
             cards = if (pristine) backup.cards else local.cards,
         )
+    }
+
+    private fun mergeSessions(incomingIds: Map<String, String>): List<FocusSessionEntity> {
+        val result = local.sessions.associateByTo(linkedMapOf()) { it.id }
+        for (row in backup.sessions) {
+            val old = result[row.id]
+            // V1/V2 没有标签信息。仅恢复日期或时长也不能抹掉本机已设置的标签。
+            val tag = if (backup.focusTags.isEmpty()) old?.tagId else row.tagId?.let { incomingIds.getValue(it) }
+            val incoming = row.copy(tagId = tag)
+            val field = if (old != null && old.tagId != tag) "专注记录（标签不同）" else "专注记录"
+            result[row.id] = pick("focus:${row.id}", row.date, field, old, incoming, same = { a, b ->
+                // 同一补记仅提交时点或设备偏移不同，保留本机元数据。
+                if (a.manual && b.manual) {
+                    a.date == b.date && a.activeSeconds == b.activeSeconds && a.tagId == b.tagId
+                } else a == b
+            }) { it.description() }
+        }
+        return result.values.toList()
     }
 
     private fun <T : Any, K> mergeRows(
@@ -265,6 +286,37 @@ private class BackupMerge(
     }
 }
 
+private class MergedTags(val directory: List<FocusTagEntity>, val incomingIds: Map<String, String>)
+
+/** 名称为用户可见的唯一键。复用同名项，保留本地目录，只为传入的同标识异名项分配新标识。 */
+private fun mergeFocusTags(local: List<FocusTagEntity>, incoming: List<FocusTagEntity>): MergedTags {
+    val directory = local.associateByTo(linkedMapOf()) { it.id }
+    val names = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)
+    local.forEach { names[it.name] = it.id }
+    val reserved = incoming.mapTo(hashSetOf()) { it.id }
+    val ids = hashMapOf<String, String>()
+    for (tag in incoming.sortedBy { it.id }) {
+        val reused = names[tag.name]
+        if (reused != null) {
+            ids[tag.id] = reused
+            continue
+        }
+        var id = tag.id
+        var attempt = 0
+        if (id in directory) {
+            // 预览与提交稳定，不把私人名称编码到新标识中。避开其他待导入标签的原标识。
+            do {
+                val key = "pillbox:focus-tag:${tag.id}:${attempt++}"
+                id = UUID.nameUUIDFromBytes(key.encodeToByteArray()).toString()
+            } while (id in reserved || id in directory)
+        }
+        directory[id] = tag.copy(id = id)
+        names[tag.name] = id
+        ids[tag.id] = id
+    }
+    return MergedTags(directory.values.toList(), ids)
+}
+
 private class MedicationDay(val taken: MedicationLogEntity?, val mark: NotTakenMarkEntity?) {
     fun description(): String = taken?.let { "已服用 · " + it.takenAt.atSavedOffset(it.offsetMinutes) } ?: "未服用"
 }
@@ -284,12 +336,13 @@ private fun Instant.atSavedOffset(minutes: Int): String =
     atOffset(ZoneOffset.ofTotalSeconds(minutes * 60)).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME).replace('T', ' ')
 
 private fun FocusSessionEntity.description(): String {
-    if (manual) return "手动补记 · $date · ${activeSeconds / 60} 分钟"
+    val label = if (tagId == null) "" else " · 已设标签"
+    if (manual) return "手动补记 · $date · ${activeSeconds / 60} 分钟$label"
     val statusLabel = if (status == FocusStatus.COMPLETED) "已完成" else "已取消"
     val goal = targetSeconds?.let { "目标 ${it.duration()}" } ?: "自由计时"
     val start = startedAt.atSavedOffset(offsetMinutes)
     val end = requireNotNull(endedAt).atSavedOffset(offsetMinutes)
-    return "$statusLabel · ${activeSeconds.duration()} · $goal\n$start 至 $end"
+    return "$statusLabel · ${activeSeconds.duration()} · $goal$label\n$start 至 $end"
 }
 
 private fun Int.duration(): String = "${this / 60}分${this % 60}秒"

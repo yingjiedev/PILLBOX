@@ -8,6 +8,7 @@ import com.pillbox.core.data.db.CommonSymptomEntity
 import com.pillbox.core.data.db.CommonSymptomPreferenceEntity
 import com.pillbox.core.data.db.EndCheckDeferralEntity
 import com.pillbox.core.data.db.FocusSessionEntity
+import com.pillbox.core.data.db.FocusTagEntity
 import com.pillbox.core.data.db.MedicationLogEntity
 import com.pillbox.core.data.db.NotTakenMarkEntity
 import com.pillbox.core.data.db.PrivateNoteEntity
@@ -42,6 +43,73 @@ class BackupMergeTest {
     private val session = FocusSessionEntity(
         "timer", date, start, 480, start.plusSeconds(300), 280, FocusStatus.COMPLETED, targetSeconds = 1500,
     )
+
+    @Test
+    fun directoryCollisionsKeepLocalHistoryAndRemapOnlyIncomingSessionsOnce() {
+        val reading = FocusTagEntity("reading", "Read")
+        val work = FocusTagEntity("work", "本机工作")
+        val other = FocusTagEntity("study", "READ")
+        val conflicting = FocusTagEntity("work", "备份练习")
+        val local = BackupSnapshot(
+            focusTags = listOf(reading, work),
+            sessions = listOf(session.copy(tagId = work.id)),
+        )
+        val backup = BackupSnapshot(
+            focusTags = listOf(conflicting, other),
+            sessions = listOf(session.copy(id = "a", tagId = other.id), session.copy(id = "b", tagId = conflicting.id)),
+        )
+        val preview = previewBackup(local, backup)
+        assertTrue(preview.conflicts.isEmpty())
+        assertEquals(2, preview.addedCount)
+        assertEquals(1, preview.addedFocusTags)
+        val saved = mergeBackup(local, backup)
+        val assigned = saved.focusTags.single { it.name == conflicting.name }.id
+        assertNotEquals(work.id, assigned)
+        assertEquals(listOf(reading, work), saved.focusTags.take(2))
+        assertEquals(listOf(work.id, reading.id, assigned), saved.sessions.map { it.tagId })
+        assertEquals(saved, mergeBackup(local, backup.copy(focusTags = backup.focusTags.reversed())))
+        assertEquals(saved, mergeBackup(saved, backup))
+        assertEquals(0, previewBackup(saved, backup).addedFocusTags)
+    }
+
+    @Test
+    fun manualTagConflictIsPrivateAndOldBackupsPreserveExistingClassification() {
+        val localTag = FocusTagEntity("reading", "本机自定义")
+        val remoteTag = FocusTagEntity("study", "备份自定义")
+        val manual = session.copy(manual = true, activeSeconds = 600, targetSeconds = null, endedAt = null)
+        val local = BackupSnapshot(focusTags = listOf(localTag), sessions = listOf(manual.copy(tagId = localTag.id)))
+        val backup = BackupSnapshot(focusTags = listOf(remoteTag), sessions = listOf(manual.copy(tagId = remoteTag.id)))
+        val conflict = previewBackup(local, backup).conflicts.single()
+        assertTrue(conflict.field.contains("标签不同"))
+        val shown = conflict.field + conflict.localValue + conflict.backupValue
+        assertFalse(shown.contains(localTag.name))
+        assertFalse(shown.contains(remoteTag.name))
+        assertEquals(local.sessions, mergeBackup(local, backup).sessions)
+        val selected = mergeBackup(local, backup, setOf(conflict.id))
+        assertEquals(backup.sessions, selected.sessions)
+        assertEquals(listOf(localTag, remoteTag), selected.focusTags)
+        assertTrue(previewBackup(selected, backup).conflicts.isEmpty())
+        val old = BackupSnapshot(sessions = listOf(manual.copy(activeSeconds = 900)))
+        val accepted = mergeBackup(local, old, setOf(previewBackup(local, old).conflicts.single().id))
+        assertEquals(local.focusTags, accepted.focusTags)
+        assertEquals(listOf(manual.copy(activeSeconds = 900, tagId = localTag.id)), accepted.sessions)
+    }
+
+    @Test
+    fun preinstalledTagsDoNotBlockFirstRestoreOrReattachMissingSourceIds() {
+        val preset = FocusTagEntity("reading", "阅读")
+        val local = BackupSnapshot(focusTags = listOf(preset))
+        val backup = BackupSnapshot(
+            cards = "FOCUS", threshold = 5,
+            sessions = listOf(session.copy(tagId = "reading")),
+        )
+        val saved = mergeBackup(local, backup)
+        assertEquals(local.focusTags, saved.focusTags)
+        assertEquals(listOf(session), saved.sessions)
+        assertEquals(backup.cards, saved.cards)
+        assertEquals(5, saved.threshold)
+        assertEquals(saved, mergeBackup(saved, backup))
+    }
 
     @Test
     fun pristineImportKeepsScheduleButNeverEnablesLockScreenDetails() {

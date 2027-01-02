@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.RestoreDraft
@@ -353,6 +354,8 @@ class BackupScreenTest {
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
             .assert(hasSetTextAction()).performTextReplacement(text)
+        // 完成本次输入再滚动到下一项，避免软键盘展开时将下一项推出视口。
+        closeSoftKeyboard()
     }
 
     private fun requestExport() {
