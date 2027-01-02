@@ -42,6 +42,7 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
 import com.pillbox.core.model.today.TodayOverview
+import com.pillbox.core.model.today.YesterdayPrompt
 import java.time.LocalDate
 
 private enum class DatePickerMode { BROWSE, BACKFILL }
@@ -60,6 +61,8 @@ fun TodayScreen(
     nextReminder: LocalDate?,
     onOpenReminder: () -> Unit,
     onOpenPillDate: (LocalDate) -> Unit,
+    onViewYesterday: (YesterdayPrompt) -> Unit,
+    onIgnoreYesterday: (YesterdayPrompt) -> Unit,
     onOpenPeriod: () -> Unit,
     onQuickPeriod: (LocalDate, PeriodSection) -> Unit,
     medicationError: String?,
@@ -107,6 +110,9 @@ fun TodayScreen(
                                     if (configured) onOpenMedbox else onCreateBoard, reminderWarning, nextReminder, onOpenReminder,
                                     onOpenRecord = { onOpenPillDate(today) },
                                 )
+                                overview.yesterdayPrompt?.let { prompt ->
+                                    YesterdayHint(prompt.date, { onViewYesterday(prompt) }, { onIgnoreYesterday(prompt) })
+                                }
                                 medicationError?.let {
                                     Text(
                                         it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -140,7 +146,7 @@ fun TodayScreen(
                 }
             }
             if (pillReady) {
-                overview.medication.backfillDate?.let { Backfill(it, onOpenPillDate) }
+                overview.backfillDate?.let { Backfill(it, onOpenPillDate) }
                 overview.thumbnail?.let { BoardProgress(it, onOpenMedbox) }
             }
             if (focusReady) FocusDetails(overview.focus, overview.focusWeek)

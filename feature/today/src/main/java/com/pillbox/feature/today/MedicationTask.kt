@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -229,6 +231,28 @@ private fun TakenDose(dose: MedicationOverview.Scheduled) {
             dose.takenLabel(), Modifier.width(IntrinsicSize.Max),
             style = MaterialTheme.typography.bodyMedium, color = PillboxColor.JournalInk,
         )
+    }
+}
+
+@Composable
+internal fun YesterdayHint(date: LocalDate, onView: () -> Unit, onIgnore: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onView)
+                .clearAndSetSemantics { contentDescription = "昨天未记录，$date，查看" }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "昨天未记录", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                color = PillboxColor.OnSurfaceVariant,
+            )
+            Text("查看", style = MaterialTheme.typography.labelLarge, color = PillboxColor.JournalRose)
+        }
+        IconButton(onClick = onIgnore, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.Close, "忽略昨天的提示", Modifier.size(18.dp), tint = PillboxColor.OnSurfaceVariant)
+        }
     }
 }
 

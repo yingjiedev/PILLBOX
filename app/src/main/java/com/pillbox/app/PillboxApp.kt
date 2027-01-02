@@ -77,6 +77,8 @@ import com.pillbox.core.model.medbox.PillBoard
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.today.TodayOverview
+import com.pillbox.core.model.today.yesterdayReview
+import com.pillbox.core.model.today.yesterdayTarget
 import com.pillbox.feature.focus.DeleteSessionDialog
 import com.pillbox.feature.focus.FocusScreen
 import com.pillbox.feature.focus.rememberFocusReviewState
@@ -307,7 +309,7 @@ fun PillboxApp(
                                 period = period,
                                 focus = focus,
                                 focusReady = focusReady,
-                                pillReady = pillState.isLoaded,
+                                pillState = pillState,
                                 periodReady = periodState.isLoaded,
                                 today = today,
                                 reminderWarning = reminderState?.warning,
@@ -551,7 +553,7 @@ private fun TodayDestination(
     period: PeriodModule,
     focus: FocusModule,
     focusReady: Boolean,
-    pillReady: Boolean,
+    pillState: StorageState,
     periodReady: Boolean,
     today: LocalDate,
     reminderWarning: String?,
@@ -569,7 +571,10 @@ private fun TodayDestination(
         combine(pillbox.version, period.version, focus.version) { p, s, f -> p + s + f }
     }.collectAsState(0)
 
-    val overview = remember(revision, today, focusReady, pillReady, periodReady) {
+    val context = LocalContext.current.applicationContext
+    val preferences = remember(context) { context.getSharedPreferences(YESTERDAY_PREFS, 0) }
+    var ignoredKey by remember(preferences, today) { mutableStateOf(preferences.getString("ignored", null)) }
+    val overview = remember(revision, today, focusReady, pillState, periodReady, ignoredKey) {
         TodayOverview.of(
             medication = pillbox.summaryOn(today),
             period = period.todaySummary(),
@@ -577,6 +582,7 @@ private fun TodayDestination(
             thumbnail = pillbox.thumbnail(today),
             // 自动结算也发出写入信号，今日页留在前台即可更新日、周统计。
             focusWeek = focus.weekSummary(today),
+            yesterdayReview = pillbox.yesterdayReview(today, ignoredKey),
         )
     }
 
@@ -597,7 +603,7 @@ private fun TodayDestination(
         onMarkTaken = { saveMedication { pillbox.markTaken(today) } },
         onUndo = { saveMedication { pillbox.undo(today) } },
         focusReady = focusReady,
-        pillReady = pillReady,
+        pillReady = pillState.isLoaded,
         periodReady = periodReady,
         onStartFocus = {
             if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
@@ -608,6 +614,15 @@ private fun TodayDestination(
         onOpenReminder = onOpenReminder,
         onOpenMedbox = onOpenMedbox,
         onOpenPillDate = onOpenPillDate,
+        onViewYesterday = { prompt ->
+            pillbox.yesterdayTarget(prompt, clock.today(), ignoredKey)?.let(onOpenPillDate)
+        },
+        onIgnoreYesterday = { prompt ->
+            if (pillbox.yesterdayTarget(prompt, clock.today(), ignoredKey) != null) {
+                preferences.edit().putString("ignored", prompt.ignoreKey).apply()
+                ignoredKey = prompt.ignoreKey
+            }
+        },
         onOpenPeriod = onOpenPeriod,
         onQuickPeriod = onQuickPeriod,
         onOpenFocus = onOpenFocus,
