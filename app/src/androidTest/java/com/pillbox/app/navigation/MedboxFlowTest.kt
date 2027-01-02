@@ -1,5 +1,7 @@
 package com.pillbox.app.navigation
 
+import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
@@ -10,11 +12,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,6 +29,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
 import com.pillbox.core.designsystem.theme.PillboxTheme
@@ -35,6 +40,7 @@ import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.testing.InMemoryFocusStore
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -163,6 +169,108 @@ class MedboxFlowTest {
         compose.onNodeWithContentDescription("第 2 粒，2027-01-01，活性片，已服用，实际时间 2026-12-31 23:50")
             .assertExists()
         assertEquals(LocalDate.parse("2027-01-01"), store.records.value.logs.single().date)
+    }
+
+    @Test
+    fun boardCorrectionPreviewsAndSavesWithoutMovingHistory() {
+        checkBoardCorrection(narrow = false)
+    }
+
+    @Test
+    fun narrowBoardCorrectionRejectsConflictsAndCancels() {
+        checkBoardCorrection(narrow = true)
+    }
+
+    private fun checkBoardCorrection(narrow: Boolean) {
+        launchAt("2027-01-02T02:00:00Z", startingIndex = 2, narrow = narrow)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
+        val before = store.records.value
+        val board = before.boards.single()
+        assertEquals(LocalDate.of(2027, 1, 1), board.startDate)
+        assertEquals(LocalDate.of(2027, 1, 2), before.logs.single().date)
+
+        val entry = compose.onNodeWithText("更正药板")
+        entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureCorrection("entry", narrow)
+        entry.performClick()
+        compose.onNodeWithContentDescription("第 2 粒，活性片").assertIsSelected()
+        val save = compose.onNodeWithText("保存更正")
+        save.assertIsNotEnabled()
+
+        // 更改首日会使打卡记录落到药板之外，必须先解决冲突。
+        compose.onNodeWithContentDescription("修改首日").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNode(hasSetTextAction() and hasText("药板首日")).performTextReplacement("2027-01-03")
+        tap("选用")
+        compose.onNodeWithText("已有记录不在更正后的药板内，请调整首日或粒序。")
+            .performScrollTo().assertIsDisplayed()
+        save.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        captureCorrection("invalid", narrow)
+        assertEquals(before, store.records.value)
+        compose.onNodeWithContentDescription("返回药盒").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        entry.performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+
+        entry.performClick()
+        compose.onNodeWithText("1月2日 · 今天").assertExists()
+        compose.onNodeWithContentDescription("第 3 粒，活性片").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick().assertIsSelected()
+        compose.onNodeWithText("2026年12月31日").assertExists()
+        compose.onNodeWithText("1月27日").assertExists()
+        compose.onNodeWithText("1月2日  第2粒 → 第3粒").assertExists()
+        captureCorrection("preview", narrow)
+        save.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("核对已有记录").assertIsDisplayed()
+        tap("返回核对")
+        assertEquals(before, store.records.value)
+
+        // 更换参照日不应意外重置已选的新药板首日。
+        compose.onNodeWithContentDescription("修改对应日期").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNode(hasSetTextAction() and hasText("对应日期")).performTextReplacement("2027-01-01")
+        tap("选用")
+        compose.onNodeWithContentDescription("第 2 粒，活性片").assertIsSelected()
+        compose.onNodeWithText("2026年12月31日").assertExists()
+        save.performScrollTo().performClick()
+        tap("确认更正")
+        compose.onNodeWithContentDescription("第 3 粒，2027-01-02，活性片，已服用", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        captureCorrection("result", narrow)
+        val corrected = board.copy(startDate = LocalDate.of(2026, 12, 31))
+        assertEquals(before.copy(boards = listOf(corrected)), store.records.value)
+    }
+
+    /** 显式启用后才截取合成记录，等待弹窗动画结束和相邻帧稳定。 */
+    private fun captureCorrection(name: String, narrow: Boolean) {
+        if (InstrumentationRegistry.getArguments().getString("captureCorrection") != "true") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(600)
+        val automation = instrumentation.uiAutomation
+        var frame = checkNotNull(automation.takeScreenshot())
+        try {
+            repeat(16) {
+                SystemClock.sleep(150)
+                val next = checkNotNull(automation.takeScreenshot())
+                val stable = frame.sameAs(next)
+                frame.recycle()
+                frame = next
+                if (stable) {
+                    val dir = File(instrumentation.targetContext.filesDir, "correction-qa").apply { mkdirs() }
+                    val prefix = if (narrow) "narrow-" else ""
+                    File(dir, "$prefix$name.png").outputStream().use { output ->
+                        check(frame.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                    return
+                }
+            }
+            error("截图未稳定：$name")
+        } finally {
+            frame.recycle()
+        }
     }
 
     @Test
