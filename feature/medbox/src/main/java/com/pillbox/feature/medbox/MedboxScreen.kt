@@ -93,6 +93,8 @@ fun MedboxScreen(
     }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
     var endingBoard by rememberSaveable { mutableStateOf<String?>(null) }
+    var continuityBoard by rememberSaveable { mutableStateOf<String?>(null) }
+    var continuityError by remember(board?.id) { mutableStateOf<String?>(null) }
     var showReminderSheet by rememberSaveable { mutableStateOf(false) }
     val reminderBell: (@Composable () -> Unit)? = if (reminder == null) null else {
         {
@@ -279,6 +281,13 @@ fun MedboxScreen(
                     ) { Text("备药提醒") }
                 }
                 TextButton(
+                    onClick = {
+                        continuityError = null
+                        continuityBoard = board.id
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(if (view.continuous) "自动接续下一板 · 已开启" else "自动接续下一板 · 已关闭") }
+                TextButton(
                     onClick = { endingBoard = board.id },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("结束记录计划") }
@@ -352,6 +361,13 @@ fun MedboxScreen(
         }
     }
 
+    if (board != null && board.id == continuityBoard && view.isCurrent && board.lastPlannedDate == null) {
+        ContinuousBoardSheet(
+            board = board, enabled = view.continuous, error = continuityError,
+            onEnabledChange = { continuityError = module.setContinuous(board.id, it).errorText() },
+            onDismiss = { continuityBoard = null },
+        )
+    }
     if (board != null && board.id == endingBoard && view.isCurrent && board.lastPlannedDate == null) {
         EndPlanScreen(board, today, module, reminder, onDismiss = { endingBoard = null }) {
             endingBoard = null

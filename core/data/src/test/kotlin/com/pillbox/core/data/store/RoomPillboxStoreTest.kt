@@ -107,6 +107,81 @@ class RoomPillboxStoreTest {
     }
 
     @Test
+    fun cancellationCannotRemoveHistoryCurrentOrMoreThanOneSuccessor() = runTest {
+        val old = board.copy(id = "history", startDate = board.startDate.minusDays(28))
+        val next = board.copy(id = "next", startDate = board.endDate.plusDays(1))
+        val another = next.copy(id = "another", startDate = next.endDate.plusDays(1))
+        val boards = FakeBoardStore(listOf(old, board, next), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        val original = store.records.value
+        val cancelled = original.copy(boards = listOf(old, board))
+        assertFalse(store.save(original.copy(boards = listOf(board, next))))
+        assertFalse(store.save(original.copy(boards = listOf(old, next), currentBoardId = next.id)))
+        assertFalse(store.save(cancelled.copy(currentBoardId = old.id)))
+        assertFalse(store.save(cancelled.copy(logs = emptyList())))
+        assertEquals(original, store.records.value)
+
+        val ambiguous = original.copy(boards = original.boards + another)
+        assertTrue(store.save(ambiguous))
+        store.awaitPendingWrites()
+        assertFalse(store.save(original))
+        assertFalse(store.save(cancelled))
+        assertEquals(ambiguous, store.records.value)
+        assertEquals(ambiguous.boards, boards.boards)
+        assertEquals(listOf(log), logs.logs.values.toList())
+    }
+
+    @Test
+    fun cancelledBoardCannotHaveLogsInMemoryOrOnDiskAtCommit() = runTest {
+        val next = board.copy(id = "next", startDate = board.endDate.plusDays(1))
+        val boards = FakeBoardStore(listOf(board, next), board.id)
+        val logs = FakeLogStore(listOf(log))
+        val store = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        val original = store.records.value
+        val cancelled = original.copy(boards = listOf(board))
+        val late = log.copy(id = "late", boardId = next.id, date = next.startDate)
+        logs.upsertLog(late)
+        assertTrue(store.save(cancelled))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(original.boards, boards.boards)
+        assertEquals(late, logs.logs[late.id])
+        val reopened = RoomPillboxStore(boards, logs, FakeSettingsStore(settings), {}, backgroundScope)
+        reopened.awaitLoaded()
+        assertFalse(reopened.save(cancelled))
+        assertFalse(reopened.save(cancelled.copy(logs = listOf(log, late))))
+        assertEquals(original.copy(logs = listOf(log, late)), reopened.records.value)
+    }
+
+    @Test
+    fun deletionMustMatchOneRowAndRetriesDoNotRemoveTheReplacement() = runTest {
+        val next = board.copy(id = "next", startDate = board.endDate.plusDays(1))
+        val boards = FakeBoardStore(listOf(board, next), board.id)
+        var refusals = 1
+        val disk = object : PillBoardStore by boards {
+            override suspend fun deletePlannedBoard(currentBoardId: String, boardId: String): Boolean =
+                refusals-- <= 0 && boards.deletePlannedBoard(currentBoardId, boardId)
+        }
+        val store = RoomPillboxStore(disk, FakeLogStore(listOf(log)), FakeSettingsStore(settings), {}, backgroundScope)
+        store.awaitLoaded()
+        val cancelled = store.records.value.copy(boards = listOf(board))
+        assertTrue(store.save(cancelled))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(listOf(board, next), boards.boards)
+        val replacement = next.copy(id = "replacement")
+        assertTrue(store.save(cancelled.copy(boards = listOf(board, replacement))))
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(listOf(board, replacement), boards.boards)
+        assertEquals(board.id, boards.currentId)
+    }
+
+    @Test
     fun clearDropsQueuedWritesAndResetsSnapshot() = runTest {
         val boards = FakeBoardStore(listOf(board), board.id)
         val logs = FakeLogStore(listOf(log))
@@ -303,6 +378,12 @@ class RoomPillboxStoreTest {
 
         override suspend fun setCurrentBoard(boardId: String) {
             currentId = boardId
+        }
+
+        override suspend fun deletePlannedBoard(currentBoardId: String, boardId: String): Boolean {
+            val current = currentBoard() ?: return false
+            val next = boards.singleOrNull { it.startDate > current.startDate } ?: return false
+            return current.id == currentBoardId && next.id == boardId && boards.remove(next)
         }
     }
 

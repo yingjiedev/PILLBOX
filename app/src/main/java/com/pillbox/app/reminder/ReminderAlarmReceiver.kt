@@ -68,6 +68,8 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         app.pillbox.awaitLoaded()
         if (!app.pillbox.storageState.value.isLoaded) return
         ReminderNotifier.deliverWithPrivacy(app.storage.privacySettings::settings, post)
+        // 先核对原排期并投递，随后落盘接续指针，避免重排撤掉刚刚到期的闹钟。
+        app.pillbox.rollContinuous()
     }
 
     private fun postCurrentReminder(

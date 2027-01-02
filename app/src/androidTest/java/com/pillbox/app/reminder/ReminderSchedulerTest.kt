@@ -65,6 +65,55 @@ class ReminderSchedulerTest {
     }
 
     @Test
+    fun continuousBoardHasAnAlarmBeforeOpeningTheAppOnItsFirstDay() {
+        val store = InMemoryPillboxStore()
+        val module = PillboxService(clock, store)
+        module.createBoard(fixtureDay, 28, continuous = true)
+        module.updateReminder(true, LocalTime.of(20, 0))
+        val current = store.records.value.boards.first()
+        val next = store.records.value.boards.last()
+        val tomorrow = next.startDate
+        val day = tomorrow.toEpochDay()
+        fun pending() = PendingIntent.getBroadcast(
+            context, day.toInt(), Intent(context, ReminderAlarmReceiver::class.java).apply {
+                action = ReminderIntents.ACTION_ALARM
+                data = ReminderIntents.alarmUri(day)
+            }, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            val plan = checkNotNull(module.reminderPlan(fixtureDay, fixtureDay.plusDays(6)))
+            assertEquals(current.id, plan.boardIdsByDate[fixtureDay])
+            assertEquals(next.id, plan.boardIdsByDate[tomorrow])
+            scheduler.schedule(plan)
+            assertNotNull(pending())
+            module.setContinuous(current.id, false)
+            scheduler.schedule(checkNotNull(module.reminderPlan(fixtureDay, fixtureDay.plusDays(6))))
+            assertNull(pending())
+            assertEquals(setOf(fixtureDay.toEpochDay()), state.scheduledDates())
+            module.setContinuous(current.id, true)
+            scheduler.schedule(checkNotNull(module.reminderPlan(fixtureDay, fixtureDay.plusDays(6))))
+            val atFirstAlarm = FixedClock(tomorrow.atTime(20, 0).atZone(zone).toInstant(), zone)
+            val restored = PillboxService(atFirstAlarm, store)
+            val delivery = PlatformReminderScheduler(context, atFirstAlarm, ReminderStateStore(context))
+            var posted = 0
+            repeat(2) {
+                delivery.postIfScheduled(tomorrow) {
+                    assertEquals(next.id, restored.reminderPlan(tomorrow, tomorrow)?.boardIdsByDate?.get(tomorrow))
+                    posted++
+                    true
+                }
+            }
+            assertEquals(1, posted)
+            assertEquals(current.id, store.records.value.currentBoardId)
+            restored.rollContinuous()
+            assertEquals(next.id, store.records.value.currentBoardId)
+            assertTrue(store.records.value.logs.isEmpty())
+        } finally {
+            scheduler.cancelAll()
+        }
+    }
+
+    @Test
     fun 排期后已排日期被记录() {
         val dates = listOf(fixtureDay.plusDays(1), fixtureDay.plusDays(2))
 

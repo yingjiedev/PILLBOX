@@ -43,6 +43,11 @@ class RoomPillBoardStore(private val db: PillboxDatabase) : PillBoardStore {
             db.settingsDao().updateCurrentBoard(boardId)
         }
     }
+
+    override suspend fun deletePlannedBoard(currentBoardId: String, boardId: String): Boolean = db.withTransaction {
+        val current = currentBoard() ?: return@withTransaction false
+        current.id == currentBoardId && db.boardDao().deletePlannedBoard(currentBoardId, current.endDate, boardId) == 1
+    }
 }
 
 class RoomMedicationLogStore(private val db: PillboxDatabase) : MedicationLogStore {

@@ -45,6 +45,23 @@ interface BoardDao {
 
     @Update
     suspend fun update(board: BoardEntity)
+
+    /** 在同一条删除语句中核对原指针、唯一后继与全部记录（包括日期异常的旧记录）。 */
+    @Query(
+        """
+        DELETE FROM boards
+        WHERE id = :boardId AND start_date > :currentEnd
+          AND NOT EXISTS (SELECT 1 FROM medication_logs WHERE board_id = :boardId)
+          AND EXISTS (
+              SELECT 1 FROM boards c JOIN app_settings s ON c.id = s.current_board_id
+              WHERE s.id = 0 AND c.id = :currentBoardId AND c.start_date < boards.start_date
+                AND NOT EXISTS (
+                    SELECT 1 FROM boards b WHERE b.start_date > c.start_date AND b.id != :boardId
+                )
+          )
+        """,
+    )
+    suspend fun deletePlannedBoard(currentBoardId: String, currentEnd: LocalDate, boardId: String): Int
 }
 
 @Dao
