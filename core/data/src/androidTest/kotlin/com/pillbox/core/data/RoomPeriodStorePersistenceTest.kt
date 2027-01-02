@@ -9,6 +9,7 @@ import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.store.RoomBleedingAmountStore
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
 import com.pillbox.core.data.store.RoomCommonSymptomStore
+import com.pillbox.core.data.store.RoomEndCheckStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillBoardStore
@@ -286,6 +287,106 @@ class RoomPeriodStorePersistenceTest {
     }
 
     @Test
+    fun endChecksSurviveReopenAndStayWithTheirOwnOpenPeriod() = runBlocking {
+        val first = open()
+        val store = store(first)
+        store.awaitLoaded()
+        assertEquals(8, store.records.value.endCheckThreshold)
+        assertTrue(store.records.value.endCheckDeferrals.isEmpty())
+        val newYear = LocalDate.of(2027, 1, 1)
+        val initial = BleedingPeriod("open-a", newYear.minusDays(10))
+        val other = BleedingPeriod("open-b", newYear.minusDays(8))
+        val records = PeriodRecords(
+            periods = listOf(initial, other),
+            endCheckThreshold = 5,
+            endCheckDeferrals = mapOf(initial.id to newYear, other.id to newYear.plusDays(1)),
+        )
+        assertTrue(store.save(records))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+
+        // REPLACE 旧区间后应保留快照中仍然存在的同一延期，另一段的延期可独立改变。
+        val edited = records.copy(
+            periods = listOf(initial.copy(startDate = initial.startDate.minusDays(1)), other),
+            endCheckDeferrals = records.endCheckDeferrals + (other.id to newYear.plusDays(2)),
+        )
+        assertTrue(store.save(edited))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        first.close()
+
+        val second = open()
+        val restored = store(second)
+        restored.awaitLoaded()
+        assertEquals(edited, restored.records.value)
+        val closed = edited.copy(
+            periods = listOf(edited.periods.first().copy(endDate = newYear), other),
+            endCheckDeferrals = edited.endCheckDeferrals - initial.id,
+        )
+        assertTrue(restored.save(closed))
+        restored.awaitPendingWrites()
+        assertEquals(closed.endCheckDeferrals, RoomEndCheckStore(second).deferrals())
+        val disabled = closed.copy(
+            periods = closed.periods.take(1),
+            endCheckThreshold = 0,
+            endCheckDeferrals = emptyMap(),
+        )
+        assertTrue(restored.save(disabled))
+        restored.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, restored.storageState.value)
+        second.close()
+
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(disabled, reopened.records.value)
+    }
+
+    @Test
+    fun interruptedEndCheckWriteRollsBackIntervalAndNotesThenRetriesTogether() = runBlocking {
+        val first = open()
+        var fail = false
+        val store = store(first, transaction = { write ->
+            first.withTransaction {
+                write()
+                if (fail) error("模拟结束日提示提交中断")
+            }
+        })
+        store.awaitLoaded()
+        val leapDay = LocalDate.of(2028, 2, 29)
+        val period = BleedingPeriod("leap", leapDay.minusDays(10))
+        val original = PeriodRecords(
+            periods = listOf(period),
+            notes = mapOf(leapDay to PrivateNote("合成备注")),
+            endCheckThreshold = 10,
+            endCheckDeferrals = mapOf(period.id to leapDay),
+        )
+        assertTrue(store.save(original))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+
+        fail = true
+        val target = PeriodRecords(periods = listOf(period.copy(endDate = leapDay)))
+        assertTrue(store.save(target))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        val disk = RoomEndCheckStore(first)
+        assertEquals(10, disk.threshold())
+        assertEquals(original.endCheckDeferrals, disk.deferrals())
+        assertEquals(original.periods, RoomBleedingPeriodStore(first).periodsOverlapping(leapDay, leapDay))
+        assertEquals(original.notes, RoomPrivateNoteStore(first).notesIn(leapDay, leapDay))
+
+        fail = false
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        first.close()
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(StorageState.SAVED, reopened.storageState.value)
+        assertEquals(target, reopened.records.value)
+    }
+
+    @Test
     fun interruptedPreferenceUpdateRollsBackDaySelectionsAndNotesBeforeRetry() = runBlocking {
         val first = open()
         val date = LocalDate.of(2028, 2, 29)
@@ -547,6 +648,8 @@ class RoomPeriodStorePersistenceTest {
             notes = mapOf(SampleData.BASE_DATE to PrivateNote("合成备注")),
             commonSymptoms = mapOf(SampleData.BASE_DATE to setOf(CommonSymptom.BLOATING)),
             commonPreferences = CommonSymptomPreferences(visible = emptySet()),
+            endCheckThreshold = 5,
+            endCheckDeferrals = mapOf(SampleData.ongoingBleeding().id to SampleData.BASE_DATE.plusDays(6)),
         )
         assertTrue(store.save(snapshot))
         withTimeout(10_000) { committed.await() }
@@ -583,6 +686,7 @@ class RoomPeriodStorePersistenceTest {
         amounts = amounts,
         notes = notes,
         commonSymptoms = commonSymptoms,
+        endChecks = RoomEndCheckStore(database),
         clearAll = { database.maintenanceDao().clearPeriodData() },
         transaction = transaction,
     )

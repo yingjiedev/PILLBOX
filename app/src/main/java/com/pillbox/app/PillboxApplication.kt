@@ -83,6 +83,7 @@ class PillboxApplication : Application() {
                 amounts = storage.bleedingAmounts,
                 notes = storage.privateNotes,
                 commonSymptoms = storage.commonSymptoms,
+                endChecks = storage.endChecks,
                 clearAll = { storage.clearPeriodData() },
                 transaction = storage::writeSnapshot,
                 onWriteError = { Log.e(TAG, "经期存储操作失败") },

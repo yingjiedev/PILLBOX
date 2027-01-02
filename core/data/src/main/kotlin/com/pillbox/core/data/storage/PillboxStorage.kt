@@ -5,9 +5,11 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.db.PillboxMigrations
+import com.pillbox.core.data.store.EndCheckStore
 import com.pillbox.core.data.store.RoomBleedingAmountStore
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
 import com.pillbox.core.data.store.RoomCommonSymptomStore
+import com.pillbox.core.data.store.RoomEndCheckStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomMedicationLogStore
 import com.pillbox.core.data.store.RoomPillBoardStore
@@ -48,6 +50,8 @@ class PillboxStorage private constructor(
     val privateNotes: PrivateNoteStore,
     /** 常用症状多选记录及显示偏好。 */
     val commonSymptoms: CommonSymptomStore,
+    /** 结束日提示偏好和按区间保存的延期。 */
+    val endChecks: EndCheckStore,
     /** 每日症状。 */
     val symptomDays: SymptomDayStore,
     /** 专注会话与运行中恢复。 */
@@ -75,7 +79,7 @@ class PillboxStorage private constructor(
     }
 
     /**
-     * 仅清空经期记录和常用症状的显示偏好。
+     * 仅清空经期记录、常用症状的显示偏好和结束日提示设置。
      *
      * 与 [clearBusinessData] 分开：经期模块的写队列独立于其他模块，
      * 清除自己的数据时不应波及其他模块的记录。
@@ -112,6 +116,7 @@ class PillboxStorage private constructor(
                 bleedingAmounts = RoomBleedingAmountStore(database),
                 privateNotes = RoomPrivateNoteStore(database),
                 commonSymptoms = RoomCommonSymptomStore(database),
+                endChecks = RoomEndCheckStore(database),
                 symptomDays = RoomSymptomDayStore(database),
                 focusSessions = RoomFocusSessionStore(database),
                 reminderSettings = RoomReminderSettingsStore(database),

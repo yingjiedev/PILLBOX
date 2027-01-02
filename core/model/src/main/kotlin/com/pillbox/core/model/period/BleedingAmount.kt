@@ -17,6 +17,8 @@ data class BleedingAmountPreview internal constructor(
     val replacement: BleedingPeriod?,
     val today: LocalDate,
     val uncovered: Map<LocalDate, BleedingAmount>,
+    /** 结束日提示发起的操作还需复核当时的延期和设置。 */
+    internal val endCheck: EndCheck? = null,
 ) {
     val requiresConfirmation: Boolean get() = uncovered.isNotEmpty()
 }
@@ -66,11 +68,11 @@ internal fun PeriodRecords.confirmPeriodChange(
     }
     if (preview.requiresConfirmation && confirmRemoval == null) return null
     val current = previewPeriodChange(id, preview.replacement, today) ?: return null
-    if (current != preview) return null
-    return copy(
-        periods = periods.filterNot { it.id == id } + replacement,
-        amounts = if (confirmRemoval == true) amounts - current.uncovered.keys else amounts,
-    )
+    if (current != preview.copy(endCheck = null)) return null
+    val check = preview.endCheck
+    if (check != null && (check.period != preview.original || check !in endChecks(today))) return null
+    val updated = replacePeriod(id, preview.replacement)
+    return if (confirmRemoval == true) updated.copy(amounts = amounts - current.uncovered.keys) else updated
 }
 
 // 时区回拨后，今天可能早于已保存的日期。复核覆盖时仍需保护这些既有记录。

@@ -25,6 +25,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PrivateNoteEntity::class,
         CommonSymptomEntity::class,
         CommonSymptomPreferenceEntity::class,
+        EndCheckSettingsEntity::class,
+        EndCheckDeferralEntity::class,
         SymptomDayEntity::class,
         FocusSessionEntity::class,
         AppSettingsEntity::class,
@@ -47,6 +49,8 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     abstract fun commonSymptomDao(): CommonSymptomDao
 
+    abstract fun endCheckDao(): EndCheckDao
+
     abstract fun symptomDayDao(): SymptomDayDao
 
     abstract fun focusSessionDao(): FocusSessionDao
@@ -57,7 +61,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 8
+        const val VERSION: Int = 9
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -149,8 +153,23 @@ object PillboxMigrations {
         }
     }
 
+    /** 不补写结束日或延期。空表使用默认提示天数，保留原库，仅回退到兼容 v9 的构建。 */
+    val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE end_check_settings (id INTEGER NOT NULL PRIMARY KEY, threshold INTEGER NOT NULL)")
+            db.execSQL(
+                """CREATE TABLE end_check_deferrals (
+                    period_id TEXT NOT NULL PRIMARY KEY,
+                    next_date TEXT NOT NULL,
+                    FOREIGN KEY(period_id) REFERENCES bleeding_periods(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )""",
+            )
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+        MIGRATION_8_9,
     )
 }

@@ -136,6 +136,30 @@ class CommonSymptomPreferenceEntity(
     val visible: Boolean,
 )
 
+/** 只有一项全局偏好。空表沿用经期模型的默认天数，0 表示关闭。 */
+@Entity(tableName = "end_check_settings")
+class EndCheckSettingsEntity(
+    @PrimaryKey val id: Int,
+    val threshold: Int,
+)
+
+/** 仅保存下一次显示的本地日期，不改写出血区间。 */
+@Entity(
+    tableName = "end_check_deferrals",
+    foreignKeys = [
+        ForeignKey(
+            entity = BleedingPeriodEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["period_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+class EndCheckDeferralEntity(
+    @PrimaryKey @ColumnInfo(name = "period_id") val periodId: String,
+    @ColumnInfo(name = "next_date") val nextDate: LocalDate,
+)
+
 @Entity(tableName = "symptom_days")
 data class SymptomDayEntity(
     @PrimaryKey

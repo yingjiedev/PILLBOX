@@ -63,6 +63,8 @@ class PillboxStorageClearTest {
         created.medicationLogs.upsertLog(SampleData.baseDoseLog())
         created.medicationLogs.upsertNotTaken(NotTakenMark(SampleData.boardA().id, SampleData.BASE_DATE.minusDays(1)))
         created.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
+        created.endChecks.setThreshold(10)
+        created.endChecks.putDeferral(SampleData.ongoingBleeding().id, SampleData.BASE_DATE.plusDays(10))
         created.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.MODERATE)
         created.privateNotes.upsertNote(SampleData.BASE_DATE, PrivateNote("合成备注"))
         created.commonSymptoms.setCommonSymptoms(SampleData.BASE_DATE, setOf(CommonSymptom.HEADACHE))
@@ -96,6 +98,8 @@ class PillboxStorageClearTest {
         assertTrue(created.bleedingAmounts.amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
         assertTrue(created.privateNotes.notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE).isEmpty())
         assertTrue(created.commonSymptoms.commonSymptoms().isEmpty())
+        assertEquals(8, created.endChecks.threshold())
+        assertTrue(created.endChecks.deferrals().isEmpty())
         assertEquals(CommonSymptomPreferences(), created.commonSymptoms.commonPreferences())
         assertTrue(created.focusSessions.sessionsOn(SampleData.BASE_DATE).isEmpty())
 
@@ -120,6 +124,8 @@ class PillboxStorageClearTest {
         disk.focusSessions.upsertSession(SampleData.baseFocusSession())
         disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
         disk.bleedingAmounts.upsertAmount(date, BleedingAmount.SPOTTING)
+        disk.endChecks.setThreshold(5)
+        disk.endChecks.putDeferral(SampleData.ongoingBleeding().id, date.plusDays(6))
         disk.privateNotes.upsertNote(date.minusDays(10), PrivateNote("合成独立备注"))
         disk.privateNotes.upsertNote(date, PrivateNote("合成当日备注"))
         disk.commonSymptoms.setCommonSymptoms(date.minusDays(10), setOf(CommonSymptom.BLOATING))
@@ -134,6 +140,8 @@ class PillboxStorageClearTest {
         assertTrue(reopened.bleedingAmounts.amountsIn(date, date).isEmpty())
         assertTrue(reopened.privateNotes.notesIn(date.minusDays(10), date).isEmpty())
         assertTrue(reopened.commonSymptoms.commonSymptoms().isEmpty())
+        assertEquals(8, reopened.endChecks.threshold())
+        assertTrue(reopened.endChecks.deferrals().isEmpty())
         assertEquals(CommonSymptomPreferences(), reopened.commonSymptoms.commonPreferences())
         assertTrue(reopened.bleedingPeriods.periodsOverlapping(date, date).isEmpty())
         assertNull(reopened.symptomDays.symptomOn(date))
@@ -176,6 +184,7 @@ class PillboxStorageClearTest {
             disk.symptomDays.upsertSymptom(SampleData.baseSymptom())
             disk.bleedingPeriods.upsertPeriod(SampleData.ongoingBleeding())
             disk.bleedingAmounts.upsertAmount(SampleData.BASE_DATE, BleedingAmount.LIGHT)
+            disk.endChecks.setThreshold(0)
             disk.privateNotes.upsertNote(SampleData.BASE_DATE, PrivateNote("合成新备注"))
             disk.commonSymptoms.setCommonSymptoms(SampleData.BASE_DATE, setOf(CommonSymptom.BACKACHE))
             disk.commonSymptoms.setCommonPreferences(CommonSymptomPreferences(visible = emptySet()))
@@ -196,6 +205,7 @@ class PillboxStorageClearTest {
             restored.commonSymptoms.commonSymptoms(),
         )
         assertEquals(CommonSymptomPreferences(visible = emptySet()), restored.commonSymptoms.commonPreferences())
+        assertEquals(0, restored.endChecks.threshold())
         assertEquals(
             mapOf(SampleData.BASE_DATE to PrivateNote("合成新备注")),
             restored.privateNotes.notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE),

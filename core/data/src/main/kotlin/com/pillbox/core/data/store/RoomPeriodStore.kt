@@ -10,13 +10,14 @@ import com.pillbox.core.model.store.SymptomDayStore
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 
-/** 全部经期记录和常用症状偏好共用一个快照、一个写入队列和一次 Room 事务。 */
+/** 全部经期记录、常用症状偏好和结束日提示共用一个快照、一个写入队列和一次 Room 事务。 */
 class RoomPeriodStore(
     private val periods: BleedingPeriodStore,
     private val symptoms: SymptomDayStore,
     private val amounts: BleedingAmountStore,
     private val notes: PrivateNoteStore,
     private val commonSymptoms: CommonSymptomStore,
+    private val endChecks: EndCheckStore,
     clearAll: suspend () -> Unit,
     scope: CoroutineScope? = null,
     onWriteError: (Throwable) -> Unit = {},
@@ -47,6 +48,8 @@ class RoomPeriodStore(
         notes = notes.notesIn(MIN_DATE, MAX_DATE),
         commonSymptoms = commonSymptoms.commonSymptoms(),
         commonPreferences = commonSymptoms.commonPreferences(),
+        endCheckThreshold = endChecks.threshold(),
+        endCheckDeferrals = endChecks.deferrals(),
     )
 
     private suspend fun persist(records: PeriodRecords) {
@@ -88,6 +91,17 @@ class RoomPeriodStore(
         if (records.commonPreferences != oldPreferences) {
             commonSymptoms.setCommonPreferences(records.commonPreferences)
         }
+
+        if (records.endCheckThreshold != endChecks.threshold()) {
+            endChecks.setThreshold(records.endCheckThreshold)
+        }
+        // 区间使用 REPLACE，旧行删除时可能级联删除延期。更新区间后再读取，避免漏写未变的日期。
+        val oldDeferrals = endChecks.deferrals()
+        for ((id, nextDate) in records.endCheckDeferrals) {
+            require(targetPeriods[id]?.isOngoing == true)
+            if (nextDate != oldDeferrals[id]) endChecks.putDeferral(id, nextDate)
+        }
+        (oldDeferrals.keys - records.endCheckDeferrals.keys).forEach { endChecks.deleteDeferral(it) }
     }
 
     private companion object {

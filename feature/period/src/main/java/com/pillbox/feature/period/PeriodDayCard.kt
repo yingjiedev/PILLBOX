@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,6 +65,7 @@ internal fun PeriodDayCard(
     message: String?,
     onEdit: (BleedingPeriod) -> Unit,
     onEnd: (BleedingPeriod) -> Unit,
+    openInterval: @Composable (BleedingPeriod) -> Unit,
     onStart: () -> Unit,
     onSymptoms: () -> Unit,
     modifier: Modifier = Modifier,
@@ -126,7 +128,12 @@ internal fun PeriodDayCard(
         } else {
             periods.forEachIndexed { index, interval ->
                 if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = PillboxColor.Divider)
-                IntervalRow(
+                if (date == today && interval.isOngoing) {
+                    key(interval.id) {
+                        openInterval(interval)
+                        if (periods.size > 1) EditButton { onEdit(interval) }
+                    }
+                } else IntervalRow(
                     interval = interval, date = date, today = today,
                     editInline = periods.size > 1,
                     onEdit = { onEdit(interval) },
