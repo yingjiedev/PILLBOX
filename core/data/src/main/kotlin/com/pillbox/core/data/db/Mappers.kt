@@ -18,6 +18,7 @@ internal fun BoardEntity.toDomain(): PillBoard = PillBoard(
     pillCount = pillCount,
     activeCount = activeCount,
     createdAt = createdAt,
+    lastPlannedDate = lastPlannedDate,
 )
 
 internal fun PillBoard.toEntity(): BoardEntity = BoardEntity(
@@ -26,6 +27,7 @@ internal fun PillBoard.toEntity(): BoardEntity = BoardEntity(
     pillCount = pillCount,
     activeCount = activeCount,
     createdAt = createdAt,
+    lastPlannedDate = lastPlannedDate,
 )
 
 internal fun MedicationLogEntity.toDomain(): MedicationLog = MedicationLog(

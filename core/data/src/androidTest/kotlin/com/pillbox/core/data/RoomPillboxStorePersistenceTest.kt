@@ -75,6 +75,57 @@ class RoomPillboxStorePersistenceTest {
     }
 
     @Test
+    fun failedPlanEndRollsBackThenPersistsThroughRetryReopenAndClear() = runBlocking {
+        val db = open()
+        var fail = false
+        val store = RoomPillboxStore(
+            RoomPillBoardStore(db), RoomMedicationLogStore(db), RoomReminderSettingsStore(db),
+            clearAll = { db.maintenanceDao().clearMedicationData() },
+            transaction = { write ->
+                db.withTransaction {
+                    write()
+                    check(!fail)
+                }
+            },
+        )
+        store.awaitLoaded()
+        val board = SampleData.boardA()
+        val log = SampleData.baseDoseLog()
+        val before = PillboxRecords(
+            listOf(board), board.id, listOf(log), ReminderSettings(true, LocalTime.of(21, 0)),
+        )
+        assertTrue(store.save(before))
+        store.awaitPendingWrites()
+        val ended = board.copy(lastPlannedDate = log.date)
+        val after = before.copy(boards = listOf(ended))
+        fail = true
+        assertTrue(store.save(after))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(board, RoomPillBoardStore(db).currentBoard())
+        assertEquals(log, RoomMedicationLogStore(db).logOn(board.id, log.date))
+
+        fail = false
+        repeat(2) { store.retry() }
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        db.close()
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(after, reopened.records.value)
+        val restored = reopened.records.value.boards.single()
+        assertEquals(13, restored.plannedCount)
+        assertEquals(28, restored.pillCount)
+        assertEquals(log.date, restored.endDate)
+        reopened.clear()
+        reopened.awaitPendingWrites()
+        database?.close()
+        val cleared = store(open())
+        cleared.awaitLoaded()
+        assertEquals(PillboxRecords(), cleared.records.value)
+    }
+
+    @Test
     fun undoRemovesPersistedLog() = runBlocking {
         val first = open()
         val store = store(first)

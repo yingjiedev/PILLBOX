@@ -34,6 +34,7 @@ fun PillboxRecords.previewBoardCorrection(
 ): WriteResult<BoardCorrection> {
     val board = boards.singleOrNull { it.id == boardId && it.id == currentBoardId }
         ?: return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
+    if (board.lastPlannedDate != null) return WriteResult.Error(Reason.BOARD_CHANGE_UNAVAILABLE)
     if (index !in 1..board.pillCount) return WriteResult.Error(Reason.INVALID_BOARD_START)
     val start = try {
         date.minusDays((index - 1).toLong())

@@ -91,6 +91,7 @@ fun MedboxScreen(
         mutableStateOf(requestedDate?.takeIf { view.hasRequestedDate }?.toString())
     }
     var showBoardEditor by rememberSaveable { mutableStateOf(false) }
+    var endingBoard by rememberSaveable { mutableStateOf<String?>(null) }
     var showReminderSheet by rememberSaveable { mutableStateOf(false) }
     val reminderBell: (@Composable () -> Unit)? = if (reminder == null) null else {
         {
@@ -240,7 +241,14 @@ fun MedboxScreen(
                 },
             )
 
-            if (view.isCurrent) {
+            if (view.isCurrent && board.lastPlannedDate != null) {
+                Text(
+                    "记录至 ${board.endDate.recordLabel(today)} · 此后不再提醒本板",
+                    Modifier.padding(horizontal = 8.dp),
+                    color = PillboxColor.OnSurfaceVariant,
+                )
+            }
+            if (view.isCurrent && board.lastPlannedDate == null) {
                 TextButton(
                     onClick = { correctingBoard = board.id },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -262,6 +270,12 @@ fun MedboxScreen(
                 settings = view.reminderSettings,
                 onShowGuidance = { showGuidance = true },
             )
+            if (view.isCurrent && board.lastPlannedDate == null && board.endDate >= today) {
+                TextButton(
+                    onClick = { endingBoard = board.id },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("结束记录计划") }
+            }
 
             PillMonthCard(
                 review = review,
@@ -331,7 +345,15 @@ fun MedboxScreen(
         }
     }
 
-    if (board != null && board.id == correctingBoard && view.isCurrent) {
+    if (board != null && board.id == endingBoard && view.isCurrent && board.lastPlannedDate == null) {
+        EndPlanScreen(board, today, module, reminder, onDismiss = { endingBoard = null }) {
+            endingBoard = null
+            selectedDate = null
+            scope.launch { scrollState.scrollTo(0) }
+        }
+    }
+
+    if (board != null && board.id == correctingBoard && view.isCurrent && board.lastPlannedDate == null) {
         BoardCorrectionScreen(board, today, module, onDismiss = { correctingBoard = null }) {
             correctingBoard = null
             selectedDate = null
@@ -421,11 +443,11 @@ private fun BoardStatsCard(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stack = with(LocalDensity.current) { maxWidth < 244.sp.toDp() }
-                val stats = listOf(
-                    "活性粉片" to "$activeTaken / $activeTotal",
-                    "安慰白片" to "$placeboTaken / $placeboTotal",
-                    reminderTitle to reminderTime,
-                )
+                val stats = buildList {
+                    add("活性粉片" to "$activeTaken / $activeTotal")
+                    if (placeboTotal > 0) add("安慰白片" to "$placeboTaken / $placeboTotal")
+                    add(reminderTitle to reminderTime)
+                }
                 if (stack) {
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         stats.forEach { (label, value) ->

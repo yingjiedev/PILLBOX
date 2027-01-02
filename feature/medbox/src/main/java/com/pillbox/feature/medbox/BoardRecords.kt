@@ -83,14 +83,22 @@ internal fun BoardRecords(
                 color = PillboxColor.JournalInk, fontSize = 13.sp, lineHeight = 21.sp,
             )
             Text(
-                "已服 $count / ${board.pillCount} 粒",
-                Modifier.clearAndSetSemantics { contentDescription = "本板共 ${board.pillCount} 粒，已服用 $count 粒" },
+                "已服 $count / ${board.plannedCount} 粒",
+                Modifier.clearAndSetSemantics { contentDescription = "本板共 ${board.plannedCount} 粒，已服用 $count 粒" },
                 color = PillboxColor.JournalInk, fontSize = 13.sp, lineHeight = 21.sp,
             )
         }
         Spacer(Modifier.size(6.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cellSize = with(LocalDensity.current) { (30.sp.toDp() + 14.dp).coerceAtLeast(48.dp) }
+            if (board.plannedCount < 7) {
+                FlowRow(Modifier.fillMaxWidth()) {
+                    view.slots.forEach { slot ->
+                        RecordCell(slot, today, Modifier.size(cellSize)) { onOpenDate(slot.date) }
+                    }
+                }
+                return@BoxWithConstraints
+            }
             // 窄屏优先保留七个完整触控区域，宽度有余量时与纸套两侧对齐。
             val inset = ((maxWidth - cellSize * 7) / 2).coerceIn(0.dp, 6.dp)
             Box(Modifier.padding(horizontal = inset)) {
@@ -122,8 +130,12 @@ internal fun BoardRecords(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            PillKey("1–${board.activeCount} 粒  活性片", active = true)
-            PillKey("${board.activeCount + 1}–${board.pillCount} 粒  安慰剂", active = false)
+            val active = minOf(board.activeCount, board.plannedCount)
+            PillKey(if (active == 1) "第 1 粒  活性片" else "1–$active 粒  活性片", active = true)
+            if (board.plannedCount > active) {
+                val label = if (active + 1 == board.plannedCount) "第 ${active + 1}" else "${active + 1}–${board.plannedCount}"
+                PillKey("$label 粒  安慰剂", active = false)
+            }
         }
     }
 }

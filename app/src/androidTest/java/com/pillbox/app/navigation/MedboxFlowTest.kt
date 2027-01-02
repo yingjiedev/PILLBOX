@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,11 +19,13 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -193,7 +196,7 @@ class MedboxFlowTest {
 
         val entry = compose.onNodeWithText("更正药板")
         entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        captureCorrection("entry", narrow)
+        captureBoard("captureCorrection", "correction-qa", "entry", narrow)
         entry.performClick()
         compose.onNodeWithContentDescription("第 2 粒，活性片").assertIsSelected()
         val save = compose.onNodeWithText("保存更正")
@@ -207,7 +210,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("已有记录不在更正后的药板内，请调整首日或粒序。")
             .performScrollTo().assertIsDisplayed()
         save.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-        captureCorrection("invalid", narrow)
+        captureBoard("captureCorrection", "correction-qa", "invalid", narrow)
         assertEquals(before, store.records.value)
         compose.onNodeWithContentDescription("返回药盒").performScrollTo().assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
@@ -221,7 +224,7 @@ class MedboxFlowTest {
         compose.onNodeWithText("2026年12月31日").assertExists()
         compose.onNodeWithText("1月27日").assertExists()
         compose.onNodeWithText("1月2日  第2粒 → 第3粒").assertExists()
-        captureCorrection("preview", narrow)
+        captureBoard("captureCorrection", "correction-qa", "preview", narrow)
         save.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("核对已有记录").assertIsDisplayed()
         tap("返回核对")
@@ -240,40 +243,9 @@ class MedboxFlowTest {
         compose.onNodeWithText("1–24 粒  活性片").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第 3 粒，2027-01-02，活性片，已服用", substring = true)
             .performScrollTo().assertIsDisplayed()
-        captureCorrection("result", narrow)
+        captureBoard("captureCorrection", "correction-qa", "result", narrow)
         val corrected = board.copy(startDate = LocalDate.of(2026, 12, 31))
         assertEquals(before.copy(boards = listOf(corrected)), store.records.value)
-    }
-
-    /** 显式启用后才截取合成记录，等待弹窗动画结束和相邻帧稳定。 */
-    private fun captureCorrection(name: String, narrow: Boolean) {
-        if (InstrumentationRegistry.getArguments().getString("captureCorrection") != "true") return
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        compose.waitForIdle()
-        instrumentation.waitForIdleSync()
-        SystemClock.sleep(600)
-        val automation = instrumentation.uiAutomation
-        var frame = checkNotNull(automation.takeScreenshot())
-        try {
-            repeat(16) {
-                SystemClock.sleep(150)
-                val next = checkNotNull(automation.takeScreenshot())
-                val stable = frame.sameAs(next)
-                frame.recycle()
-                frame = next
-                if (stable) {
-                    val dir = File(instrumentation.targetContext.filesDir, "correction-qa").apply { mkdirs() }
-                    val prefix = if (narrow) "narrow-" else ""
-                    File(dir, "$prefix$name.png").outputStream().use { output ->
-                        check(frame.compress(Bitmap.CompressFormat.PNG, 100, output))
-                    }
-                    return
-                }
-            }
-            error("截图未稳定：$name")
-        } finally {
-            frame.recycle()
-        }
     }
 
     @Test
@@ -395,6 +367,111 @@ class MedboxFlowTest {
         compose.onNodeWithText("实际服用 2026-12-22 10:00:00").assertIsDisplayed()
         tap("关闭")
         assertEquals(LocalDate.parse("2026-12-22"), store.records.value.logs.single().date)
+    }
+
+    @Test
+    fun endPlanRequiresConfirmationAndKeepsHistory() = checkEndPlan(narrow = false)
+
+    @Test
+    fun endPlanRemainsReachableWithLargeText() = checkEndPlan(narrow = true)
+
+    private fun checkEndPlan(narrow: Boolean) {
+        launchAt("2027-01-02T02:00:00Z", startingIndex = 2, narrow = narrow)
+        openTab(PillboxTab.MEDBOX)
+        compose.onNodeWithText("标记已服用").performScrollTo().performClick()
+        compose.onNodeWithText("今天已服用").performScrollTo().assertIsDisplayed()
+        val today = LocalDate.of(2027, 1, 2)
+        val before = store.records.value
+        val board = before.boards.single()
+        assertEquals(today.minusDays(1), board.startDate)
+        assertEquals(LocalDate.of(2027, 1, 28), board.endDate)
+        assertEquals(today, before.logs.single().date)
+
+        val entry = compose.onNodeWithText("结束记录计划")
+        entry.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureBoard("captureEndPlan", "end-plan-qa", "entry", narrow)
+        entry.performClick()
+        compose.onNodeWithText("核对计划").assertIsDisplayed()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
+        compose.onNodeWithText("已有记录和补记入口").assertExists()
+        captureBoard("captureEndPlan", "end-plan-qa", "preview", narrow)
+        endPlanButton("修改").performClick()
+        compose.onNodeWithText("可选 1月2日 至 1月28日").assertExists()
+        compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        compose.onNodeWithContentDescription(board.startDate.toString()).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(today.toString()).assertIsSelected().assertHeightIsAtLeast(48.dp)
+        captureBoard("captureEndPlan", "end-plan-qa", "wheel", narrow)
+        compose.onNodeWithContentDescription("最后记录日滚轮").performScrollToIndex(27)
+        compose.onNodeWithContentDescription(board.endDate.toString()).assertIsSelected()
+        compose.onNodeWithContentDescription("关闭日期选择").showEndPlanNode()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
+        assertEquals(before, store.records.value)
+
+        // 选用新日期只刷新预览，退出核对页不写入。
+        endPlanButton("返回修改").performClick()
+        compose.onNodeWithContentDescription(today.plusDays(1).toString()).performClick()
+        endPlanButton("使用 1月3日").performClick()
+        compose.onNodeWithText("1月4日至1月28日的计划").assertExists()
+        compose.onNodeWithContentDescription("返回药盒").showEndPlanNode()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        entry.performScrollTo().assertIsDisplayed()
+        assertEquals(before, store.records.value)
+
+        entry.performClick()
+        compose.onNodeWithText("1月3日至1月28日的计划").assertExists()
+        endPlanButton("确认结束记录计划").performClick()
+        compose.onNodeWithText("记录至 1月2日", substring = true).performScrollTo().assertIsDisplayed()
+        captureBoard("captureEndPlan", "end-plan-qa", "result", narrow)
+        compose.onNodeWithText("0 / 0").assertDoesNotExist()
+        compose.onNodeWithContentDescription("向后一列").assertDoesNotExist()
+        compose.onNodeWithText("确认下一板").performScrollTo().assertIsDisplayed()
+        entry.assertDoesNotExist()
+        compose.onNodeWithText("更正药板").assertDoesNotExist()
+        val ended = board.copy(lastPlannedDate = today)
+        assertEquals(before.copy(boards = listOf(ended)), store.records.value)
+        compose.onNodeWithContentDescription("第 2 粒，2027-01-02，活性片，已服用", substring = true)
+            .assertExists()
+    }
+
+    private fun SemanticsNodeInteraction.showEndPlanNode(): SemanticsNodeInteraction {
+        // 弹窗的固定按钮没有滚动父节点，窄屏中的内容则需先滚入视口。
+        if (!isDisplayed()) performScrollTo()
+        return assertIsDisplayed()
+    }
+
+    private fun endPlanButton(label: String) = compose.onNodeWithText(label).showEndPlanNode()
+        .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+
+    /** 只在显式启用时截取合成数据。等待窗口呈现且相邻两帧一致，避免截到弹窗动画。 */
+    private fun captureBoard(flag: String, folder: String, name: String, narrow: Boolean) {
+        if (InstrumentationRegistry.getArguments().getString(flag) != "true") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(600)
+        val automation = instrumentation.uiAutomation
+        var frame = checkNotNull(automation.takeScreenshot())
+        try {
+            repeat(16) {
+                SystemClock.sleep(150)
+                val next = checkNotNull(automation.takeScreenshot())
+                val stable = frame.sameAs(next)
+                frame.recycle()
+                frame = next
+                if (stable) {
+                    val dir = File(instrumentation.targetContext.filesDir, folder).apply { mkdirs() }
+                    val prefix = if (narrow) "narrow-" else ""
+                    File(dir, "$prefix$name.png").outputStream().use { output ->
+                        check(frame.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    }
+                    return
+                }
+            }
+            error("截图未稳定：$name")
+        } finally {
+            frame.recycle()
+        }
     }
 
     @Test

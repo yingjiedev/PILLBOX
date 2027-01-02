@@ -46,7 +46,7 @@ abstract class PillboxDatabase : RoomDatabase() {
 
     companion object {
         /** 当前 schema 版本。 */
-        const val VERSION: Int = 3
+        const val VERSION: Int = 4
 
         /** 数据库文件名，位于应用内部存储。 */
         const val NAME: String = "pillbox.db"
@@ -80,6 +80,16 @@ object PillboxMigrations {
         }
     }
 
+    /**
+     * 旧药板截止日为 NULL，仍覆盖整板。仅新增日期列，不改容量、历史归属和实际时点。
+     * v3 无法表达提前结束，降级会重新启用已撤销的日期。保留原库，仅回退到兼容 v4 的构建。
+     */
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE boards ADD COLUMN last_planned_date TEXT")
+        }
+    }
+
     /** 全部迁移，按起始版本升序。 */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

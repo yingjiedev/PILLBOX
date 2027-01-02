@@ -37,22 +37,32 @@ class RoomPillboxStore(
     override val storageState get() = queue.storageState
     override suspend fun awaitLoaded() = queue.awaitLoaded()
     suspend fun awaitPendingWrites() = queue.awaitPendingWrites()
-    override fun save(records: PillboxRecords) = queue.save(records)
+    override fun save(records: PillboxRecords) = records.respectsPlanEnds() && queue.save(records)
     override fun clear() = queue.clear()
     override fun retry() = queue.retry()
 
     private suspend fun load(): PillboxRecords {
         val boardList = boards.boards()
         val current = boards.currentBoard()
-        val from = boardList.minOfOrNull { it.startDate } ?: MIN_DATE
-        val to = boardList.maxOfOrNull { it.endDate } ?: MAX_DATE
-        val logList = if (boardList.isEmpty()) emptyList() else logs.logsIn(from, to)
-        return PillboxRecords(
+        // 加载范围与持久化比较范围相同。若按缩短后的截止日加载，下一次差集写入可能误删冲突记录。
+        val logList = if (boardList.isEmpty()) emptyList() else logs.logsIn(MIN_DATE, MAX_DATE)
+        val loaded = PillboxRecords(
             boards = boardList.sortedBy { it.startDate },
             currentBoardId = current?.id,
             logs = logList,
             reminderSettings = reminderSettings.settings(),
         )
+        check(loaded.respectsPlanEnds())
+        return loaded
+    }
+
+    /** 截止日后的打卡与结束计划不能同时提交。遇到不一致的旧快照也不允许用缺失记录的结果覆盖磁盘。 */
+    private fun PillboxRecords.respectsPlanEnds(): Boolean {
+        val ended = boards.filter { it.lastPlannedDate != null }.associateBy { it.id }
+        return ended.isEmpty() || logs.none { log ->
+            val board = ended[log.boardId]
+            board != null && board.indexOf(log.date) == null
+        }
     }
 
     private suspend fun persist(records: PillboxRecords) {

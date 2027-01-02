@@ -130,6 +130,48 @@ class PillboxSchemaTest {
         verifyAllDomainsMigration(2)
     }
 
+    @Test
+    fun everyOldVersionKeepsAllRecordsAndDefaultsToFullBoard() {
+        for (from in 1..3) verifyAllDomainsMigration(from, to = 4)
+    }
+
+    @Test
+    fun interruptedPlanEndMigrationRollsBackTheColumnAndCanRetry() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL("INSERT INTO boards VALUES ('old', '2028-02-20', 28, 24, 1796083200000)")
+            db.execSQL("INSERT INTO medication_logs VALUES ('log', 'old', '2028-02-29', 1835433600123, 480)")
+            db.execSQL("INSERT INTO app_settings VALUES (0, 'old', 1, '21:00', 0)")
+        }
+        var columnAdded = false
+        val interrupted = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PillboxMigrations.MIGRATION_3_4.migrate(db)
+                columnAdded = true
+                error("模拟新增截止日后中断")
+            }
+        }
+        assertTrue(runCatching { helper.runMigrationsAndValidate(TEST_DB, 4, true, interrupted) }.isFailure)
+        assertTrue(columnAdded)
+
+        // 真实迁移再次执行相同的 ALTER。若第一次操作未回滚，此处会因重复列而失败。
+        helper.runMigrationsAndValidate(TEST_DB, 4, true, *PillboxMigrations.ALL).use { db ->
+            db.query(
+                """SELECT b.last_planned_date, b.pill_count, b.active_count, l.date, l.taken_at, l.offset_minutes
+                   FROM boards b JOIN medication_logs l ON b.id = l.board_id
+                   JOIN app_settings s ON s.current_board_id = b.id WHERE s.id = 0""",
+            ).use {
+                assertTrue(it.moveToFirst())
+                assertTrue(it.isNull(0))
+                assertEquals(28, it.getInt(1))
+                assertEquals(24, it.getInt(2))
+                assertEquals("2028-02-29", it.getString(3))
+                assertEquals(1835433600123L, it.getLong(4))
+                assertEquals(480, it.getInt(5))
+                assertTrue(!it.moveToNext())
+            }
+        }
+    }
+
     private data class Snapshot(val columns: List<String>, val rows: List<List<String?>>)
 
     private fun snapshot(db: SupportSQLiteDatabase, table: String, order: String, columns: List<String>? = null): Snapshot {
@@ -145,8 +187,8 @@ class PillboxSchemaTest {
         }
     }
 
-    private fun verifyAllDomainsMigration(from: Int) {
-        val dbName = "pillbox-all-domains-v$from.db"
+    private fun verifyAllDomainsMigration(from: Int, to: Int = 3) {
+        val dbName = "pillbox-all-domains-v$from-to-$to.db"
         val tables = linkedMapOf(
             "boards" to "id",
             "medication_logs" to "id",
@@ -156,24 +198,27 @@ class PillboxSchemaTest {
             "app_settings" to "id",
         )
         val before = helper.createDatabase(dbName, from).use { db ->
-            db.execSQL("INSERT INTO boards VALUES ('board_old', '2026-12-01', 28, 24, 1796083200000)")
+            db.execSQL("INSERT INTO boards VALUES ('board_old', '2026-12-04', 28, 24, 1796083200000)")
             db.execSQL("INSERT INTO medication_logs VALUES ('dose_old', 'board_old', '2026-12-31', 1798723200000, 480)")
             db.execSQL("INSERT INTO bleeding_periods VALUES ('bleed_old', '2026-12-29', '2027-01-02')")
             db.execSQL("INSERT INTO symptom_days VALUES ('2026-12-31', 'NONE', NULL, 'MEDIUM', 'GOOD')")
-            db.execSQL("INSERT INTO app_settings VALUES (1, 'board_old', 1, '21:00', 0)")
+            db.execSQL("INSERT INTO app_settings VALUES (0, 'board_old', 1, '21:00', 0)")
             db.execSQL(
                 """INSERT INTO focus_sessions
                    (id, date, started_at, offset_minutes, ended_at, active_seconds, status, paused)
                    VALUES ('completed', '2026-12-31', 1798723200000, 480, 1798723800000, 600, 'COMPLETED', 0),
                           ('running', '2027-01-01', 1798790400000, 480, NULL, 17, 'RUNNING', 0)""",
             )
-            if (from == 2) db.execSQL("UPDATE focus_sessions SET target_seconds=60 WHERE id='running'")
+            if (from >= 2) db.execSQL("UPDATE focus_sessions SET target_seconds=60 WHERE id='running'")
+            if (from >= 3) {
+                db.execSQL("UPDATE focus_sessions SET boot_count=5, deadline_nanos=67000000000 WHERE id='running'")
+            }
             tables.mapValues { (table, order) -> snapshot(db, table, order) }
         }
         assertEquals(6, before.size)
         assertTrue(before.values.all { it.rows.isNotEmpty() })
 
-        helper.runMigrationsAndValidate(dbName, 3, true, *PillboxMigrations.ALL).use { db ->
+        helper.runMigrationsAndValidate(dbName, to, true, *PillboxMigrations.ALL).use { db ->
             tables.forEach { (table, order) ->
                 val original = before.getValue(table)
                 assertEquals("迁移前后的 $table 记录必须一致", original, snapshot(db, table, order, original.columns))
@@ -185,8 +230,19 @@ class PillboxSchemaTest {
                 assertTrue(it.moveToNext())
                 assertEquals("running", it.getString(0))
                 if (from == 1) assertTrue(it.isNull(1)) else assertEquals(60, it.getInt(1))
-                assertTrue(it.isNull(2) && it.isNull(3))
+                if (from >= 3) {
+                    assertEquals(5, it.getInt(2))
+                    assertEquals(67000000000L, it.getLong(3))
+                } else {
+                    assertTrue(it.isNull(2) && it.isNull(3))
+                }
                 assertTrue(!it.moveToNext())
+            }
+            if (to >= 4) {
+                db.query("SELECT last_planned_date FROM boards WHERE id = 'board_old'").use {
+                    assertTrue(it.moveToFirst())
+                    assertTrue(it.isNull(0))
+                }
             }
             db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         }
