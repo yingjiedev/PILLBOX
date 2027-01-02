@@ -7,7 +7,7 @@
 ## 1. 数据库
 
 - Room 2.8.5，数据库文件 `pillbox.db`，位于应用内部存储。
-- 当前版本 3。1→2 为专注会话增加目标时长 `target_seconds`，历史记录为 `NULL`。2→3 新增可空的设备启动次数 `boot_count` 和单调截止时间 `deadline_nanos`，旧行均为空。schema 导出到 `core/data/schemas/com.pillbox.core.data.db.PillboxDatabase/` 并随代码提交。
+- 当前版本 11。1→2 为专注会话增加目标时长 `target_seconds`，历史记录为 `NULL`。2→3 新增可空的设备启动次数 `boot_count` 和单调截止时间 `deadline_nanos`，旧行均为空。schema 导出到 `core/data/schemas/com.pillbox.core.data.db.PillboxDatabase/` 并随代码提交。
 - 所有表只存本机数据，不联网、不写日志、不进入分析事件。
 
 | 表 | 主键 / 唯一约束 | 说明 |
@@ -17,6 +17,11 @@
 | `bleeding_periods` | `id` | 出血区间。`end_date` 为 `NULL` 表示仍在进行。 |
 | `symptom_days` | `date` | 每日四项症状，各自可为 `NULL`（未填写）。 |
 | `focus_sessions` | `id` | 专注会话，含 `paused` 标记与目标时长 `target_seconds`（`NULL` = 自由计时）；索引 `date` 与 `status`，用于今日列表与运行中/暂停中恢复。 |
+| `not_taken_marks` | 药板与计划日 | 明确确认未服用，和未记录区分。 |
+| `bleeding_amounts`、`private_notes` | `date` | 出血量和备注独立保存。 |
+| `common_symptoms`、`common_symptom_preferences` | 见导出结构 | 每日常用症状及显示偏好，隐藏选项不会删除历史。 |
+| `end_check_settings`、`end_check_deferrals` | 设置单行、按区间延期 | 结束日确认阈值和延期记录。 |
+| `focus_tags` | `id` | 专注标签目录。会话通过可空的 `tag_id` 引用，缺失的标签归入无标签。 |
 | `app_settings` | `id = 0` 单行 | 当前板指针、提醒设置与隐私默认；行不存在时读取各自默认值。 |
 
 日期与时间编码：
@@ -41,22 +46,24 @@
 
 ## 2. 迁移与失败恢复
 
+v0.4.3 使用版本 3。v0.5.0 按顺序迁移至 11。3→5 增加药板计划截止日和未服用标记，旧计划日的空白保持未记录。5→9 增加出血量、私密备注、常用症状和结束日确认，保留旧记录的原始日期。9→10 增加手动补记标记，旧会话仍是计时记录。10→11 建立标签目录，旧会话不自动分类。
+
 - 结构变更必须新增 `Migration` 并追加到 `PillboxMigrations.ALL`，按 `MIGRATION_1_2` 命名；同时在 `core/data/schemas` 保留旧版本 schema。
 - 不启用破坏性回退（`fallbackToDestructiveMigration`）。迁移失败时 Room 抛出异常，旧库保持原样，上层可提示重试；不会悄悄清空记录。
 - 新增字段必须为历史记录定义默认值或缺省语义（跨模块约定 §2.3）。
 - 清除数据是单事务；任一步失败回滚，可直接重试。
 - 写入使用自然键与事务，重复提交不会产生重复行。
-- `PillboxSchemaTest` 校验当前结构、版本 1 到 2 的历史会话保留以及中断后重试。2→3 的测试在添加第一列后模拟中断，再重试并核对原有进度。旧版本无法打开版本 3 的数据库。需要回退功能时保留版本 3 结构和迁移，不能直接降级或清库。
+- `PillboxSchemaTest` 校验当前结构、版本 1 到 2 的历史会话保留以及中断后重试。2→3 的测试在添加第一列后模拟中断，再重试并核对原有进度。另从版本 1 至 10 逐一迁移至 11。旧应用无法打开新库，回退功能须保留兼容版本 11 的结构和迁移，不能直接降级或清库。
 - 专注提醒开关和最近已提醒的会话标识保存在私有偏好中，清除数据时一并复位。数据库和偏好均排除系统备份与设备迁移。通知渠道由系统管理，保留用户设置。
 
 ## 3. 清除数据
 
-入口在设置页，点击后先弹出确认对话框，说明将删除药板、服药、出血、症状、专注记录与提醒设置。
+在设置中选择药盒、经期、专注或全部，核对影响范围后确认。单独清除模块时保留其他模块记录、应用锁和私密显示设置。清除专注会停止计时和休息、移除每日目标并恢复预设标签。外部备份文件需要单独管理。
 
-确认后按固定顺序执行（`PillboxDataOwner`）：
+全量清除按以下顺序执行（`PillboxDataOwner`）：
 
 1. 取消全部已排期通知。
-2. 单事务清空全部业务表与 `app_settings`。
+2. 单事务清空业务数据与 `app_settings`，恢复预设专注标签。
 3. 回调各模块的 `onDataCleared()`，复位内存缓存与摘要。
 
 结果：
@@ -69,6 +76,8 @@
 - 记录与设置已清空、但某个模块复位失败时，其余模块仍继续复位，界面提示「已清除但摘要复位失败」。再次执行全局清除需要重新确认，也会删除此后新增的记录。
 
 ## 4. 隐私与备份
+
+系统自动备份保持关闭。用户可以主动选择保存位置并通过口令导出加密文件。V3 包含标签和已结束的会话，支持导入 V1、V2。运行中的计时、系统权限和应用锁不随文件迁移。恢复前核对冲突，默认保留本机记录。导入时如果核对后的本机数据有变化，需要重新核对。保留口令和文件，无法通过应用找回遗失的口令。
 
 - `AndroidManifest.xml` 设置 `android:allowBackup="false"`、`android:fullBackupContent="false"`，并提供 `data_extraction_rules.xml`。
 - `data_extraction_rules.xml` 在云备份与设备迁移中排除 `root`、`file`、`database`、`sharedpref`、`external` 以及设备保护存储的 `device_root`、`device_file`、`device_database`、`device_sharedpref`，健康记录不复制到云端或其他设备。
@@ -85,4 +94,4 @@
 
 药盒、经期和专注分别使用 `RoomPillboxStore`、`RoomPeriodStore` 和 `RoomFocusStore`。今日页从三个模块读取摘要，操作交给对应模块，页面不维护额外的写入队列。
 
-全局清除由 `PillboxDataOwner` 统一发起。药盒队列只删除服药记录和药板，复位当前板指针与提醒设置，保留隐私字段。经期队列只清理 `bleeding_periods` 和 `symptom_days`，专注队列只清理会话。
+全局清除由 `PillboxDataOwner` 统一发起。药盒队列只删除服药记录和药板，复位当前板指针与提醒设置，保留隐私字段。经期清除同时移除出血量、备注、症状偏好与结束提示设置。清理专注队列中的迟到写入只移除会话，标签由清除事务复位。
