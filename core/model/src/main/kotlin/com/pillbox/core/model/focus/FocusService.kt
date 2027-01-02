@@ -14,13 +14,16 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.launch
 
 /** 手动补记与更正表单共用的整分钟范围，先校验再换算为秒。 */
 val MANUAL_FOCUS_MINUTES = 1..(24 * 60)
@@ -40,6 +43,7 @@ class FocusService(
     private val timer: MonotonicTimer = SystemMonotonicTimer(),
     private val bootCount: Int? = null,
     private val alerts: FocusAlerts? = null,
+    val breaks: BreakService? = null,
 ) : FocusModule, DataClearTarget {
 
     /** 运行中会话的标识；无会话时为 null。 */
@@ -123,7 +127,14 @@ class FocusService(
      * 首次加载（含重试）完成后才恢复计时。快照与加载状态分别发出信号，
      * 仅在运行会话变化时重启检查，周期落盘不会重启计时。
      */
-    suspend fun runForegroundTimer() {
+    suspend fun runForegroundTimer() = coroutineScope {
+        breaks?.let { rest ->
+            launch {
+                store.storageState.first { store.isLoaded }
+                ensureRestored()
+                rest.runForegroundTimer()
+            }
+        }
         combine(store.sessions, store.storageState) { _, _ -> activeSessionId() }
             .distinctUntilChanged()
             .collectLatest { id ->
@@ -143,11 +154,19 @@ class FocusService(
         val session = currentSession()
         if (session == null || session.paused || session.deadlineNanos == null) {
             alerts?.cancel()
+            breaks?.refreshAlert()
             return
         }
         if (settleOrComplete(session).status == FocusStatus.RUNNING) {
             alerts?.schedule(session.id, session.deadlineNanos)
         }
+    }
+
+    @Synchronized
+    fun onBreakAlarm(focusId: String, deadlineNanos: Long) {
+        ensureRestored()
+        if (!store.isLoaded || storageState.value == FocusStorageState.CLEAR_FAILED) return
+        breaks?.onAlarm(focusId, deadlineNanos)
     }
 
     @Synchronized
@@ -165,7 +184,10 @@ class FocusService(
     }
 
     /** 离开前台时核对到点或保存已完成的整秒，缩小进程被回收时的丢失窗口。 */
-    fun flush() = checkpoint(1)
+    fun flush() {
+        checkpoint(1)
+        if (store.isLoaded) breaks?.flush()
+    }
 
     @Synchronized
     private fun checkpoint(minSeconds: Long, sessionId: String? = null) {
@@ -234,6 +256,9 @@ class FocusService(
         currentSession()?.let { return WriteResult.Ok(it) }
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
         if (targetSeconds != null && targetSeconds <= 0) return WriteResult.Error(Reason.INVALID_DURATION)
+        if (breaks?.prepareForFocus() == false) {
+            return WriteResult.Error(if (breaks.saveFailed.value) Reason.WRITE_FAILED else Reason.SESSION_RUNNING)
+        }
 
         val now = clock.now()
         val zone = clock.zone()
@@ -334,7 +359,10 @@ class FocusService(
         lastSettledId = settled.id
         store.save(settled)
         alerts?.cancel()
-        if (reachedTarget) alerts?.notifyCompletion(session.id)
+        if (reachedTarget) {
+            breaks?.offer(settled)
+            alerts?.notifyCompletion(session.id)
+        }
         return settled
     }
 
@@ -444,6 +472,7 @@ class FocusService(
             return WriteResult.Error(Reason.WRITE_FAILED)
         }
         store.delete(id)
+        breaks?.removeSource(id)
         if (existing.manual) deletedManualIds += id
         // 刚结算完就被删掉时，不要再让「重复结束」返回它。
         if (lastSettledId == id) lastSettledId = null
@@ -459,10 +488,13 @@ class FocusService(
         restored = true
         deletedManualIds.clear()
         try {
-            alerts?.reset()
+            breaks?.onDataCleared()
         } finally {
-            // 平台撤回失败也不能跳过清除屏障，否则在途写入可能恢复已删除的会话。
-            store.clear()
+            try {
+                alerts?.reset()
+            } finally {
+                store.clear()
+            }
         }
     }
 
@@ -476,6 +508,7 @@ class FocusService(
             .filter { it.status == FocusStatus.RUNNING }
             .maxByOrNull { it.startedAt }
         runningId = running?.id
+        breaks?.reconcile(sessions)
         if (running == null || running.paused) return
         if (running.bootCount != null && running.bootCount != bootCount) {
             store.save(running.copy(paused = true, deadlineNanos = null, bootCount = null))

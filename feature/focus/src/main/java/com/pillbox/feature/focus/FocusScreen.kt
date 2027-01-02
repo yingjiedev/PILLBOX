@@ -84,6 +84,8 @@ import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
 import com.pillbox.core.model.health.HealthTopic
 import com.pillbox.core.model.focus.FocusGoal
+import com.pillbox.core.model.focus.BreakPhase
+import com.pillbox.core.model.focus.BreakState
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -123,11 +125,15 @@ fun FocusScreen(
     onSaveGoal: suspend (FocusGoal) -> Boolean,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
+    breakState: BreakState? = null,
+    breakSaveFailed: Boolean = false,
+    onBreakAction: (String, BreakAction) -> Boolean = { _, _ -> false },
     alertSettings: @Composable () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val running = summary.running
+    val rest = breakState?.takeIf { running == null }
     val remaining = running?.targetSeconds?.minus(running.elapsedSeconds)
     var mode by rememberSaveable { mutableIntStateOf(0) }
 
@@ -139,12 +145,17 @@ fun FocusScreen(
         val controlsHeight = if (largeText) 300.dp else (maxHeight - 280.dp).coerceIn(274.dp, 316.dp)
         val diameter = minOf(maxWidth, 420.dp, (maxHeight - controlsHeight).coerceAtLeast(160.dp))
         val inset = Modifier.padding(horizontal = 16.dp)
+        LaunchedEffect(rest?.focusId, rest?.phase) {
+            if (rest?.phase == BreakPhase.CHOICE || rest?.phase == BreakPhase.COMPLETED) {
+                scrollState.scrollTo(0)
+            }
+        }
         Column(
             modifier = Modifier.fillMaxSize().imePadding().pillboxPageScroll(scrollState)
                 .padding(top = PageHeaderTopInset, bottom = if (compact) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FocusHeader(today, running == null, mode, alertSettings) { mode = it }
+            FocusHeader(today, running == null && rest == null, mode, alertSettings) { mode = it }
             FocusGoalHeader(dailyGoal.progress(summary), onSaveGoal)
 
             errorMessage?.let { message ->
@@ -156,7 +167,22 @@ fun FocusScreen(
                 )
             }
 
-            if (running == null) {
+            if (rest != null) {
+                BreakTimer(
+                    state = rest,
+                    diameter = diameter,
+                    completedToday = sessions.any { it.id == rest.focusId },
+                    saveFailed = breakSaveFailed,
+                    onAction = { action ->
+                        val accepted = onBreakAction(rest.focusId, action)
+                        if (accepted && action != BreakAction.PAUSE && action != BreakAction.RESUME) {
+                            if (action == BreakAction.DISMISS) mode = 0
+                            scope.launch { scrollState.scrollTo(0) }
+                        }
+                        accepted
+                    },
+                )
+            } else if (running == null) {
                 IdleTimer(
                     diameter = diameter,
                     mode = mode,
@@ -580,7 +606,7 @@ internal fun formatClock(instant: java.time.Instant, offsetMinutes: Int): String
 }
 
 /** 计时器读数，`mm:ss` 或 `h:mm:ss`。 */
-private fun formatClockTime(seconds: Int): String {
+internal fun formatClockTime(seconds: Int): String {
     val safe = seconds.coerceAtLeast(0)
     val hours = safe / 3600
     val minutes = (safe % 3600) / 60

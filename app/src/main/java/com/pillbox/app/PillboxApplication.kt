@@ -15,11 +15,13 @@ import com.pillbox.app.widget.TodayWidget
 import com.pillbox.core.data.storage.PillboxStorage
 import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.data.store.RoomFocusStore
+import com.pillbox.core.data.store.PreferenceBreakStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillboxStore
 import com.pillbox.core.model.clock.SystemClock
 import com.pillbox.core.model.clock.MonotonicTimer
 import com.pillbox.core.model.focus.FocusService
+import com.pillbox.core.model.focus.BreakService
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderCoordinator
@@ -171,15 +173,18 @@ class PillboxApplication : Application() {
 
     /** 专注计时与会话；运行态从本地快照恢复，计时用单调时钟推进。 */
     val focus: FocusService by lazy {
+        val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }
+        // 共用包含休眠时间的单调时钟，两个计时器的截止点不会漂移。
+        val elapsed = object : MonotonicTimer {
+            override fun nowNanos(): Long = android.os.SystemClock.elapsedRealtimeNanos()
+        }
         FocusService(
             clock = medicationClock,
             store = focusStore,
-            bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 },
+            bootCount = boot,
             alerts = focusNotifications,
-            // Android 的 elapsedRealtime 包含设备深度休眠时间。
-            timer = object : MonotonicTimer {
-                override fun nowNanos(): Long = android.os.SystemClock.elapsedRealtimeNanos()
-            },
+            timer = elapsed,
+            breaks = BreakService(PreferenceBreakStore(this), elapsed, boot, focusNotifications.breakAlerts),
         )
     }
 

@@ -21,7 +21,8 @@ class FocusAlarmReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(8_000) {
                     app.focus.awaitLoaded()
-                    app.focus.onAlarm(id, deadline)
+                    if (intent.action == FocusNotifications.BREAK_ALARM) app.focus.onBreakAlarm(id, deadline)
+                    else app.focus.onAlarm(id, deadline)
                     // 广播结束后系统可以回收进程，先等本次结算写入 Room。
                     app.focusStore.awaitPendingWrites()
                 }

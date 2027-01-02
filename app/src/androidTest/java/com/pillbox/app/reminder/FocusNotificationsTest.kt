@@ -115,6 +115,56 @@ class FocusNotificationsTest {
     }
 
     @Test
+    fun breakAlarmAndCompletionAreIndependentAndHonourNotificationSettings() {
+        val rest = alerts.breakAlerts
+        fun restAlarm() = PendingIntent.getBroadcast(
+            context, 0, Intent(context, FocusAlarmReceiver::class.java).setAction(FocusNotifications.BREAK_ALARM),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val deadline = SystemClock.elapsedRealtimeNanos() + 300_000_000_000L
+        alerts.reset()
+        try {
+            rest.schedule("round", deadline)
+            if (!alerts.status.value.allowed) {
+                assertNull(restAlarm())
+                rest.notifyCompletion("round")
+                awaitPosted(emptyMap())
+                return
+            }
+            val alarm = requireNotNull(restAlarm())
+            alerts.schedule("focus", deadline)
+            assertTrue(alarm != operation())
+            alerts.cancel()
+            assertEquals(alarm, restAlarm())
+            rest.cancel()
+            assertNull(restAlarm())
+            alerts.notifyCompletion("round")
+            awaitPosted(mapOf(0 to 0L))
+            rest.schedule("round", deadline)
+            awaitPosted(emptyMap())
+            rest.cancel()
+            rest.notifyCompletion("round")
+            awaitPosted(mapOf(FocusNotifications.BREAK_ID to 0L))
+            val notification = posted().single().notification
+            assertEquals("休息结束", notification.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertNotNull(notification.contentIntent)
+            PlatformReminderScheduler(context, AppClock()).cancelAll()
+            awaitPosted(mapOf(FocusNotifications.BREAK_ID to 0L))
+            rest.reset()
+            awaitPosted(emptyMap())
+            rest.notifyCompletion("round")
+            rest.schedule("next", deadline)
+            assertNotNull(restAlarm())
+            alerts.setEnabled(false)
+            assertNull(restAlarm())
+            rest.notifyCompletion("next")
+            awaitPosted(emptyMap())
+        } finally {
+            alerts.reset()
+        }
+    }
+
+    @Test
     fun permissionAndSettingControlScheduleAndMedicationCannotDismissFocus() {
         alerts.reset()
         val deadline = SystemClock.elapsedRealtimeNanos() + 120_000_000_000L

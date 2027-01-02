@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import com.pillbox.app.MainActivity
 import com.pillbox.app.R
 import com.pillbox.core.model.focus.FocusAlerts
+import com.pillbox.core.model.focus.BreakAlerts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -74,18 +75,36 @@ class FocusNotifications(private val context: Context) : FocusAlerts {
         current.value = readStatus()
     }
 
-    private fun alarmIntent() = Intent(context, FocusAlarmReceiver::class.java)
+    // 沿用用户配置的结束提醒开关和声振渠道，闹钟、完成标记和通知各自独立。
+    internal val breakAlerts: BreakAlerts = object : BreakAlerts {
+        override fun schedule(focusId: String, deadlineNanos: Long) =
+            scheduleAlarm(focusId, deadlineNanos, rest = true)
+        override fun cancel() = cancelAlarm(rest = true)
+        override fun notifyCompletion(focusId: String) = notifyBreak(focusId)
+        override fun reset() {
+            cancel()
+            manager.cancel(CHANNEL, BREAK_ID)
+        }
+    }
+
+    private fun alarmIntent(rest: Boolean) = Intent(context, FocusAlarmReceiver::class.java).apply {
+        if (rest) action = BREAK_ALARM
+    }
+
+    override fun schedule(sessionId: String, deadlineNanos: Long) =
+        scheduleAlarm(sessionId, deadlineNanos, rest = false)
 
     @SuppressLint("ScheduleExactAlarm") // 每次排期检查授权，撤销时走非精确闹钟。
     @Synchronized
-    override fun schedule(sessionId: String, deadlineNanos: Long) {
+    private fun scheduleAlarm(sessionId: String, deadlineNanos: Long, rest: Boolean) {
+        if (rest) manager.cancel(CHANNEL, COMPLETION_ID)
         val state = readStatus()
         current.value = state
         if (!state.enabled || !state.allowed || clearing) {
-            cancel()
+            cancelAlarm(rest)
             return
         }
-        val intent = alarmIntent().putExtra(SESSION, sessionId).putExtra(DEADLINE, deadlineNanos)
+        val intent = alarmIntent(rest).putExtra(SESSION, sessionId).putExtra(DEADLINE, deadlineNanos)
         val operation = PendingIntent.getBroadcast(
             context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -107,14 +126,26 @@ class FocusNotifications(private val context: Context) : FocusAlerts {
         }
     }
 
+    override fun cancel() = cancelAlarm(rest = false)
+
     @Synchronized
-    override fun cancel() {
+    private fun cancelAlarm(rest: Boolean) {
         if (current.value.failed) refreshStatus()
         val operation = PendingIntent.getBroadcast(
-            context, 0, alarmIntent(), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            context, 0, alarmIntent(rest), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         ) ?: return
         alarms.cancel(operation)
         operation.cancel()
+    }
+
+    @Synchronized
+    private fun notifyBreak(focusId: String) {
+        val state = readStatus()
+        if (clearing || !state.enabled || !state.allowed || prefs.getString("last_break", null) == focusId) return
+        manager.cancel(CHANNEL, COMPLETION_ID)
+        if (post(BREAK_ID, "休息结束", "准备好后，可以开始下一轮专注。")) {
+            prefs.edit { putString("last_break", focusId) }
+        }
     }
 
     @Synchronized
@@ -172,6 +203,7 @@ class FocusNotifications(private val context: Context) : FocusAlerts {
 
     private fun withdraw() {
         cancel()
+        breakAlerts.reset()
         manager.cancel(CHANNEL, COMPLETION_ID)
         manager.cancel(CHANNEL, TEST_ID)
     }
@@ -186,6 +218,8 @@ class FocusNotifications(private val context: Context) : FocusAlerts {
     companion object {
         private const val COMPLETION_ID = 0
         private const val TEST_ID = 1
+        internal const val BREAK_ID = 2
+        internal const val BREAK_ALARM = "com.pillbox.app.BREAK_ALARM"
         const val CHANNEL = "focus_complete"
         const val OPEN_FOCUS = "com.pillbox.app.OPEN_FOCUS"
         const val SESSION = "session"

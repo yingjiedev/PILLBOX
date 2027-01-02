@@ -552,7 +552,11 @@ private fun FocusDestination(
         errorMessage = (result as? WriteResult.Error)?.let { focusErrorMessage(it.reason) }
     }
 
+    val breaks = focus.breaks
     FocusScreen(
+        breakState = breaks?.state?.collectAsState()?.value,
+        breakSaveFailed = breaks?.saveFailed?.collectAsState()?.value == true,
+        onBreakAction = { id, action -> breaks != null && action.dispatch(breaks, id) },
         alertSettings = alertSettings,
         dailyGoal = dailyGoal,
         onSaveGoal = onSaveGoal,
@@ -694,7 +698,9 @@ private fun TodayDestination(
         pillReady = pillState.isLoaded,
         periodReady = periodReady,
         onStartFocus = {
-            if (focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error) onOpenFocus()
+            if (focus.breaks?.state?.value != null ||
+                focus.start(FocusPreset.QUICK_START_SECONDS) is WriteResult.Error
+            ) onOpenFocus()
             else onCountdownStarted()
         },
         reminderWarning = reminderWarning,
