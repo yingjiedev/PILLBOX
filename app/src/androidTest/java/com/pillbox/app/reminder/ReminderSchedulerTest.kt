@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pillbox.app.R
 import com.pillbox.core.model.clock.FixedClock
+import com.pillbox.core.model.clock.MutableClock
 import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillKind
 import com.pillbox.core.model.medbox.PillboxService
@@ -315,7 +316,7 @@ class ReminderSchedulerTest {
     fun snoozeSurvivesMidnightWithoutReplacingTomorrowsAlarmOrReusingOldActions() {
         val date = fixtureDay
         val time = LocalTime.of(23, 55)
-        val atNight = FixedClock(date.atTime(time).atZone(zone).toInstant(), zone)
+        val atNight = MutableClock(date.atTime(time).atZone(zone).toInstant(), zone)
         val records = InMemoryPillboxStore()
         val module = PillboxService(atNight, records)
         module.createBoard(date, 1)
