@@ -5,6 +5,7 @@ import com.pillbox.core.model.store.DataClearScope
 import android.provider.Settings
 import android.util.Log
 import com.pillbox.app.reminder.FocusNotifications
+import com.pillbox.app.reminder.FocusTimerNotification
 import com.pillbox.app.reminder.PlatformReminderScheduler
 import com.pillbox.app.reminder.RefillBoard
 import com.pillbox.app.reminder.RefillScheduler
@@ -24,6 +25,8 @@ import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.reminder.ReminderCoordinator
 import com.pillbox.core.model.store.StorageState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -149,13 +152,20 @@ class PillboxApplication : Application() {
                         }
                     }
                 }
-                if (medication) reminderCoordinator.whileClearingData { clearSelected() }
-                else clearSelected()
+                try {
+                    if (medication) reminderCoordinator.whileClearingData { clearSelected() }
+                    else clearSelected()
+                } catch (failure: DataResetFailedException) {
+                    if (timer) focusTimer.reset()
+                    throw failure
+                }
+                if (timer) focusTimer.reset()
             },
         )
     }
 
     internal val focusGoals by lazy { FocusGoalPreferences(this) }
+    internal val focusTimer by lazy { FocusTimerNotification(this) }
     val focusNotifications by lazy { FocusNotifications(this) }
     internal val focusStore by lazy { RoomFocusStore(storage.focusSessions) }
 
@@ -185,6 +195,7 @@ class PillboxApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        observeFocusTimer(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         ReminderNotifier.ensureChannel(this)
         ReminderRescheduleWorker.enqueue(this)
     }
