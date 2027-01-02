@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.pillbox.core.data.db.PillboxDatabase
 import com.pillbox.core.data.store.RoomBleedingAmountStore
 import com.pillbox.core.data.store.RoomBleedingPeriodStore
+import com.pillbox.core.data.store.RoomCommonSymptomStore
 import com.pillbox.core.data.store.RoomFocusSessionStore
 import com.pillbox.core.data.store.RoomPeriodStore
 import com.pillbox.core.data.store.RoomPillBoardStore
@@ -17,6 +18,8 @@ import com.pillbox.core.model.contract.SymptomField
 import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.period.BleedingAmount
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.CommonSymptomPreferences
 import com.pillbox.core.model.period.EnergyLevel
 import com.pillbox.core.model.period.MoodLevel
 import com.pillbox.core.model.period.PainLevel
@@ -26,6 +29,7 @@ import com.pillbox.core.model.period.SleepLevel
 import com.pillbox.core.model.period.SymptomDay
 import com.pillbox.core.model.period.reviewMonth
 import com.pillbox.core.model.store.BleedingAmountStore
+import com.pillbox.core.model.store.CommonSymptomStore
 import com.pillbox.core.model.store.PrivateNoteStore
 import com.pillbox.core.model.store.StorageState
 import com.pillbox.core.model.store.SymptomDayStore
@@ -231,6 +235,99 @@ class RoomPeriodStorePersistenceTest {
     }
 
     @Test
+    fun commonSymptomsKeepAllHiddenHistoryAndOrderingAcrossReopen() = runBlocking {
+        val first = open()
+        val store = store(first)
+        store.awaitLoaded()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        assertEquals(CommonSymptomPreferences(), store.records.value.commonPreferences)
+        val eve = LocalDate.of(2026, 12, 31)
+        val next = eve.plusDays(1)
+        val hidden = CommonSymptomPreferences(order = CommonSymptom.entries.reversed(), visible = emptySet())
+        val records = PeriodRecords(
+            commonSymptoms = mapOf(
+                eve to setOf(CommonSymptom.NAUSEA, CommonSymptom.BLOATING),
+                next to setOf(CommonSymptom.HEADACHE, CommonSymptom.BACKACHE),
+            ),
+            commonPreferences = hidden,
+        )
+        assertTrue(store.save(records))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        val entries = first.commonSymptomDao().all()
+        assertEquals(listOf("BLOATING", "NAUSEA", "BACKACHE", "HEADACHE"), entries.map { it.symptom })
+        assertEquals(listOf(eve, eve, next, next), entries.map { it.date })
+        val preferences = first.commonSymptomDao().preferences()
+        assertEquals(hidden.order.map { it.name }, preferences.map { it.symptom })
+        assertTrue(preferences.none { it.visible })
+        first.close()
+
+        val second = open()
+        val restored = store(second)
+        restored.awaitLoaded()
+        assertEquals(records, restored.records.value)
+        val configured = hidden.copy(visible = setOf(CommonSymptom.FATIGUE, CommonSymptom.HEADACHE))
+        assertTrue(restored.save(records.copy(commonPreferences = configured)))
+        restored.awaitPendingWrites()
+        assertEquals(records.commonSymptoms, RoomCommonSymptomStore(second).commonSymptoms())
+        val edited = records.copy(
+            commonSymptoms = mapOf(next to setOf(CommonSymptom.BACKACHE, CommonSymptom.FATIGUE)),
+            commonPreferences = configured,
+        )
+        assertTrue(restored.save(edited))
+        restored.awaitPendingWrites()
+        assertTrue(restored.save(edited))
+        restored.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, restored.storageState.value)
+        second.close()
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(edited, reopened.records.value)
+    }
+
+    @Test
+    fun interruptedPreferenceUpdateRollsBackDaySelectionsAndNotesBeforeRetry() = runBlocking {
+        val first = open()
+        val date = LocalDate.of(2028, 2, 29)
+        val disk = RoomCommonSymptomStore(first)
+        var fail = true
+        val store = store(first, commonSymptoms = object : CommonSymptomStore by disk {
+            override suspend fun setCommonPreferences(preferences: CommonSymptomPreferences) {
+                disk.setCommonPreferences(preferences)
+                if (fail) error("模拟偏好写入中断")
+            }
+        })
+        store.awaitLoaded()
+        val old = PeriodRecords(
+            symptoms = listOf(SymptomDay(date, pain = PainLevel.NONE)),
+            notes = mapOf(date to PrivateNote("合成备注")),
+            commonSymptoms = mapOf(date to setOf(CommonSymptom.HEADACHE, CommonSymptom.FATIGUE)),
+        )
+        assertTrue(store.save(old))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        val target = PeriodRecords(
+            commonSymptoms = mapOf(date to setOf(CommonSymptom.DIARRHEA)),
+            commonPreferences = CommonSymptomPreferences(visible = emptySet()),
+        )
+        assertTrue(store.save(target))
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
+        assertEquals(old.commonPreferences, disk.commonPreferences())
+        assertEquals(old.commonSymptoms, disk.commonSymptoms())
+        assertEquals(old.notes, RoomPrivateNoteStore(first).notesIn(date, date))
+        assertEquals(old.symptoms, RoomSymptomDayStore(first).symptomsIn(date, date))
+        fail = false
+        store.retry()
+        store.awaitPendingWrites()
+        assertEquals(StorageState.SAVED, store.storageState.value)
+        first.close()
+        val reopened = store(open())
+        reopened.awaitLoaded()
+        assertEquals(target, reopened.records.value)
+    }
+
+    @Test
     fun failedNoteRemovalRollsBackEveryPeriodTableAndRetryCommitsTogether() = runBlocking {
         val first = open()
         val disk = RoomPrivateNoteStore(first)
@@ -403,6 +500,8 @@ class RoomPeriodStorePersistenceTest {
             symptoms = listOf(SampleData.baseSymptom()),
             amounts = mapOf(SampleData.BASE_DATE to BleedingAmount.LIGHT),
             notes = mapOf(SampleData.BASE_DATE to PrivateNote("合成备注")),
+            commonSymptoms = mapOf(SampleData.BASE_DATE to setOf(CommonSymptom.NAUSEA)),
+            commonPreferences = CommonSymptomPreferences(visible = emptySet()),
         )
         assertTrue(store.save(snapshot))
         store.awaitPendingWrites()
@@ -410,6 +509,8 @@ class RoomPeriodStorePersistenceTest {
         assertEquals(SampleData.baseSymptom(), RoomSymptomDayStore(first).symptomOn(SampleData.BASE_DATE))
         assertEquals(snapshot.amounts, RoomBleedingAmountStore(first).amountsIn(SampleData.BASE_DATE, SampleData.BASE_DATE))
         assertEquals(snapshot.notes, RoomPrivateNoteStore(first).notesIn(SampleData.BASE_DATE, SampleData.BASE_DATE))
+        assertEquals(snapshot.commonSymptoms, RoomCommonSymptomStore(first).commonSymptoms())
+        assertEquals(snapshot.commonPreferences, RoomCommonSymptomStore(first).commonPreferences())
         assertTrue(store.save(PeriodRecords()))
         store.awaitPendingWrites()
         assertEquals(StorageState.SAVE_FAILED, store.storageState.value)
@@ -444,6 +545,8 @@ class RoomPeriodStorePersistenceTest {
             symptoms = listOf(SampleData.baseSymptom()),
             amounts = mapOf(SampleData.BASE_DATE to BleedingAmount.HEAVY),
             notes = mapOf(SampleData.BASE_DATE to PrivateNote("合成备注")),
+            commonSymptoms = mapOf(SampleData.BASE_DATE to setOf(CommonSymptom.BLOATING)),
+            commonPreferences = CommonSymptomPreferences(visible = emptySet()),
         )
         assertTrue(store.save(snapshot))
         withTimeout(10_000) { committed.await() }
@@ -472,12 +575,14 @@ class RoomPeriodStorePersistenceTest {
         symptoms: SymptomDayStore = RoomSymptomDayStore(database),
         amounts: BleedingAmountStore = RoomBleedingAmountStore(database),
         notes: PrivateNoteStore = RoomPrivateNoteStore(database),
+        commonSymptoms: CommonSymptomStore = RoomCommonSymptomStore(database),
         transaction: suspend (suspend () -> Unit) -> Unit = { write -> database.withTransaction { write() } },
     ): RoomPeriodStore = RoomPeriodStore(
         periods = RoomBleedingPeriodStore(database),
         symptoms = symptoms,
         amounts = amounts,
         notes = notes,
+        commonSymptoms = commonSymptoms,
         clearAll = { database.maintenanceDao().clearPeriodData() },
         transaction = transaction,
     )

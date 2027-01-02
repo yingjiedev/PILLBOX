@@ -18,7 +18,13 @@ data class SymptomFieldBreakdown(
 data class PeriodMonthReview(
     val bleedingByDate: Map<LocalDate, List<BleedingPeriod>>,
     val symptomDays: List<SymptomDay>,
+    val commonSymptoms: Map<LocalDate, Set<CommonSymptom>> = emptyMap(),
 ) {
+    val recordedDates: Set<LocalDate> get() = symptomDays.mapTo(mutableSetOf()) { it.date } + commonSymptoms.keys
+
+    fun matchingDates(symptom: CommonSymptom): List<LocalDate> =
+        commonSymptoms.filterValues { symptom in it }.keys.sortedDescending()
+
     /** 四项快记各自的已填天数和选项天数。 */
     val symptomBreakdown: List<SymptomFieldBreakdown>
         get() = SymptomField.entries.map { field ->
@@ -52,5 +58,6 @@ fun PeriodRecords.reviewMonth(month: YearMonth, today: LocalDate): PeriodMonthRe
         .distinctBy { it.date }
         .sortedBy { it.date }
 
-    return PeriodMonthReview(bleedingByDate, symptomDays)
+    val common = commonSymptoms.filter { (date, values) -> date in monthStart..monthEnd && values.isNotEmpty() }
+    return PeriodMonthReview(bleedingByDate, symptomDays, common)
 }

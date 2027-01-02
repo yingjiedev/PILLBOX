@@ -121,6 +121,21 @@ class PrivateNoteEntity(
     override fun toString(): String = "PrivateNoteEntity([redacted])"
 }
 
+/** 常用症状独立于当天四项快记。日期与枚举名共同去重。 */
+@Entity(tableName = "common_symptoms", primaryKeys = ["date", "symptom"])
+class CommonSymptomEntity(
+    val date: LocalDate,
+    val symptom: String,
+)
+
+/** 每个选项都有一行（包括隐藏项），空表才表示沿用默认偏好。 */
+@Entity(tableName = "common_symptom_preferences")
+class CommonSymptomPreferenceEntity(
+    @PrimaryKey val symptom: String,
+    val position: Int,
+    val visible: Boolean,
+)
+
 @Entity(tableName = "symptom_days")
 data class SymptomDayEntity(
     @PrimaryKey

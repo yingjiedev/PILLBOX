@@ -68,6 +68,7 @@ import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.period.BleedingAmountPreview
 import com.pillbox.core.model.period.BleedingPeriod
+import com.pillbox.core.model.period.CommonSymptom
 import com.pillbox.core.model.period.PeriodService
 import com.pillbox.core.model.period.reviewMonth
 import com.pillbox.core.model.store.StorageState
@@ -77,11 +78,10 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private data class SymptomChange(
-    val field: SymptomField,
-    val before: SymptomLevel?,
-    val after: SymptomLevel?,
-)
+internal sealed interface SymptomChange {
+    data class Field(val field: SymptomField, val before: SymptomLevel?, val after: SymptomLevel?) : SymptomChange
+    data class Common(val symptom: CommonSymptom, val selected: Boolean) : SymptomChange
+}
 
 /**
  * 经期页。
@@ -261,11 +261,21 @@ fun PeriodScreen(
 
     if (showSymptoms) {
         // 快记的错误只在本次打开的这一天显示，关闭后保留原月历或回顾的位置。
+        val panelDate = selected
         val storage by period.storageState.collectAsState()
         var error by remember(selected) { mutableStateOf<String?>(null) }
         // 撤销只对本次打开的日期生效，不把症状值写入系统保存的界面状态。
         var lastChange by remember(selected, period) { mutableStateOf<SymptomChange?>(null) }
-        val change = lastChange?.takeIf { selectedSymptom?.levelOf(it.field) == it.after }
+        val common = records.commonSymptoms[selected].orEmpty()
+        val change = lastChange?.takeIf {
+            when (it) {
+                is SymptomChange.Field -> selectedSymptom?.levelOf(it.field) == it.after
+                is SymptomChange.Common -> (it.symptom in common) == it.selected
+            }
+        }
+        fun isRecorded(symptom: CommonSymptom) =
+            symptom in period.observeRecords().value.commonSymptoms[selected].orEmpty()
+
         SymptomPanel(
             date = selected,
             today = today,
@@ -274,23 +284,39 @@ fun PeriodScreen(
             error = error,
             onRetrySave = if (storage == StorageState.SAVE_FAILED) period::retryStorage else null,
             saved = storage == StorageState.SAVED,
-            changedField = change?.field,
-            onSelect = { field, level ->
-                val before = period.symptoms(selected)?.levelOf(field)
-                if (before != level) {
-                    val result = period.setSymptom(selected, field, level)
+            change = change,
+            commonSymptoms = common,
+            preferences = records.commonPreferences,
+            onPreferences = { period.setCommonPreferences(it) is WriteResult.Ok },
+            onCommonChange = { symptom, checked ->
+                if (panelDate == selected && isRecorded(symptom) != checked) {
+                    val result = period.setCommonSymptom(selected, symptom, checked)
                     error = result.errorMessage()
-                    if (result is WriteResult.Ok) lastChange = SymptomChange(field, before, level)
+                    if (result is WriteResult.Ok) lastChange = SymptomChange.Common(symptom, checked)
                 }
             },
-            onUndo = {
-                if (change != null && lastChange === change &&
-                    period.symptoms(selected)?.levelOf(change.field) == change.after
-                ) {
-                    val result = period.setSymptom(selected, change.field, change.before)
+            onSelect = { field, level ->
+                val before = period.symptoms(selected)?.levelOf(field)
+                if (panelDate == selected && before != level) {
+                    val result = period.setSymptom(selected, field, level)
                     error = result.errorMessage()
-                    if (result is WriteResult.Ok) lastChange = null
+                    if (result is WriteResult.Ok) lastChange = SymptomChange.Field(field, before, level)
                 }
+            },
+            onUndo = undo@{
+                if (panelDate != selected || change == null || lastChange !== change) return@undo
+                val result = when (change) {
+                    is SymptomChange.Field -> {
+                        if (period.symptoms(selected)?.levelOf(change.field) != change.after) return@undo
+                        period.setSymptom(selected, change.field, change.before)
+                    }
+                    is SymptomChange.Common -> {
+                        if (isRecorded(change.symptom) != change.selected) return@undo
+                        period.setCommonSymptom(selected, change.symptom, !change.selected)
+                    }
+                }
+                error = result.errorMessage()
+                if (result is WriteResult.Ok) lastChange = null
             },
             onDismiss = {
                 showSymptoms = false

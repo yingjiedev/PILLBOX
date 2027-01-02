@@ -115,6 +115,31 @@ class PeriodService(
     override fun periodsOverlapping(from: LocalDate, to: LocalDate): List<BleedingPeriod> =
         records.periods.overlapping(from, to, clock.today())
 
+    /** 重试提交目标状态，不反转现有选择。取消最后一项后该日回到未填写。 */
+    fun setCommonSymptom(date: LocalDate, symptom: CommonSymptom, selected: Boolean): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        if (date > clock.today()) return WriteResult.Error(Reason.FUTURE_SYMPTOM)
+        val current = records
+        val saved = current.commonSymptoms[date].orEmpty()
+        if ((symptom in saved) == selected) return WriteResult.Ok(Unit)
+        val updated = if (selected) saved + symptom else saved - symptom
+        val days = if (updated.isEmpty()) current.commonSymptoms - date else current.commonSymptoms + (date to updated)
+        if (!store.save(current.copy(commonSymptoms = days))) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
+    fun setCommonPreferences(preferences: CommonSymptomPreferences): WriteResult<Unit> {
+        if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)
+        val next = preferences.copy(order = preferences.order.toList(), visible = preferences.visible.toSet())
+        if (next.order.size != CommonSymptom.entries.size || !next.order.containsAll(CommonSymptom.entries)) {
+            return WriteResult.Error(Reason.INVALID_SYMPTOM_VALUE)
+        }
+        val current = records
+        if (current.commonPreferences == next) return WriteResult.Ok(Unit)
+        if (!store.save(current.copy(commonPreferences = next))) return WriteResult.Error(Reason.WRITE_FAILED)
+        return WriteResult.Ok(Unit)
+    }
+
     /** 备注归属用户选择的日历日。仅显式传入 null 才删除，空白草稿不得覆盖原文。 */
     fun setNote(date: LocalDate, text: String?): WriteResult<Unit> {
         if (!store.isLoaded) return WriteResult.Error(Reason.WRITE_FAILED)

@@ -161,6 +161,25 @@ interface PrivateNoteDao {
 }
 
 @Dao
+interface CommonSymptomDao {
+
+    @Query("SELECT * FROM common_symptoms ORDER BY date, symptom")
+    suspend fun all(): List<CommonSymptomEntity>
+
+    @Query("DELETE FROM common_symptoms WHERE date = :date")
+    suspend fun deleteDay(date: LocalDate)
+
+    @Insert
+    suspend fun insertDay(entries: List<CommonSymptomEntity>)
+
+    @Query("SELECT * FROM common_symptom_preferences ORDER BY position")
+    suspend fun preferences(): List<CommonSymptomPreferenceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putPreferences(entries: List<CommonSymptomPreferenceEntity>)
+}
+
+@Dao
 interface SymptomDayDao {
 
     @Query("SELECT * FROM symptom_days WHERE date = :date LIMIT 1")
@@ -263,6 +282,12 @@ interface MaintenanceDao {
     @Query("DELETE FROM private_notes")
     suspend fun deletePrivateNotes()
 
+    @Query("DELETE FROM common_symptoms")
+    suspend fun deleteCommonSymptoms()
+
+    @Query("DELETE FROM common_symptom_preferences")
+    suspend fun deleteCommonPreferences()
+
     @Query("DELETE FROM boards")
     suspend fun deleteBoards()
 
@@ -298,6 +323,8 @@ interface MaintenanceDao {
      */
     @Transaction
     suspend fun clearPeriodData() {
+        deleteCommonSymptoms()
+        deleteCommonPreferences()
         deletePrivateNotes()
         deleteSymptomDays()
         deleteBleedingAmounts()

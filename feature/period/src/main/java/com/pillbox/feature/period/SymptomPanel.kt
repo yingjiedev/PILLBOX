@@ -76,6 +76,8 @@ import com.pillbox.core.model.contract.SymptomLevel
 import com.pillbox.core.model.contract.label
 import com.pillbox.core.model.contract.levelOf
 import com.pillbox.core.model.contract.levels
+import com.pillbox.core.model.period.CommonSymptom
+import com.pillbox.core.model.period.CommonSymptomPreferences
 import com.pillbox.core.model.period.PainLevel
 import com.pillbox.core.model.period.SymptomDay
 import java.time.LocalDate
@@ -93,7 +95,11 @@ internal fun SymptomPanel(
     error: String?,
     onRetrySave: (() -> Unit)?,
     saved: Boolean,
-    changedField: SymptomField?,
+    change: SymptomChange?,
+    commonSymptoms: Set<CommonSymptom>,
+    preferences: CommonSymptomPreferences,
+    onPreferences: (CommonSymptomPreferences) -> Boolean,
+    onCommonChange: (CommonSymptom, Boolean) -> Unit,
     onUndo: () -> Unit,
     onSelect: (SymptomField, SymptomLevel?) -> Unit,
     onDismiss: () -> Unit,
@@ -129,6 +135,10 @@ internal fun SymptomPanel(
                         if (index > 0) HorizontalDivider(color = Color(0xFFE2D7DF))
                         SymptomFieldRow(field, symptom?.levelOf(field)) { onSelect(field, it) }
                     }
+                    HorizontalDivider(color = Color(0xFFE2D7DF))
+                    key(date) {
+                        CommonSymptoms(commonSymptoms, preferences, onCommonChange, onPreferences)
+                    }
                 } else {
                     Text(
                         "${formatDay(date)}还没到，未来日期不能提前填写快记。",
@@ -157,7 +167,7 @@ internal fun SymptomPanel(
                     }
                 }
             } else if (date <= today) {
-                SymptomFeedback(changedField, changedField?.let { symptom?.levelOf(it) }, saved, onUndo)
+                SymptomFeedback(change, saved, onUndo)
             }
         }
     }
@@ -245,8 +255,7 @@ private fun SymptomHeader(
 
 @Composable
 private fun SymptomFeedback(
-    field: SymptomField?,
-    value: SymptomLevel?,
+    change: SymptomChange?,
     saved: Boolean,
     onUndo: () -> Unit,
 ) {
@@ -254,21 +263,26 @@ private fun SymptomFeedback(
     val minHeight = with(LocalDensity.current) {
         if (compact) maxOf(48.dp, 20.sp.toDp() * 2) else 48.dp
     }
-    val message = when {
-        field == null -> "点选即保存，再点取消"
-        !saved -> "正在保存"
-        value == null -> "${field.label}已清除"
-        field == SymptomField.MOOD -> "情绪${value.label}已保存"
-        field == SymptomField.ENERGY -> "精力${value.shortLabel()}已保存"
-        else -> "${value.label}已保存"
+    val message = if (change != null && !saved) "正在保存" else when (change) {
+        null -> "点选即保存，再点取消"
+        is SymptomChange.Common -> change.symptom.label + if (change.selected) "已保存" else "已清除"
+        is SymptomChange.Field -> {
+            val (field, _, value) = change
+            when {
+                value == null -> "${field.label}已清除"
+                field == SymptomField.MOOD -> "情绪${value.label}已保存"
+                field == SymptomField.ENERGY -> "精力${value.shortLabel()}已保存"
+                else -> "${value.label}已保存"
+            }
+        }
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(if (field == null) Color.Transparent else PillboxColor.AccentContainer, RoundedCornerShape(12.dp))
-            .heightIn(min = minHeight).padding(start = if (field == null) 0.dp else 12.dp),
+            .background(if (change == null) Color.Transparent else PillboxColor.AccentContainer, RoundedCornerShape(12.dp))
+            .heightIn(min = minHeight).padding(start = if (change == null) 0.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (field != null && saved && !compact) {
+        if (change != null && saved && !compact) {
             Icon(Icons.Outlined.CheckCircleOutline, null, Modifier.size(20.dp), tint = PillboxColor.Accent)
             Spacer(Modifier.width(8.dp))
         }
@@ -276,10 +290,10 @@ private fun SymptomFeedback(
             message,
             Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
-            color = if (field == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
-            textAlign = if (field == null) TextAlign.Center else TextAlign.Start,
+            color = if (change == null) PillboxColor.OnSurfaceMuted else PillboxColor.OnSurface,
+            textAlign = if (change == null) TextAlign.Center else TextAlign.Start,
         )
-        if (field != null) {
+        if (change != null) {
             TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("撤销", color = PillboxColor.Accent, fontWeight = FontWeight.SemiBold)
             }
