@@ -83,6 +83,7 @@ import com.pillbox.core.designsystem.component.PillboxPageHeader
 import com.pillbox.core.designsystem.theme.PillboxColor
 import com.pillbox.core.healthui.HealthKnowledgeEntry
 import com.pillbox.core.model.health.HealthTopic
+import com.pillbox.core.model.focus.FocusGoal
 import com.pillbox.core.model.focus.FocusMonthSummary
 import com.pillbox.core.model.focus.FocusSession
 import com.pillbox.core.model.focus.FocusStatus
@@ -118,6 +119,8 @@ fun FocusScreen(
     onAddManual: (requestId: String, date: LocalDate, minutes: Int) -> String?,
     onEditSession: (FocusSession) -> Unit,
     onDeleteSession: (FocusSession) -> Unit,
+    dailyGoal: FocusGoal,
+    onSaveGoal: suspend (FocusGoal) -> Boolean,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
     alertSettings: @Composable () -> Unit = {},
@@ -132,8 +135,8 @@ fun FocusScreen(
         val largeText = LocalDensity.current.fontScale > 1.4f
         // 先为页头、时长选项和主操作留位置。短屏把表盘缩小，字号和触控目标保持不变。
         val compact = maxHeight < 590.dp || largeText
-        // 常规屏为两段今日记录留出位置。短屏优先保留可读的表盘，记录可滚动查看。
-        val controlsHeight = if (largeText) 300.dp else (maxHeight - 280.dp).coerceIn(234.dp, 316.dp)
+        // 短屏为页头目标和开始按钮预留空间，大字号允许页面滚动。
+        val controlsHeight = if (largeText) 300.dp else (maxHeight - 280.dp).coerceIn(274.dp, 316.dp)
         val diameter = minOf(maxWidth, 420.dp, (maxHeight - controlsHeight).coerceAtLeast(160.dp))
         val inset = Modifier.padding(horizontal = 16.dp)
         Column(
@@ -142,6 +145,7 @@ fun FocusScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             FocusHeader(today, running == null, mode, alertSettings) { mode = it }
+            FocusGoalHeader(dailyGoal.progress(summary), onSaveGoal)
 
             errorMessage?.let { message ->
                 Text(
@@ -157,6 +161,7 @@ fun FocusScreen(
                     diameter = diameter,
                     mode = mode,
                     total = summary.totalSeconds,
+                    hasGoal = dailyGoal.enabled,
                     onStart = { seconds ->
                         // 只响应本次成功启动。计时刷新、恢复页面和浏览历史均保留滚动位置。
                         if (onStart(seconds)) scope.launch { scrollState.scrollTo(0) }
@@ -258,6 +263,7 @@ private fun IdleTimer(
     diameter: Dp,
     mode: Int,
     total: Int,
+    hasGoal: Boolean,
     onStart: (Int?) -> Unit,
 ) {
     var presetMinutes by rememberSaveable { mutableIntStateOf(DEFAULT_MINUTES) }
@@ -279,8 +285,12 @@ private fun IdleTimer(
                 diameter = diameter,
                 clock = formatClockTime(targetSeconds ?: 0),
                 label = if (free) "正计时" else "倒计时",
-                // 大字时累计只在下方「今日专注」显示，避免表盘缩小后裁掉文字。
-                detail = if (largeText) null else "今日已专注 ${formatDuration(total)}",
+                detail = when {
+                    largeText -> null
+                    !hasGoal -> "今日已专注 ${formatDuration(total)}"
+                    mode == 0 -> "番茄专注"
+                    else -> "自由计时"
+                },
                 durationMinutes = minutes?.takeIf { valid },
                 onMinutes = if (mode == 1) { value -> customMinutesInput = value.toString() } else null,
             )

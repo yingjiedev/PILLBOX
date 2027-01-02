@@ -43,6 +43,7 @@ import com.pillbox.core.designsystem.component.PillboxEntryIcon
 import com.pillbox.core.designsystem.component.calendarPageInset
 import com.pillbox.core.designsystem.component.pillboxPageScroll
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusGoal
 import com.pillbox.core.model.focus.RunningState
 import com.pillbox.core.model.navigation.PeriodSection
 import com.pillbox.core.model.today.MedicationOverview
@@ -81,6 +82,7 @@ fun TodayScreen(
     periodReady: Boolean = true,
     visibleCards: List<TodayCard> = TodayCard.entries,
     hideToday: Boolean = false,
+    dailyGoal: FocusGoal = FocusGoal(),
 ) {
     // 私密模式只需要日期、入口和排列。摘要、可写操作和已展开的对话框都不进入组合树。
     if (hideToday) {
@@ -182,7 +184,7 @@ fun TodayScreen(
                             TodayCard.PERIOD -> PeriodTask(item, overview.period, today, onOpenPeriod) {
                                 onQuickPeriod(today, PeriodSection.BLEEDING)
                             }
-                            TodayCard.FOCUS -> FocusTask(item, overview.focus, onOpenFocus, onStartFocus)
+                            TodayCard.FOCUS -> FocusTask(item, overview.focus, dailyGoal, onOpenFocus, onStartFocus)
                         }
                     }
                 }

@@ -116,6 +116,7 @@ class PillboxApplication : Application() {
                                 if (deleted) {
                                     getSharedPreferences(YESTERDAY_PREFS, MODE_PRIVATE).edit().clear().apply()
                                     TodayCardPreferences(this@PillboxApplication).clear()
+                                    focusGoals.clear()
                                 }
                                 refillScheduler.finishClear(deleted)
                                 if (!deleted) refillScheduler.refresh()
@@ -131,6 +132,7 @@ class PillboxApplication : Application() {
         )
     }
 
+    internal val focusGoals by lazy { FocusGoalPreferences(this) }
     val focusNotifications by lazy { FocusNotifications(this) }
     internal val focusStore by lazy { RoomFocusStore(storage.focusSessions) }
 

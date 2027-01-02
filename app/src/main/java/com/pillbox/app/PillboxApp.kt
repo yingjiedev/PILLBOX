@@ -62,6 +62,8 @@ import com.pillbox.core.designsystem.component.PillboxPageBackground
 import com.pillbox.core.model.clock.Clock
 import com.pillbox.core.model.contract.PillboxModule
 import com.pillbox.core.model.contract.WriteResult
+import com.pillbox.core.model.focus.FocusGoal
+import com.pillbox.core.model.focus.FocusGoalStore
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusService
 import com.pillbox.core.model.focus.FocusSession
@@ -122,6 +124,7 @@ fun PillboxApp(
     pendingRefill: Boolean = false,
     onRefillHandled: () -> Unit = {},
     refillPanel: (@Composable (PillBoard, () -> Unit) -> Unit)? = null,
+    focusGoalStore: FocusGoalStore? = null,
 ) {
     val navController = rememberNavController()
     val reminderState = reminder?.let { rememberReminderUiState(it) }
@@ -150,6 +153,8 @@ fun PillboxApp(
     // 清除数据后让页面重新读取已复位的模块摘要。
     val dataGeneration = remember { mutableIntStateOf(0) }
     val appContext = LocalContext.current.applicationContext
+    val goalStore = focusGoalStore ?: (appContext as PillboxApplication).focusGoals
+    val dailyGoal by goalStore.goal.collectAsState()
     val cardPreferences = remember(appContext) { TodayCardPreferences(appContext) }
     var cards by remember(cardPreferences) { mutableStateOf(cardPreferences.read()) }
     DisposableEffect(storage, pillbox, period, focus, reminder) {
@@ -313,6 +318,7 @@ fun PillboxApp(
                             }
                             TodayDestination(
                                 visibleCards = cards,
+                                dailyGoal = dailyGoal,
                                 onCountdownStarted = onCountdownStarted,
                                 onCreateBoard = { creating = true },
                                 clock = medicationClock,
@@ -424,7 +430,9 @@ fun PillboxApp(
                     }
                     tabPage(PillboxRoute.FOCUS) {
                         key(dataGeneration.intValue) {
-                            if (focusReady) FocusDestination(focus, today, onCountdownStarted, alertSettings)
+                            if (focusReady) FocusDestination(
+                                focus, today, onCountdownStarted, alertSettings, dailyGoal, goalStore::save,
+                            )
                         }
                     }
                     composable(PillboxRoute.SETTINGS) {
@@ -487,6 +495,8 @@ private fun FocusDestination(
     today: LocalDate,
     onCountdownStarted: () -> Unit,
     alertSettings: @Composable () -> Unit,
+    dailyGoal: FocusGoal,
+    onSaveGoal: suspend (FocusGoal) -> Boolean,
 ) {
     var tick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -523,6 +533,8 @@ private fun FocusDestination(
 
     FocusScreen(
         alertSettings = alertSettings,
+        dailyGoal = dailyGoal,
+        onSaveGoal = onSaveGoal,
         summary = summary,
         sessions = sessions,
         today = today,
@@ -594,6 +606,7 @@ private fun focusErrorMessage(reason: WriteResult.Reason): String = when (reason
 @Composable
 private fun TodayDestination(
     visibleCards: List<TodayCard>,
+    dailyGoal: FocusGoal,
     onCountdownStarted: () -> Unit,
     onCreateBoard: () -> Unit,
     clock: Clock,
@@ -645,6 +658,7 @@ private fun TodayDestination(
 
     TodayScreen(
         hideToday = LocalAppPrivacy.current?.hideToday == true,
+        dailyGoal = dailyGoal,
         visibleCards = visibleCards,
         review = remember(revision, today, pillState, periodReady, focusReady, pillbox, period, focus) {
             { date: LocalDate -> reviewDay(date, pillbox, period, focus, today) }

@@ -13,9 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.pillbox.core.designsystem.component.EntrySymbol
 import com.pillbox.core.designsystem.theme.PillboxColor
+import com.pillbox.core.model.focus.FocusGoal
 import com.pillbox.core.model.focus.FocusPreset
 import com.pillbox.core.model.focus.FocusTodaySummary
 import com.pillbox.core.model.focus.FocusWeekSummary
@@ -68,12 +70,24 @@ internal fun PeriodTask(
 }
 
 @Composable
-internal fun FocusTask(modifier: Modifier, summary: FocusTodaySummary, onOpen: () -> Unit, onStart: () -> Unit) {
+internal fun FocusTask(
+    modifier: Modifier,
+    summary: FocusTodaySummary,
+    dailyGoal: FocusGoal,
+    onOpen: () -> Unit,
+    onStart: () -> Unit,
+) {
     ActivityCard(
         modifier, EntrySymbol.Focus, "专注", onOpen,
         summary = {
-            if (summary.canStart) Text("本次 ${FocusPreset.QUICK_START_SECONDS / 60} 分钟")
-            Text("今日 ${formatDuration(summary.totalSeconds)}")
+            if (dailyGoal.enabled) {
+                val progress = dailyGoal.progress(summary)
+                Text(progress.dailyLabel, Modifier.testTag("today-goal-total"))
+                Text(progress.statusLabel, Modifier.testTag("today-goal-status"))
+            } else {
+                if (summary.canStart) Text("本次 ${FocusPreset.QUICK_START_SECONDS / 60} 分钟")
+                Text("今日 ${formatDuration(summary.totalSeconds)}")
+            }
         },
     ) {
         if (summary.canStart) {
