@@ -1,10 +1,15 @@
 package com.pillbox.core.data.storage
 
 import com.pillbox.core.model.reminder.ReminderScheduler
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.model.store.DataClearTarget
 import com.pillbox.core.model.store.DataOwner
-import kotlin.coroutines.cancellation.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 数据已清空，但部分模块的内存摘要复位失败。
@@ -24,46 +29,60 @@ class DataResetFailedException(
  *
  * 由存储层实现，测试可替换为内存实现，验证清除顺序与重试。
  */
-interface BusinessDataCleaner {
+fun interface BusinessDataCleaner {
 
-    /** 单事务清空全部业务记录与设置。 */
-    suspend fun clearAll()
+    /** 在一个事务中清空指定范围。 */
+    suspend fun clear(scope: DataClearScope)
 }
 
 /**
  * 清除数据流程（跨模块约定 §3.4）。
  *
- * 顺序固定：先取消全部通知，再单事务清空记录，最后回调各模块复位内存缓存。
+ * 顺序固定：先取消选中范围的通知，再单事务清空记录，最后回调对应模块复位内存缓存。
  * 任一步失败时整个流程可重跑：取消通知与清空记录都幂等，模块钩子只复位状态。
  */
 class PillboxDataOwner(
     private val cleaner: BusinessDataCleaner,
     private val reminderScheduler: ReminderScheduler,
-    private val clearScope: suspend (suspend () -> Unit) -> Unit = { clear -> clear() },
+    private val clearScope: suspend (DataClearScope, suspend () -> Unit) -> Unit = { _, clear -> clear() },
 ) : DataOwner {
 
-    private val targets = CopyOnWriteArrayList<DataClearTarget>()
+    private data class Registration(val scope: DataClearScope, val target: DataClearTarget)
 
-    /** 注册模块复位钩子；重复注册同一实例不追加。 */
-    fun register(target: DataClearTarget) {
-        if (!targets.contains(target)) targets += target
+    private val targets = CopyOnWriteArrayList<Registration>()
+    private val clearLock = Mutex()
+
+    /** 不指定模块的钩子只参加全量清除。 */
+    fun register(target: DataClearTarget) = register(DataClearScope.ALL, target)
+
+    /** 模块钩子也参加全量清除，同一钩子跨范围注册仍然只调用一次。 */
+    fun register(scope: DataClearScope, target: DataClearTarget) {
+        targets.addIfAbsent(Registration(scope, target))
     }
 
     /** 注销钩子；页面离开时调用。 */
     fun unregister(target: DataClearTarget) {
-        targets.remove(target)
+        targets.removeIf { it.target == target }
     }
 
-    override suspend fun clearAll() = clearScope { clearData() }
+    override suspend fun clearAll() = clear(DataClearScope.ALL)
 
-    private suspend fun clearData() {
-        // 数据库事务挂起期间页面可能销毁，仍需复位发起清除时的模块。
-        val registered = targets.toList()
-        // 1. 先取消通知，避免清除后仍收到旧提醒。
-        reminderScheduler.cancelAll()
-        // 2. 单事务清空记录与设置；失败则旧数据保持不变。
-        cleaner.clearAll()
-        // 3. 复位各模块缓存与摘要；单个模块失败不影响其余模块。
+    override suspend fun clear(scope: DataClearScope) {
+        // 页面可能在排队或事务挂起期间销毁，仍需复位发起清除时的模块。
+        val registered = targets.filter { scope.includes(it.scope) }.map { it.target }.distinct()
+        clearLock.withLock {
+            // 事务提交后即使页面退出也必须让在途旧写入经过模块原有的清除屏障。
+            withContext(NonCancellable) {
+                clearScope(scope) {
+                    if (scope.includes(DataClearScope.MEDBOX)) reminderScheduler.cancelAll()
+                    cleaner.clear(scope)
+                    reset(registered)
+                }
+            }
+        }
+    }
+
+    private fun reset(registered: List<DataClearTarget>) {
         val failures = mutableListOf<Throwable>()
         registered.forEach { target ->
             try {

@@ -409,6 +409,7 @@ class PillboxService(
     suspend fun awaitLoaded() = store.awaitLoaded()
 
     /** 清除本机数据后复位为「未建药板」；通知由清除流程统一取消，这里不重复处理。 */
+    @Synchronized
     override fun onDataCleared() {
         store.clear()
     }

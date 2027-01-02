@@ -270,6 +270,16 @@ interface SettingsDao {
     }
 }
 
+/** 只读已保存的记录数，不把内容或时间传给清除页。 */
+data class ClearCounts(
+    val boards: Int,
+    val medication: Int,
+    val periods: Int,
+    val symptomDays: Int,
+    val notes: Int,
+    val sessions: Int,
+)
+
 /**
  * 清除数据。
  *
@@ -278,6 +288,16 @@ interface SettingsDao {
  */
 @Dao
 interface MaintenanceDao {
+    @Query(
+        """SELECT
+            (SELECT COUNT(*) FROM boards) AS boards,
+            (SELECT COUNT(*) FROM medication_logs) + (SELECT COUNT(*) FROM not_taken_marks) AS medication,
+            (SELECT COUNT(*) FROM bleeding_periods) AS periods,
+            (SELECT COUNT(*) FROM (SELECT date FROM symptom_days UNION SELECT date FROM common_symptoms)) AS symptomDays,
+            (SELECT COUNT(*) FROM private_notes) AS notes,
+            (SELECT COUNT(*) FROM focus_sessions) AS sessions""",
+    )
+    suspend fun clearCounts(): ClearCounts
 
     @Query("DELETE FROM not_taken_marks")
     suspend fun deleteNotTakenMarks()

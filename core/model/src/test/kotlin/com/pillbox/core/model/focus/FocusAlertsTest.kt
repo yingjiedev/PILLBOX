@@ -92,6 +92,22 @@ class FocusAlertsTest {
     }
 
     @Test
+    fun platformResetFailureStillClearsSessionsAndInvalidatesOldAlarms() {
+        val failing = object : FocusAlerts by alerts {
+            override fun reset() = error("模拟通知清理失败")
+        }
+        val active = FocusService(clock, store, timer, 5, failing)
+        active.start(60)
+        val (id, deadline) = requireNotNull(scheduled)
+        assertTrue(runCatching { active.onDataCleared() }.isFailure)
+        timer.advanceSeconds(100)
+        active.onAlarm(id, deadline)
+        assertTrue(store.sessions.value.isEmpty())
+        assertNull(active.todaySummary().running)
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
     fun countUpEarlyFinishAndCancellationAreSilent() {
         focus.startFree()
         assertNull(scheduled)

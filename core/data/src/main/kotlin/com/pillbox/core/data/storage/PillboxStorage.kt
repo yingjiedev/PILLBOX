@@ -21,6 +21,7 @@ import com.pillbox.core.model.reminder.ReminderScheduler
 import com.pillbox.core.model.store.BleedingAmountStore
 import com.pillbox.core.model.store.BleedingPeriodStore
 import com.pillbox.core.model.store.CommonSymptomStore
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.model.store.FocusSessionStore
 import com.pillbox.core.model.store.MedicationLogStore
 import com.pillbox.core.model.store.PillBoardStore
@@ -71,13 +72,15 @@ class PillboxStorage private constructor(
         database.close()
     }
 
+    suspend fun clearCounts() = database.maintenanceDao().clearCounts()
+
     suspend fun writeSnapshot(block: suspend () -> Unit) = database.withTransaction { block() }
 
     suspend fun clearMedicationData() = database.maintenanceDao().clearMedicationData()
 
     /** 仅清空业务记录与设置，不取消通知也不回调模块；供已持有写队列的模块复用。 */
     suspend fun clearBusinessData() {
-        RoomBusinessDataCleaner(database).clearAll()
+        RoomBusinessDataCleaner(database).clear(DataClearScope.ALL)
     }
 
     /**
@@ -95,12 +98,13 @@ class PillboxStorage private constructor(
         /**
          * 打开数据库并装配 Store。
          *
-         * @param reminderScheduler 平台通知调度；清除数据时先取消全部提醒。
+         * @param reminderScheduler 药盒通知调度，清除药盒或全部数据时才取消。
+         * @param clearScope 平台按范围暂停并恢复提醒、通知及小组件更新。
          */
         fun create(
             context: Context,
             reminderScheduler: ReminderScheduler,
-            clearScope: suspend (suspend () -> Unit) -> Unit = { clear -> clear() },
+            clearScope: suspend (DataClearScope, suspend () -> Unit) -> Unit = { _, clear -> clear() },
         ): PillboxStorage {
             val database = Room.databaseBuilder(
                 context.applicationContext,
@@ -138,7 +142,13 @@ private class RoomBusinessDataCleaner(
     private val database: PillboxDatabase,
 ) : BusinessDataCleaner {
 
-    override suspend fun clearAll() {
-        database.maintenanceDao().clearAll()
+    override suspend fun clear(scope: DataClearScope) {
+        val dao = database.maintenanceDao()
+        when (scope) {
+            DataClearScope.MEDBOX -> dao.clearMedicationData()
+            DataClearScope.PERIOD -> dao.clearPeriodData()
+            DataClearScope.FOCUS -> dao.deleteFocusSessions()
+            DataClearScope.ALL -> dao.clearAll()
+        }
     }
 }
