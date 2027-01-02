@@ -30,7 +30,7 @@
     {
       "group": "focus-history",
       "expected": 18,
-      "classes": "com.pillbox.app.navigation.FocusHistoryFlowTest,com.pillbox.app.navigation.FocusHistoryJumpTest"
+      "classes": "com.pillbox.app.navigation.FocusHistoryFlowTest,com.pillbox.app.navigation.FocusHistoryJumpTest,com.pillbox.app.navigation.ManualFocusFlowTest"
     },
     {
       "group": "focus-storage",
@@ -89,6 +89,7 @@
     }
   ],
   "narrow": {
+    "focus-history": "com.pillbox.app.navigation.ManualFocusFlowTest#narrowDoubleFontKeepsPresetsInputCancelAndSaveReachable",
     "focus-period-estimate": "com.pillbox.app.navigation.EndCheckFlowTest#narrowLargeTextKeepsSettingsAndManualEndReachable",
     "health": "com.pillbox.app.navigation.PeriodSymptomFlowTest#contextualPainKnowledgeIsOptionalAndBackPreservesAllRecords,com.pillbox.app.navigation.HealthKnowledgeTest#medicationEmptyStateHasFixedWarningAndNoDrugAdvice,com.pillbox.app.navigation.PeriodSymptomFlowTest#h1ReviewedPainAndPeriodKnowledgePreserveRecords,com.pillbox.app.navigation.MedboxFlowTest#h2MedicationEducationIsGeneralReadOnlyAndSourcesAreVisible",
     "health-focus": "com.pillbox.app.navigation.FocusWeekAcceptanceTest#h3RelaxationEducationIsReadOnlyAndGuidesAreAccessible,com.pillbox.app.navigation.HealthKnowledgeTest#relaxationEmptyStateKeepsStopAndEmergencyHelp",

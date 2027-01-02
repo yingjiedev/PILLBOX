@@ -165,8 +165,9 @@ jobs:
           # Focus uses an offscreen compositing layer whose rendering repeatedly
           # lost the VM under the indirect backend on both main and the PR.
           # ANGLE completed the same full suite on both revisions.
-          # Reminder flow also opens and runs Focus in the cross-tab action test.
-          if [[ "$GROUP" == *focus* || "$GROUP" == reminder-flow ]]; then gpu=swangle; fi
+          # Both reminder flow and Today open a running Focus session. With the
+          # indirect backend the VM went offline on that transition in Today.
+          if [[ "$GROUP" == *focus* || "$GROUP" == reminder-flow || "$GROUP" == today ]]; then gpu=swangle; fi
           nohup "$emulator" -avd pillbox-pr -no-window -no-audio -no-snapshot -no-boot-anim -gpu "$gpu" -feature -Vulkan -memory 3072 -cores 2 -show-kernel > "$RUNNER_TEMP/pillbox-emulator.log" 2>&1 &
           emulator_pid=$!
           for attempt in $(seq 1 120); do

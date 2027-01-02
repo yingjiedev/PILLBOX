@@ -111,6 +111,7 @@ fun rememberFocusReviewState(today: LocalDate): FocusReviewState =
     remember(today) { FocusReviewState(today) }
 
 private enum class Reveal { FromShortcut, InPlace }
+private enum class ManualOrigin(val tag: String) { Today("today"), Week("week"), Month("month") }
 
 @Composable
 internal fun FocusReview(
@@ -122,6 +123,7 @@ internal fun FocusReview(
     selectedDate: LocalDate?,
     sessions: List<FocusSession>,
     running: RunningSession?,
+    onAddManual: (String, LocalDate, Int) -> String?,
     onEdit: (FocusSession) -> Unit,
     onDelete: (FocusSession) -> Unit,
     todaySection: @Composable (onViewHistory: () -> Unit) -> Unit,
@@ -153,7 +155,39 @@ internal fun FocusReview(
             reveal = null
         }
     }
+    // 计时刷新时保持当前草稿。离开回顾中正在补记的日期时收起，避免把草稿带到另一天。
+    var adding by remember(today) { mutableStateOf<ManualOrigin?>(null) }
+    LaunchedEffect(state.monthly, selectedDate) {
+        if (adding != ManualOrigin.Today) adding = null
+    }
+    val entry: @Composable (ManualOrigin, LocalDate) -> Unit = { origin, day ->
+        if (adding == origin) {
+            ManualFocusForm(
+                initialDate = day,
+                today = today,
+                onCancel = { adding = null },
+                onSave = onAddManual,
+                onSaved = { date ->
+                    adding = null
+                    if (origin == ManualOrigin.Month) {
+                        state.browseMonth(YearMonth.from(date))
+                        state.select(date)
+                        if (date != day) reveal = Reveal.InPlace
+                    } else if (date != day) {
+                        locate(date)
+                    } else if (origin == ManualOrigin.Week) {
+                        state.select(date)
+                    }
+                },
+            )
+        } else {
+            ManualFocusButton(origin.tag, day) { adding = origin }
+        }
+    }
     todaySection { locate(dates.firstOrNull() ?: today) }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+        entry(ManualOrigin.Today, today)
+    }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = calendarPageInset())) {
         HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 18.dp), color = PillboxColor.Divider)
@@ -172,6 +206,11 @@ internal fun FocusReview(
                 onEdit = onEdit,
                 onDelete = onDelete,
             )
+            if (selectedDate != null && selectedDate <= today) {
+                Box(Modifier.fillMaxWidth().padding(end = if (state.monthly) 0.dp else 16.dp)) {
+                    entry(if (state.monthly) ManualOrigin.Month else ManualOrigin.Week, selectedDate)
+                }
+            }
         }
         if (state.monthly) {
             FocusMonth(
@@ -234,7 +273,9 @@ internal fun FocusReview(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("每周从周一开始。跨天、跨周或跨月的专注，时长都计入开始日。")
+                    Text("手动补记计入你选择的日期，不生成计时起止时间。")
                     Text("只统计已完成的专注，同一天完成多段只算一个活跃日。")
+                    Text("手动补记按选择的日期计入统计，不启动计时。")
                     Text("周视图的横条越长，当天专注越久。月历按当月最长单日时长分为四档，颜色越深，专注越久。小圆点表示当天有记录，累计时长为零。")
                 }
             },

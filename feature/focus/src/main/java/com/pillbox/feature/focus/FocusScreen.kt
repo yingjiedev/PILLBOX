@@ -115,6 +115,7 @@ fun FocusScreen(
     onResume: (String) -> Unit,
     onFinish: (String) -> Unit,
     onCancel: (String) -> Unit,
+    onAddManual: (requestId: String, date: LocalDate, minutes: Int) -> String?,
     onEditSession: (FocusSession) -> Unit,
     onDeleteSession: (FocusSession) -> Unit,
     modifier: Modifier = Modifier,
@@ -184,6 +185,7 @@ fun FocusScreen(
                 selectedDate = historyDate,
                 sessions = historySessions,
                 running = running,
+                onAddManual = onAddManual,
                 onEdit = onEditSession,
                 onDelete = onDeleteSession,
             ) { onViewHistory ->
@@ -593,7 +595,7 @@ internal fun formatDuration(seconds: Int): String {
     }
 }
 
-private const val DEFAULT_MINUTES = 25
+internal const val DEFAULT_MINUTES = 25
 private const val MIN_MINUTES = 1
 private const val MAX_MINUTES = 180
-private val PRESET_MINUTES = listOf(15, 25, 45, 60)
+internal val PRESET_MINUTES = listOf(15, 25, 45, 60)

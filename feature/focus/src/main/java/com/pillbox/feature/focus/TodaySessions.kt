@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -59,7 +60,7 @@ internal fun TodaySessionsCard(
                 color = PillboxColor.OnSurfaceVariant,
             )
         } else {
-            // 只展示最近三段，按时间正序排列，最新或正在计时的会话位于末尾。
+            // 默认展示最近三段，按计时开始或补记提交时点正序排列。
             val ordered = remember(sessions) { sessions.sortedBy { it.startedAt } }
             var expanded by remember(sessions) { mutableStateOf(false) }
             val visible = if (expanded) ordered else ordered.takeLast(3)
@@ -125,15 +126,17 @@ private fun TodaySessionsHeader(summary: FocusTodaySummary, onViewHistory: () ->
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionRow(session: FocusSession, seconds: Int) {
-    val start = formatClock(session.startedAt, session.offsetMinutes)
+    val start = session.displayStartedAt?.let { formatClock(it, session.offsetMinutes) }
     val end = session.displayEndedAt?.let { formatClock(it, session.offsetMinutes) }
     val cancelled = session.status == FocusStatus.CANCELLED
     val style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
     val color = if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.JournalInk
     FlowRow(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics(mergeDescendants = true) {
-            if (session.status == FocusStatus.COMPLETED) stateDescription = statusText(session)
-        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp)
+            .then(if (session.manual) Modifier.testTag("manual-today-record") else Modifier)
+            .semantics(mergeDescendants = true) {
+                if (session.status == FocusStatus.COMPLETED) stateDescription = statusText(session)
+            },
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -143,7 +146,9 @@ private fun SessionRow(session: FocusSession, seconds: Int) {
         ) {
             val dot = if (cancelled) PillboxColor.OnSurfaceMuted else PillboxColor.JournalRose
             Spacer(Modifier.size(6.dp).background(dot, CircleShape))
-            if (end == null) {
+            if (start == null) {
+                Text("手动补记", style = style, color = color)
+            } else if (end == null) {
                 Text(start, style = style, color = color)
             } else {
                 Text(
