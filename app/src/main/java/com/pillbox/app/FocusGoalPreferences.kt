@@ -2,8 +2,10 @@ package com.pillbox.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.model.focus.FocusGoal
 import com.pillbox.core.model.focus.FocusGoalStore
+import com.pillbox.core.model.store.DataClearScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,18 @@ internal class FocusGoalPreferences(private val preferences: SharedPreferences) 
 
     private fun write(value: FocusGoal) = preferences.edit().apply {
         if (value.enabled) putInt(MINUTES, value.minutes) else remove(MINUTES)
+    }
+
+    suspend fun clearWithRecords(scope: DataClearScope, delete: suspend () -> Unit) {
+        if (!scope.includes(DataClearScope.FOCUS)) return delete()
+        try {
+            delete()
+        } catch (failure: DataResetFailedException) {
+            // 删除已提交，失败的是后续摘要复位。
+            clear()
+            throw failure
+        }
+        clear()
     }
 
     @Synchronized

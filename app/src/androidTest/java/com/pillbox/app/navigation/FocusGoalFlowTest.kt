@@ -38,6 +38,7 @@ import com.pillbox.app.FocusGoalPreferences
 import com.pillbox.app.LocalAppPrivacy
 import com.pillbox.app.PillboxApp
 import com.pillbox.app.PillboxApplication
+import com.pillbox.core.data.storage.DataResetFailedException
 import com.pillbox.core.designsystem.theme.PillboxTheme
 import com.pillbox.core.model.clock.FakeMonotonicTimer
 import com.pillbox.core.model.clock.MutableClock
@@ -48,6 +49,7 @@ import com.pillbox.core.model.medbox.InMemoryPillboxStore
 import com.pillbox.core.model.medbox.PillboxService
 import com.pillbox.core.model.period.InMemoryPeriodStore
 import com.pillbox.core.model.period.PeriodService
+import com.pillbox.core.model.store.DataClearScope
 import com.pillbox.core.testing.InMemoryFocusStore
 import com.pillbox.core.testing.SampleData
 import java.io.File
@@ -209,7 +211,22 @@ class FocusGoalFlowTest {
             runBlocking { assertTrue(store.save(FocusGoal(90))) }
             val reopened = FocusGoalPreferences(prefs)
             assertEquals(FocusGoal(90), reopened.goal.value)
-            reopened.clear()
+            runBlocking {
+                for (scope in listOf(DataClearScope.MEDBOX, DataClearScope.PERIOD)) {
+                    reopened.clearWithRecords(scope) {}
+                    assertEquals(FocusGoal(90), reopened.goal.value)
+                }
+                val failed = runCatching { reopened.clearWithRecords(DataClearScope.FOCUS) { error("failed") } }
+                assertTrue(failed.isFailure)
+                assertEquals(FocusGoal(90), reopened.goal.value)
+                reopened.clearWithRecords(DataClearScope.FOCUS) {}
+                assertEquals(FocusGoal(), FocusGoalPreferences(prefs).goal.value)
+                assertTrue(reopened.save(FocusGoal(90)))
+                val reset = runCatching {
+                    reopened.clearWithRecords(DataClearScope.ALL) { throw DataResetFailedException(emptyList()) }
+                }
+                assertTrue(reset.exceptionOrNull() is DataResetFailedException)
+            }
             assertEquals(FocusGoal(), reopened.goal.value)
             assertEquals(FocusGoal(), FocusGoalPreferences(prefs).goal.value)
             check(prefs.edit().putInt("minutes", 1441).commit())
